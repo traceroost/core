@@ -65,13 +65,17 @@ Requires `pnpm exec playwright install chromium` once. The browser window stays 
 
 ### Regenerating the README demo GIF
 
-`pnpm run demo:gif` runs the same `--tour` walkthrough above, headless, on a fully isolated instance (a scratch server, scratch `HOME`, real agent config never touched), records it to `media/demo.gif` (gitignored), uploads it to `https://static.traceroost.com/demo.<hash>.gif`, and rewrites the README's image link to that URL. Commit the README change to publish the new GIF.
+`pnpm run demo:gif` runs the same `--tour` walkthrough above, headless, on a fully isolated instance (a scratch server, scratch `HOME`, real agent config never touched), records it to `media/demo.gif` (gitignored), uploads it to `https://static.traceroost.com/demo.<hash>.gif`, and points two image links at that URL:
 
-Everything on static.traceroost.com is immutable: names carry a content hash, the bucket refuses to overwrite an existing file, and responses are cached for a year. A new recording is always a new URL, and old URLs keep serving the GIF they always did. The bucket is provisioned by the `traceroost/static` repo; the upload reads its name from that repo's Pulumi stack outputs, so it needs `aws` and `pulumi` on `PATH` and logged in.
+- **This repo's `README.md`** (the GitHub README, and the VS Code Marketplace and Open VSX listings): rewritten locally. Commit the README change to publish it.
+- **The GitHub org profile** (what <https://github.com/traceroost> shows, from `profile/README.md` in the `traceroost/.github` repo): committed there directly through `gh api`, so it's live as soon as the run ends. Needs `gh` logged in with write access to that repo; skip it with `--no-org-profile`. If it fails, the run still succeeds and prints the link to set by hand.
+
+Everything on static.traceroost.com is immutable: names carry a content hash, the bucket refuses to overwrite an existing file, and responses are cached for a year. A new recording is always a new URL, and old URLs keep serving the GIF they always did. The bucket is provisioned by the `traceroost/static` repo; the upload reads its name from that repo's Pulumi stack outputs, so it needs `aws` and `pulumi` on `PATH` and logged in, and `gh` for the org profile. All three are checked before recording, so a missing login fails in seconds, not after the tour.
 
 ```bash
 pnpm run demo:gif                       # record, upload, and point README.md at the new URL
-pnpm run demo:gif -- --no-upload        # write media/demo.gif only; README.md untouched
+pnpm run demo:gif -- --no-upload        # write media/demo.gif only; README.md and the org profile untouched
+pnpm run demo:gif -- --no-org-profile   # upload and update README.md, but leave the org profile alone
 pnpm run demo:gif -- --max-mb 4         # size budget (default 4.9 MB; GitHub's README image limit is 5)
 pnpm run demo:gif -- --force            # overwrite media/demo.gif if it already exists
 pnpm run demo:gif -- --out /tmp/x.gif   # write elsewhere instead, for review first
