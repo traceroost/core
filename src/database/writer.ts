@@ -131,6 +131,17 @@ export class DatabaseWriter {
         return
       }
     } catch { /* non-fatal — proceed to enqueue */ }
+    // The same rule against a card still waiting to be written: a transcript card queued behind a
+    // higher-rank OTEL card for its key (both waiting while another write is in flight) would
+    // otherwise replace it in `pending`, and the OTEL card, which no new span may ever re-send,
+    // would be lost. Keep the queued card, with what only the transcript knows carried onto it.
+    const queued = this.pending.get(card.sessionId)?.card
+    if (queued && sourceRankOf(queued) > sourceRankOf(card)) {
+      queued.conversationId ??= card.conversationId
+      queued.subagentCount ??= card.subagentCount
+      queued.gitBranch ??= card.gitBranch
+      return
+    }
     const resolvedWorkspace = card.workspace || workspace
     card.workspace = resolvedWorkspace
     this.pending.set(card.sessionId, { card, workspace: resolvedWorkspace })
