@@ -21,7 +21,7 @@ Two things it does that a usage dashboard doesn't:
 
 ### For teams: TraceRoost Cloud
 
-Each developer links their TraceRoost to a shared org on [TraceRoost Cloud](https://traceroost.com), and you see the whole team in one place: what your coding agents cost by developer, agent, model and repo, which of that work actually ships, and the Advisor across everyone's traces. **Free for up to 3 developers, every feature, no card**; more developers are a paid seat each ([pricing](https://traceroost.com/pricing)). Linked machines send per-trace counts, timings and hashed IDs, never your code, prompts or file names ([exactly what's sent](https://traceroost.com/privacy)). To link, click the cloud icon in the dashboard's top bar.
+Each developer links their TraceRoost to a shared org on [TraceRoost Cloud](https://traceroost.com), and you see the whole team in one place: what your coding agents cost by developer, agent, model and repo, which of that work actually ships, and the Advisor across everyone's traces. **Free for up to 3 developers, every feature, no card**; more developers are a paid seat each ([pricing](https://traceroost.com/pricing)). Linked machines send per-trace counts, timings and hashed IDs, plus each repo's name if you agree, never your code, prompts or file names ([exactly what's sent](https://traceroost.com/privacy)). To link, click the cloud icon in the dashboard's top bar.
 
 **Quick start: pick one.**
 

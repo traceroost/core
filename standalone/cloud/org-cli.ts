@@ -1,14 +1,17 @@
 /**
- * `traceroost org <link|status|leave>` — the CLI half of AL 01.
+ * `traceroost org <link|status|verify|repo-names|leave>` — the CLI half of AL 01.
  *
- * Pure orchestration over `src/cloud/org/`. Prints the exact same SENT / NEVER_SENT list the Org
+ * Pure orchestration over `src/cloud/org/`. Prints the exact same never-sent / sent lists the Org
  * panel and the OAuth consent screen show, then runs the PKCE flow (or the `--device` fallback).
+ * `repo-names` answers (or changes) the member's "send repository names?" choice.
  */
 
-import { linkInteractive, linkViaDevice, leave } from '../../src/cloud/org/link'
+import { linkInteractive, linkViaDevice, leave, refreshOrgNameIfStale, setRepoNamesConsent } from '../../src/cloud/org/link'
+import { queueRepoNameRefresh } from '../../src/cloud/org/reconcileUnsent'
+import { loadAllSessions } from '../local/sessionLoader'
 import { getOrgStatus } from '../../src/cloud/org/status'
 import { getQueueStats } from '../../src/cloud/forward/currentQueueStats'
-import { SENT, NEVER_SENT, whoSeesWhat, LEAVE_HINT } from '../../src/cloud/org/privacy'
+import { privacyListLines, whoSeesWhat, LEAVE_HINT } from '../../src/cloud/org/privacy'
 import { loadCredentials } from '../../src/cloud/org/credentials'
 import { orgEndpoint } from '../../src/cloud/org/config'
 import { fetchInstallStats } from '../../src/cloud/org/oauthClient'
@@ -33,10 +36,10 @@ export function chooseLinkFlow(opts: {
 }
 
 function printPromise(): void {
-  console.log('\nWhat a linked machine sends:')
-  for (const s of SENT) console.log(`  • ${s}`)
-  console.log('\nWhat it never sends:')
-  for (const s of NEVER_SENT) console.log(`  • ${s}`)
+  console.log('')
+  for (const line of privacyListLines()) console.log(line)
+  console.log('\nRepo names are sent only if you leave "Send repo names" checked when you approve the link.')
+  console.log('Change it any time: traceroost org repo-names on|off')
   console.log('')
 }
 
@@ -106,8 +109,62 @@ function runStatus(): number {
   console.log(`  Queue depth:   ${status.queueDepth ?? 0}`)
   console.log(`  Last trace:    ${status.lastRollupAt ?? 'none yet'}`)
   console.log(`  Per-developer visibility: ${status.perDeveloperVisibility ? 'on' : 'off'}`)
+  if (status.repoNamesConsent) console.log(`  Repo names:    ${REPO_NAMES_LABEL[status.repoNamesConsent]}`)
   if (status.degradedReason) console.log(`  ⚠ ${status.degradedReason}`)
   return 0
+}
+
+const REPO_NAMES_LABEL: Record<'granted' | 'declined' | 'unasked', string> = {
+  granted: 'sent',
+  declined: 'not sent',
+  unasked: 'not sent until you choose (traceroost org repo-names on|off)',
+}
+
+/**
+ * `traceroost org repo-names [on|off]`: shows or sets this member's "send repository names?"
+ * answer. With no argument, re-reads it from the cloud and prints it (and the question, for a
+ * member linked before repo names were sent). `on` also re-sends the newest trace of each local
+ * repo with its name, so the org sees names now instead of after each repo's next trace; the
+ * running TraceRoost picks those up from the shared queue.
+ */
+async function runRepoNames(args: string[]): Promise<number> {
+  if (!loadCredentials()) {
+    console.log('Not linked. Repo names are chosen when you link: traceroost org link')
+    return 1
+  }
+  const arg = args[0]
+  if (arg !== undefined && arg !== 'on' && arg !== 'off') {
+    console.log('Usage: traceroost org repo-names [on|off]')
+    return 1
+  }
+  if (arg === undefined) {
+    await refreshOrgNameIfStale()
+    const consent = getOrgStatus().repoNamesConsent
+    if (!consent) {
+      console.log('This TraceRoost Cloud does not take repo names yet. Nothing is sent.')
+      return 0
+    }
+    console.log(`Repo names: ${REPO_NAMES_LABEL[consent]}`)
+    if (consent === 'unasked') {
+      console.log('\nTraceRoost can send each repository\'s name (just the name, such as "billing-service", never')
+      console.log('its owner, URL or files), so your team\'s stats read by name instead of a two-word code.')
+    }
+    return 0
+  }
+  try {
+    const stored = await setRepoNamesConsent(arg === 'on' ? 'granted' : 'declined')
+    if (stored === 'granted') {
+      const queued = await queueRepoNameRefresh(loadAllSessions())
+      console.log('✓ Repo names: sent. Each repository\'s name goes with its traces from now on.')
+      if (queued > 0) console.log(`  Queued the newest trace of ${queued} repo(s) again so their names show up now.`)
+    } else {
+      console.log('✓ Repo names: not sent. Names only your machines reported are removed from the org.')
+    }
+    return 0
+  } catch (err) {
+    console.error(`✗ Could not save: ${(err as Error).message}`)
+    return 1
+  }
 }
 
 /**
@@ -199,13 +256,15 @@ export async function runOrgCli(args: string[]): Promise<number> {
     case 'link':   return runLink(args.slice(1))
     case 'status': return runStatus()
     case 'verify': return runVerify()
+    case 'repo-names': return runRepoNames(args.slice(1))
     case 'leave':  return runLeave()
     default:
-      console.log('Usage: traceroost org <link [--device|--browser]|status|verify|leave>')
+      console.log('Usage: traceroost org <link [--device|--browser]|status|verify|repo-names [on|off]|leave>')
       console.log('  link    Join an org (opens a browser; over SSH or without a display it shows a')
       console.log('          code to approve from any device instead; force either with --device/--browser)')
       console.log('  status  Show this machine\'s Cloud state')
       console.log('  verify  Compare local trace count against what the server has')
+      console.log('  repo-names [on|off]  Show or change whether your repo names are sent')
       console.log('  leave   Unlink this machine (local-first, works offline)')
       return sub ? 1 : 0
   }

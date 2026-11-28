@@ -1,8 +1,9 @@
 /**
  * Local-only GitHub URL lookup for a workspace's repo — shown in the Sessions table's repo-column
- * hover tooltip so a session can be traced back to its GitHub repo at a glance. Never sent to
- * traceroost-cloud or anywhere else (see repoKey.ts's privacy invariants — this file has none of
- * those constraints precisely because its output never leaves the machine).
+ * hover tooltip so a session can be traced back to its GitHub repo at a glance. The URLs never
+ * leave the machine (see repoKey.ts's privacy invariants). The one thing derived from them that
+ * may is the repo's plain name, `repoName.ts`'s last path segment, sent only with the member's
+ * consent; never an owner, host or URL.
  */
 
 import { execFile } from 'child_process'

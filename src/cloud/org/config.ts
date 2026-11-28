@@ -149,6 +149,9 @@ export const OAUTH_CLIENT_ID = 'traceroost-client'
  * completed link, with user-only permissions. Contains no key material — `repo_key` (AL 02) is
  * derived from the local clone on demand and never stored.
  */
+/** See `OrgCredentials.repoNamesConsent`. */
+export type RepoNamesConsent = 'granted' | 'declined' | 'unasked'
+
 export interface OrgCredentials {
   /** Base URL of the service that issued this credential. */
   endpoint: string
@@ -179,6 +182,12 @@ export interface OrgCredentials {
   /** The org's "who sees what about you" paragraph from `/api/roster/me`
    *  (`teammate_visibility_summary`). Display-only cache; absent from an older cloud. */
   teammateVisibilitySummary?: string
+  /** This member's answer to "send repository names?" (`/api/roster/me`'s `repo_names_consent`):
+   *  `granted`, `declined`, or `unasked` when the cloud has the setting but the member linked before
+   *  it and hasn't answered (the Org panel and `traceroost org repo-names` ask). Absent: an older
+   *  cloud without the setting, or not fetched yet. A rollup carries `session.repo_name` only for
+   *  `granted`; the cloud re-checks the answer before storing one. */
+  repoNamesConsent?: RepoNamesConsent
   /** OAuth tokens. `accessToken` is short-lived; `refreshToken` is used by AL 04's sender. */
   accessToken: string
   refreshToken: string

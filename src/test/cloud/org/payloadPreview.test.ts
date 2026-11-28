@@ -145,3 +145,51 @@ suite('org/payloadPreview — createPayloadBuildCache', () => {
     assert.strictEqual(result.payload.session?.outcome, 'abandoned')
   })
 })
+
+suite('org/payloadPreview — repo_name follows the member\'s consent', () => {
+  let repo: string
+
+  setup(() => {
+    repo = fs.mkdtempSync(path.join(os.tmpdir(), 'al-payloadname-'))
+    makeRepo(repo, 'repo-name')
+    git(repo, ['remote', 'add', 'origin', 'git@github.com:acme/billing-service.git'])
+  })
+
+  teardown(() => {
+    setCredentialStore(undefined)
+    fs.rmSync(repo, { recursive: true, force: true })
+  })
+
+  test('granted: the origin remote\'s last segment, beside the repo hash, never the owner', async () => {
+    setCredentialStore(memoryStore({ ...CREDS, repoNamesConsent: 'granted' }))
+    const { payload } = await buildPayloadForCard(makeCard('sName1', repo))
+    assert.strictEqual(payload.session?.repo_name, 'billing-service')
+    assert.ok(payload.session?.repo_hash)
+    assert.ok(!JSON.stringify(payload).includes('acme'))
+  })
+
+  test('declined, unasked, or a cloud without the setting: no repo_name at all', async () => {
+    for (const repoNamesConsent of ['declined', 'unasked', undefined] as const) {
+      setCredentialStore(memoryStore({ ...CREDS, repoNamesConsent }))
+      const { payload } = await buildPayloadForCard(makeCard(`sName-${repoNamesConsent}`, repo))
+      assert.ok(!('repo_name' in (payload.session ?? {})), `sent a name for ${repoNamesConsent}`)
+    }
+  })
+
+  test('unlinked: the preview shows the name a new link would send', async () => {
+    setCredentialStore(memoryStore(null))
+    const { payload } = await buildPayloadForCard(makeCard('sName2', repo))
+    assert.strictEqual(payload.session?.repo_name, 'billing-service')
+  })
+
+  test('no repo key: no name, even when granted', async () => {
+    setCredentialStore(memoryStore({ ...CREDS, repoNamesConsent: 'granted' }))
+    const notRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'al-payloadname-none-'))
+    try {
+      const { payload } = await buildPayloadForCard(makeCard('sName3', notRepo))
+      assert.ok(!('repo_name' in (payload.session ?? {})))
+    } finally {
+      fs.rmSync(notRepo, { recursive: true, force: true })
+    }
+  })
+})

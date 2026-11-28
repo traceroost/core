@@ -16,6 +16,7 @@ import {
   revokeUrl,
   deviceCodeUrl,
   orgEndpoint,
+  type RepoNamesConsent,
 } from './config'
 import { buildAuthorizeUrl } from './pkce'
 
@@ -416,6 +417,19 @@ export interface RosterSelf {
    *  (cloud `teammateVisibilitySummary`) — shown instead of the generic `whoSeesWhat` line when
    *  present. Absent from an older cloud. */
   teammateVisibilitySummary?: string
+  /** This member's "send repository names?" answer. The key is always present on a cloud that
+   *  accepts `session.repo_name` (null = never answered → `unasked`); absent from an older cloud,
+   *  which must never be sent the field. */
+  repoNamesConsent?: RepoNamesConsent
+}
+
+/** `repo_names_consent` as `/api/roster/me` answers it: present-and-null is `unasked`; a missing
+ *  key (an older cloud) or an unknown value is undefined. */
+export function parseRepoNamesConsent(raw: Record<string, unknown>): RepoNamesConsent | undefined {
+  if (!('repo_names_consent' in raw)) return undefined
+  const v = raw.repo_names_consent
+  if (v === 'granted' || v === 'declined') return v
+  return v === null ? 'unasked' : undefined
 }
 
 export async function fetchRosterSelf(accessToken: string, endpoint = orgEndpoint()): Promise<RosterSelf | null> {
@@ -437,10 +451,43 @@ export async function fetchRosterSelf(accessToken: string, endpoint = orgEndpoin
       ...(typeof raw.teammate_visibility_summary === 'string' && raw.teammate_visibility_summary.trim()
         ? { teammateVisibilitySummary: raw.teammate_visibility_summary.trim().slice(0, 1000) }
         : {}),
+      ...(parseRepoNamesConsent(raw) ? { repoNamesConsent: parseRepoNamesConsent(raw) } : {}),
     }
   } catch {
     return null
   }
+}
+
+/** Records this member's "send repository names?" answer (`POST /api/roster/me`), scoped by the
+ *  bearer token to this member's own row. Returns the stored answer; throws with the server's
+ *  message on any refusal, so the caller can say why. */
+export async function postRepoNamesConsent(
+  accessToken: string,
+  consent: 'granted' | 'declined',
+  endpoint = orgEndpoint(),
+): Promise<'granted' | 'declined'> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  let res: Response
+  try {
+    res = await fetch(`${endpoint}/api/roster/me`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'User-Agent': userAgent(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repo_names_consent: consent }),
+      signal: controller.signal,
+    })
+  } catch (err) {
+    throw unreachable('Saving your repo names choice', `${endpoint}/api/roster/me`, err)
+  } finally {
+    clearTimeout(timer)
+  }
+  const raw = (await res.json().catch(() => ({}))) as Record<string, unknown>
+  if (!res.ok) {
+    if (res.status === 404 || res.status === 405) throw new Error('this TraceRoost Cloud doesn\'t support repository names yet')
+    throw new Error(typeof raw.error === 'string' ? raw.error : `HTTP ${res.status}`)
+  }
+  const stored = parseRepoNamesConsent(raw)
+  return stored === 'granted' || stored === 'declined' ? stored : consent
 }
 
 // ── This install's own trace count ──────────────────────────────────────────

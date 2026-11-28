@@ -6,33 +6,51 @@ import { useDialog } from '../../a11y'
 // ── The one description of the payload promise ──────────────────────────────
 // Mirrors src/cloud/org/privacy.ts, which mirrors the OAuth consent screen. A test on the extension
 // side (src/test/cloud/org/privacy.test.ts) pins the source-of-truth copy and checks this file
-// carries the same lines (SENT, NEVER_SENT, and whoSeesWhat below).
-const SENT = [
-  'Counts only: # of traces, turns, tool calls per tool, tokens, errors, files changed, one-shot edits, lines added/removed',
-  'Model, agent and language names, the outcome, whether a trace came from OTEL or logs, and whether you or an agent started it, with timestamps',
-  'Hashed repository, branch, file and git-author ids, keyed by your repository’s first commit, so a public repository’s names can be guessed and matched',
-  'A hashed conversation id, so the traces of one conversation group together',
-  'Which instruction files (CLAUDE.md, AGENTS.md and the like) each repository has, with line counts, last-modified times and a hash that only shows whether they changed',
-  'Loop and error categories (never a message)',
-  'A random id for each TraceRoost on your machine (the editor extension and the standalone server each have one)',
-  'Your machine’s hostname when you link it, and the TraceRoost version with every request',
-]
-/** What the panel shows for each SENT line — a few words, with the agreed wording above as its
- *  tooltip. Same order as SENT. */
-const SENT_SHORT = [
-  'Counts only (# of traces, tokens…)',
-  'Model, agent and outcome',
-  'Hashed repo, branch, file and author ids',
-  'Hashed conversation id',
-  'Instruction-file stats',
-  'Loop and error categories',
-  'Install id',
-  'Hostname and version',
-]
+// carries the same lines (NEVER_SENT, SENT_NAMES, SENT_NOTE, SENT_GROUPS, and whoSeesWhat below).
 const NEVER_SENT = [
   'Prompts, completions, diffs and file contents',
-  'File paths, repository and branch names',
+  'File paths and branch names',
+  'Repository owners and remote URLs',
   'Commit messages and raw commit SHAs',
+]
+const SENT_NAMES = {
+  label: 'Repo names',
+  detail: 'Just the name, such as “billing-service”, so your team’s stats read by name. Only with your OK, and you can turn it off.',
+}
+const SENT_NOTE = 'Everything else is a count, a label from a fixed list, a hash or a time, so nothing can carry your code or prompts.'
+const SENT_GROUPS: Array<{ title: string; items: string[] }> = [
+  {
+    title: 'Counts and times',
+    items: [
+      '# of traces, turns and tool calls per tool',
+      'Tokens and errors',
+      'Files changed, one-shot edits, and lines added and removed',
+      'When each trace started and how long it ran',
+    ],
+  },
+  {
+    title: 'Labels from fixed lists',
+    items: [
+      'Model, agent and language names',
+      'The outcome, and loop and error categories (never a message)',
+      'Whether a trace came from OTEL or logs, and whether you or an agent started it',
+    ],
+  },
+  {
+    title: 'Hashed ids',
+    items: [
+      'Repository, branch, file and git-author ids, keyed by your repository’s first commit (a public repository’s can be guessed and matched)',
+      'A conversation id, so the traces of one conversation group together',
+      'Which instruction files (CLAUDE.md, AGENTS.md and the like) each repository has, with line counts, last-modified times and a hash that only shows whether they changed',
+    ],
+  },
+  {
+    title: 'About this machine',
+    items: [
+      'A random id for each TraceRoost on your machine (the editor extension and the standalone server each have one)',
+      'Your machine’s hostname when you link it, and the TraceRoost version with every request',
+    ],
+  },
 ]
 
 /** Same wording as src/cloud/org/privacy.ts's whoSeesWhat (and cloud's consent screen). */
@@ -91,6 +109,9 @@ export interface OrgStatus {
   notice?: { kind: 'relink' | 'upgrade' | 'ceiling'; message: string }
   /** The org's own "who sees what about you" paragraph, when the cloud sent one. */
   teammateVisibilitySummary?: string
+  /** This member's "send repo names?" answer; `unasked` shows the one-time question, absent means
+   *  the cloud has no such setting. */
+  repoNamesConsent?: 'granted' | 'declined' | 'unasked'
 }
 
 /** `orgName` is never unset once linked — it falls back to the raw `orgId` at link time if the
@@ -140,6 +161,9 @@ export const orgLinkUrl = signal<string | null>(null)
 export const orgDevicePrompt = signal<{ userCode: string; verificationUri: string; verificationUriComplete?: string; blocked?: string } | null>(null)
 /** Why the last link/leave failed (`orgActionResult` with `ok: false`); null after a success. */
 export const orgActionError = signal<string | null>(null)
+/** The repo-names choice being saved (`orgRepoNames`), and why the last save failed, if it did. */
+export const orgRepoNamesBusy = signal(false)
+export const orgRepoNamesError = signal<string | null>(null)
 
 const DOT_COLOR: Record<OrgIndicator, string> = {
   unlinked: 'var(--muted)',
@@ -177,6 +201,11 @@ export function handleOrgPanelMessage(msg: { type: string }): boolean {
     orgDevicePrompt.value = p.userCode && p.verificationUri
       ? { userCode: p.userCode, verificationUri: p.verificationUri, verificationUriComplete: p.verificationUriComplete, ...(p.blocked ? { blocked: p.blocked } : {}) }
       : null
+  } else if (msg.type === 'orgActionResult' && (msg as { action?: string }).action === 'repoNames') {
+    const r = msg as unknown as { ok?: boolean; error?: string }
+    orgRepoNamesBusy.value = false
+    orgRepoNamesError.value = r.ok === false ? (r.error || 'unknown error') : null
+    requestOrgStatus()
   } else if (msg.type === 'orgActionResult') {
     const r = msg as unknown as { ok?: boolean; error?: string }
     orgBusy.value = null
@@ -200,6 +229,7 @@ export function handleOrgPanelMessage(msg: { type: string }): boolean {
     orgReconcileBusy.value = false
     orgReconcileProgress.value = null
     orgPayloadBusy.value = false
+    orgRepoNamesBusy.value = false
   } else {
     return false
   }
@@ -335,17 +365,89 @@ function PayloadPreview() {
   )
 }
 
-function SentNeverSent() {
+/** The two lists, as every surface shows them: what it never sends first and a little larger,
+ *  then what it sends, led by repo names, the "everything else" line (with the privacy help one
+ *  click away) and the rest in four short groups. */
+function SentNeverSent({ sentTitle = 'What it sends' }: { sentTitle?: string }) {
   return (
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:11px">
-      <div>
-        <div style="font-weight:600;color:var(--fg);margin-bottom:4px">What it would send</div>
-        <ul style="margin:0;padding-left:14px;color:var(--muted);line-height:1.5">{SENT.map((s, i) => <li key={s} title={s} style="cursor:help">{SENT_SHORT[i]}</li>)}</ul>
+    <div style="font-size:12px;line-height:1.5">
+      <div style="font-weight:600;color:var(--fg);margin-bottom:4px">What it never sends</div>
+      <ul style="margin:0;padding:0;list-style:none;color:var(--fg)">
+        {NEVER_SENT.map(s => (
+          <li key={s} style="display:flex;gap:6px"><span aria-hidden="true" style="color:var(--vscode-errorForeground, #f14c4c);font-weight:700">×</span><span>{s}</span></li>
+        ))}
+      </ul>
+      <div style="font-weight:600;color:var(--fg);margin:12px 0 4px;padding-top:10px;border-top:1px solid var(--border)">{sentTitle}</div>
+      <div style="display:flex;gap:6px;color:var(--fg)">
+        <span aria-hidden="true" style="color:#56D364;font-weight:700">✓</span>
+        <span><strong>{SENT_NAMES.label}.</strong> <span style="color:var(--muted)">{SENT_NAMES.detail}</span></span>
       </div>
-      <div>
-        <div style="font-weight:600;color:var(--fg);margin-bottom:4px">What it never sends</div>
-        <ul style="margin:0;padding-left:14px;color:var(--muted);line-height:1.5">{NEVER_SENT.map(s => <li key={s}>{s}</li>)}</ul>
+      <div style="font-size:11px;color:var(--muted);margin-top:6px">
+        {SENT_NOTE}{' '}
+        <button type="button" class="link-btn" onClick={() => goToHelp('help-privacy')} style="font-size:11px">How your data stays private</button>
       </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:8px;font-size:11px">
+        {SENT_GROUPS.map(g => (
+          <div key={g.title}>
+            <div style="font-weight:600;color:var(--fg)">{g.title}</div>
+            <ul style="margin:2px 0 0;padding-left:14px;color:var(--muted);line-height:1.45">{g.items.map(i => <li key={i}>{i}</li>)}</ul>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** The member's repo-names choice. Linked before the cloud took repo names (`unasked`): one
+ *  question at the top of the panel, nothing sent until it's answered. Answered: a line in "What
+ *  is being sent" with the switch. Absent (an older cloud): nothing at all. */
+function RepoNamesAsk() {
+  const busy = orgRepoNamesBusy.value
+  const send = (consent: 'granted' | 'declined') => {
+    orgRepoNamesBusy.value = true
+    orgRepoNamesError.value = null
+    vscode?.postMessage({ type: 'orgRepoNames', consent })
+  }
+  return (
+    <Section title="New: repo names">
+      <div style="font-size:12px;color:var(--fg);line-height:1.5">
+        TraceRoost can now send each repository’s <strong>name</strong> (just the name, such as “billing-service”,
+        never its owner, URL or files), so your team’s stats read by name instead of a two-word code.
+        Nothing is sent until you choose, and you can change it any time.
+      </div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button
+          disabled={busy}
+          onClick={() => send('granted')}
+          style="font-size:12px;padding:5px 12px;border:none;border-radius:4px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);cursor:pointer;font-weight:600"
+        >{busy ? 'Saving…' : 'Send repo names'}</button>
+        <button
+          disabled={busy}
+          onClick={() => send('declined')}
+          style="font-size:12px;padding:5px 12px;border:1px solid var(--border);border-radius:4px;background:transparent;color:var(--fg);cursor:pointer"
+        >Keep them off</button>
+      </div>
+      {orgRepoNamesError.value && (
+        <div style="font-size:11px;color:var(--vscode-errorForeground, #f14c4c);margin-top:6px">Couldn’t save: {orgRepoNamesError.value}</div>
+      )}
+    </Section>
+  )
+}
+
+function RepoNamesSwitch({ consent }: { consent: 'granted' | 'declined' }) {
+  const busy = orgRepoNamesBusy.value
+  const next = consent === 'granted' ? 'declined' : 'granted'
+  return (
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;margin:0 0 10px;padding:6px 8px;border:1px solid var(--border);border-radius:4px">
+      <span style="color:var(--fg)">Repo names: <strong>{consent === 'granted' ? 'sent' : 'not sent'}</strong></span>
+      <button
+        disabled={busy}
+        onClick={() => { orgRepoNamesBusy.value = true; orgRepoNamesError.value = null; vscode?.postMessage({ type: 'orgRepoNames', consent: next }) }}
+        style="font-size:11px;padding:3px 8px;border:1px solid var(--border);border-radius:4px;background:transparent;color:var(--fg);cursor:pointer"
+      >{busy ? 'Saving…' : consent === 'granted' ? 'Stop sending' : 'Send repo names'}</button>
+      {orgRepoNamesError.value && (
+        <span style="color:var(--vscode-errorForeground, #f14c4c)">Couldn’t save: {orgRepoNamesError.value}</span>
+      )}
     </div>
   )
 }
@@ -450,12 +552,7 @@ function UnlinkedBody({ st }: { st: OrgStatus }) {
         </ul>
       </Section>
       <Section title="Data privacy">
-        <SentNeverSent />
-        <div style="margin-top:8px">
-          <button type="button" class="link-btn" onClick={() => goToHelp('help-privacy')} style="font-size:11px">
-            How the hashing works, and what linking does →
-          </button>
-        </div>
+        <SentNeverSent sentTitle="What it would send" />
         <PayloadPreview />
       </Section>
     </>
@@ -479,6 +576,7 @@ function LinkedBody({ st }: { st: OrgStatus }) {
           style="cursor:help;text-decoration:underline dotted;text-underline-offset:2px"
         >{st.role === 'admin' ? 'an admin' : 'a developer'}</strong> · {st.email ?? `member ${short(st.memberId)}`}</div>
       </Section>
+      {st.repoNamesConsent === 'unasked' && <RepoNamesAsk />}
       <Section title="Status">
         <div style="display:flex;align-items:center;font-size:11px;padding:2px 0">
           <Dot indicator={st.indicator} sending={st.sending} />
@@ -503,12 +601,8 @@ function LinkedBody({ st }: { st: OrgStatus }) {
         <ReconcileButton queueDepth={st.queueDepth ?? 0} />
       </Section>
       <Section title="What is being sent">
+        {(st.repoNamesConsent === 'granted' || st.repoNamesConsent === 'declined') && <RepoNamesSwitch consent={st.repoNamesConsent} />}
         <SentNeverSent />
-        <div style="margin-top:8px">
-          <button type="button" class="link-btn" onClick={() => goToHelp('help-privacy')} style="font-size:11px">
-            How the hashing works, and what linking does →
-          </button>
-        </div>
         <PayloadPreview />
       </Section>
       <Section title="Unlink">

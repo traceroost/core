@@ -16,7 +16,7 @@ import { currentHostId, setHostStore, PREVIEW_HOST_ID } from '../../src/cloud/or
 import { buildPayloadForCard, createPayloadBuildCache } from '../../src/cloud/org/payloadPreview'
 import { stableStringify } from '../../src/cloud/forward/preview'
 import { ForwardQueue } from '../../src/cloud/forward/queue'
-import { SENT, NEVER_SENT } from '../../src/cloud/org/privacy'
+import { privacyListLines } from '../../src/cloud/org/privacy'
 import { previewManifestChunk } from '../../src/cloud/forward/traceManifest'
 import { traceKeysInWindow, localHorizonOf, countTracesInWindow } from '../../src/traceIdentity'
 import type { SessionSummaryCard } from '../../src/summarizers/summarizerTypes'
@@ -44,7 +44,8 @@ function selectSessions(all: SessionSummaryCard[], opts: ExplainOptions): Sessio
 export const SESSION_FIELD_NOTE =
   'language / language_secondary are fixed ids from a 14-value list (derived locally from file extensions); ' +
   'files_changed / lines_added / lines_removed are counts only: no paths, no file content, and not git stats; ' +
-  'host_id is a random id generated once for this host\'s own store, never derived from the machine.'
+  'host_id is a random id generated once for this host\'s own store, never derived from the machine; ' +
+  'repo_name appears only once you agreed to send repo names (traceroost org repo-names).'
 
 /**
  * The per-session part of the output: one block per session, built by `buildPayloadForCard` — the
@@ -82,8 +83,7 @@ export async function runExplainPayload(opts: ExplainOptions): Promise<number> {
     const queued = new ForwardQueue().list()
     if (queued.length > 0) {
       console.log(`# --explain-payload --all: ${queued.length} trace(s) currently queued for the next send.`)
-      console.log('# Sent:       ' + SENT.join('; '))
-      console.log('# Never sent: ' + NEVER_SENT.join('; '))
+      for (const line of privacyListLines('# ')) console.log(line)
       console.log('')
       for (const item of queued) {
         console.log(`# queued ${new Date(item.enqueuedAt).toISOString()} · key ${item.key} · attempts ${item.attempts}`)
@@ -111,8 +111,7 @@ export async function runExplainPayload(opts: ExplainOptions): Promise<number> {
     : '# --explain-payload: the exact bytes a forward sends. Run a packet capture and compare.')
   if (!creds) console.log('# This machine is NOT linked. Nothing is being sent. Hashes below use a placeholder org salt.')
   console.log('#')
-  console.log('# Sent:       ' + SENT.join('; '))
-  console.log('# Never sent: ' + NEVER_SENT.join('; '))
+  for (const line of privacyListLines('# ')) console.log(line)
   console.log('# ' + SESSION_FIELD_NOTE)
   console.log('')
 

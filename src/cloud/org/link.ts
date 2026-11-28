@@ -22,6 +22,7 @@ import {
   fetchRosterSelf,
   startDeviceFlow,
   pollDeviceFlow,
+  postRepoNamesConsent,
   type TokenResponse,
 } from './oauthClient'
 import { loadCredentials, saveCredentials, clearCredentials } from './credentials'
@@ -82,14 +83,36 @@ export async function refreshOrgNameIfStale(log?: (m: string) => void): Promise<
     perDeveloperVisibility: self.perDeveloperVisibility,
     email: self.email || latest.email,
     teammateVisibilitySummary: self.teammateVisibilitySummary ?? latest.teammateVisibilitySummary,
+    // The cloud is authoritative (a member may have answered on My numbers); an older cloud's
+    // missing key drops a cached answer, so a name is never sent to a cloud that can't take it.
+    repoNamesConsent: self.repoNamesConsent,
   }
   if (
     next.orgName === latest.orgName && next.role === latest.role &&
     next.perDeveloperVisibility === latest.perDeveloperVisibility && next.email === latest.email &&
-    next.teammateVisibilitySummary === latest.teammateVisibilitySummary
+    next.teammateVisibilitySummary === latest.teammateVisibilitySummary &&
+    next.repoNamesConsent === latest.repoNamesConsent
   ) return false
   saveCredentials(next)
   return true
+}
+
+/**
+ * Records this member's answer to "send repository names?" with the cloud, then caches it on the
+ * credential (merged onto whatever the file holds after the round trip, like
+ * `refreshOrgNameIfStale`). The next rollup built on this machine carries `session.repo_name` only
+ * for `granted`. Throws when not linked or when the cloud refuses or can't be reached.
+ */
+export async function setRepoNamesConsent(consent: 'granted' | 'declined'): Promise<'granted' | 'declined'> {
+  const stale = loadCredentials()
+  if (!stale) throw new Error('This machine is not linked to TraceRoost Cloud.')
+  const creds = (await freshCredentials()) ?? stale
+  const stored = await postRepoNamesConsent(creds.accessToken, consent, creds.endpoint)
+  const latest = loadCredentials()
+  if (latest && latest.orgId === creds.orgId && latest.memberId === creds.memberId) {
+    saveCredentials({ ...latest, repoNamesConsent: stored })
+  }
+  return stored
 }
 
 /** Test-only: forget that this process already re-read the role. */
@@ -111,6 +134,8 @@ async function persistFromTokens(tokens: TokenResponse): Promise<LinkResult> {
     role: self?.role ?? 'developer',
     perDeveloperVisibility: self?.perDeveloperVisibility ?? false,
     ...(self?.teammateVisibilitySummary ? { teammateVisibilitySummary: self.teammateVisibilitySummary } : {}),
+    // The consent screen's checkbox, recorded when the link was approved.
+    ...(self?.repoNamesConsent ? { repoNamesConsent: self.repoNamesConsent } : {}),
     accessToken: tokens.accessToken,
     refreshToken: tokens.refreshToken,
     accessTokenExpiresAt: Date.now() + tokens.expiresInSeconds * 1000,
