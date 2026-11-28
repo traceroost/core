@@ -58,6 +58,9 @@ export interface OrgStatus {
   /** The org's own "who sees what about you" paragraph (`/api/roster/me`), when the cloud sent
    *  one — shown in place of privacy.ts's generic `whoSeesWhat`. */
   teammateVisibilitySummary?: string
+  /** This member's "send repository names?" answer (`OrgCredentials.repoNamesConsent`). `unasked`
+   *  makes the panel ask; absent means the cloud has no such setting (nothing to show). */
+  repoNamesConsent?: 'granted' | 'declined' | 'unasked'
   linkedAt?: string
   queueDepth?: number
   lastRollupAt?: string | null
@@ -165,6 +168,7 @@ export function getOrgStatus(queue?: QueueStats, traceSendStats?: TraceSendStats
     role: creds.role,
     perDeveloperVisibility: creds.perDeveloperVisibility,
     ...(creds.teammateVisibilitySummary ? { teammateVisibilitySummary: creds.teammateVisibilitySummary } : {}),
+    ...(creds.repoNamesConsent ? { repoNamesConsent: creds.repoNamesConsent } : {}),
     linkedAt: creds.linkedAt,
     queueDepth: queue?.depth ?? 0,
     lastRollupAt: queue?.lastSuccessAt ?? null,

@@ -7,7 +7,8 @@
  * type that has those fields is a promise the sender keeps; the moment a client is modified,
  * misconfigured or compromised, the field still exists and a server that accepts the parent
  * shape will take it. So the forward payload is its own closed type where **every member is a
- * number, an enum, a hash, or an ISO 8601 timestamp**. There is no string field that accepts
+ * number, an enum, a hash, or an ISO 8601 timestamp**, plus pattern-checked model, tool and
+ * repository names (`session.repo_name`, consent-gated). There is no string field that accepts
  * free text, so there is nothing for code to travel in.
  *
  * This file is the source of truth for the shape. `schema/rollup.v1.json` is the JSON Schema
@@ -192,6 +193,12 @@ export interface SessionRollup {
    *  no discoverable root commit) — the session is still sent, just without repo grouping, rather
    *  than dropped or keyed with a fake hash. See `repoKey.ts`. */
   repo_hash?: Sha256
+  /** The repository's plain name (`src/repoName.ts`: the origin remote's last path segment, or the
+   *  folder name; `^[A-Za-z0-9._-]{1,100}$`), never an owner, URL or path. Sent only beside
+   *  `repo_hash`, and only when this member agreed to send repository names
+   *  (`OrgCredentials.repoNamesConsent`); the cloud re-checks that before storing it. The one plain
+   *  name on the wire. */
+  repo_name?: string
   branch_hash?: Sha256
   started_at: Iso8601
   duration_ms: number

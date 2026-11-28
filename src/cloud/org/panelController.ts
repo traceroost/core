@@ -7,11 +7,11 @@
  */
 
 import { getOrgStatus, type QueueStats, type TraceSendStats } from './status'
-import { linkInteractive, linkViaDevice, leave, refreshOrgNameIfStale } from './link'
+import { linkInteractive, linkViaDevice, leave, refreshOrgNameIfStale, setRepoNamesConsent } from './link'
 import { getQueueStats } from '../forward/currentQueueStats'
 import { syncForwardSchedulerToLinkState, drainForwardQueueSoon, checkForwardQueueNow, isForwardQueueDraining } from '../forward/scheduler'
 import { syncPricingToLinkState } from './pricingSync'
-import { queueUnsentSessions } from './reconcileUnsent'
+import { queueUnsentSessions, queueRepoNameRefresh } from './reconcileUnsent'
 import { isOrgEnvironment } from './config'
 import { saveSelectedEnvironment } from './environmentSelection'
 import { isLinked } from './credentials'
@@ -211,6 +211,25 @@ export async function handleOrgMessage(msg: OrgMessage, deps: OrgPanelDeps): Pro
         // Without this, a thrown error here (or from the unbounded `allLocalSessions` read) left
         // the "Checking…" button disabled forever — nothing else ever clears `orgReconcileBusy`.
         deps.post({ type: 'orgReconcileResult', queued: 0, error: (err as Error).message })
+      }
+      pushStatus(deps)
+      return
+    }
+
+    case 'orgRepoNames': {
+      // The member's answer to "send repository names?" (the panel's one-time question, or its
+      // on/off switch). Saved with the cloud first; only then does a rollup carry the name.
+      const consent = msg.consent
+      if (consent !== 'granted' && consent !== 'declined') return
+      try {
+        const stored = await setRepoNamesConsent(consent)
+        deps.post({ type: 'orgActionResult', action: 'repoNames', ok: true })
+        if (stored === 'granted') {
+          const sessions = deps.allLocalSessions?.()
+          if (sessions) void queueRepoNameRefresh(sessions, deps.log)
+        }
+      } catch (err) {
+        deps.post({ type: 'orgActionResult', action: 'repoNames', ok: false, error: (err as Error).message })
       }
       pushStatus(deps)
       return

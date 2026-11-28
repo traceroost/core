@@ -7,9 +7,11 @@
  */
 
 import { maybeEnqueueSession } from './enqueueSession'
-import { createPayloadBuildCache } from './payloadPreview'
-import { drainForwardQueueWhenIdle, beginCatchUp } from '../forward/scheduler'
+import { buildPayloadForCard, createPayloadBuildCache } from './payloadPreview'
+import { drainForwardQueueWhenIdle, drainForwardQueueSoon, beginCatchUp } from '../forward/scheduler'
+import { ForwardQueue } from '../forward/queue'
 import type { SessionSummaryCard } from '../../summarizers/summarizerTypes'
+import { hasSettledKey } from '../../traceIdentity'
 
 // How many sessions' `maybeEnqueueSession` calls run at once. Matches the shape of
 // `gitOutcome.ts`'s `MAX_CONCURRENT_SESSION_CLASSIFICATIONS` — bounded so total concurrent `git`
@@ -84,6 +86,43 @@ export async function queueUnsentSessions(
   }
   if (queued > 0) {
     log?.(`[TraceRoost] Reconcile: queued ${queued} local session(s) not yet confirmed delivered`)
+  }
+  return queued
+}
+
+/**
+ * Right after a member agrees to send repository names: the newest trace of each workspace goes
+ * again, now carrying `session.repo_name`, so the org sees every repo by name at once instead of
+ * after each one's next trace. The cloud stores the name with any rollup that carries one, and
+ * answers the trace itself as it would any re-send (a duplicate, or replaced by the same trace
+ * rebuilt now; never over a newer revision). One per workspace, so a long history costs a handful
+ * of sends. Returns how many were queued.
+ */
+export async function queueRepoNameRefresh(
+  sessions: SessionSummaryCard[],
+  log?: (m: string) => void,
+): Promise<number> {
+  const newest = new Map<string, SessionSummaryCard>()
+  for (const s of sessions) {
+    const workspace = s.workspace || s.projectPath
+    if (!workspace || !hasSettledKey(s)) continue
+    const cur = newest.get(workspace)
+    if (!cur || Date.parse(s.startTime) > Date.parse(cur.startTime)) newest.set(workspace, s)
+  }
+  const cache = createPayloadBuildCache()
+  const queue = new ForwardQueue(undefined, undefined, log)
+  let queued = 0
+  for (const card of newest.values()) {
+    try {
+      const built = await buildPayloadForCard(card, cache)
+      if (built.payload.session?.repo_name && queue.enqueue(built.payload)) queued++
+    } catch (err) {
+      log?.(`[TraceRoost] Could not queue a repo name: ${(err as Error).message}`)
+    }
+  }
+  if (queued > 0) {
+    log?.(`[TraceRoost] Repo names: re-sent the newest trace of ${queued} repo(s) with its name`)
+    drainForwardQueueSoon()
   }
   return queued
 }

@@ -43,9 +43,36 @@ test('linked: Open Team View sits at the top, linking to its environment', async
   expect(viewBox!.y).toBeLessThan(statusBox!.y)
 })
 
-test('what is sent: short labels, with the agreed wording as each line\'s tooltip', async ({ page }) => {
+test('the lists: what it never sends first, then repo names ahead of the grouped rest', async ({ page }, info) => {
   await openWith(page, { linked: false })
-  const usage = page.getByText('Counts only (# of traces, tokens…)', { exact: true }).first()
-  await expect(usage).toHaveAttribute('title', /^Counts only: # of traces, turns, tool calls per tool/)
-  await expect(page.getByText(/tool calls per tool/)).toHaveCount(0)
+  const never = page.getByText('What it never sends', { exact: true }).first()
+  const sends = page.getByText('What it would send', { exact: true }).first()
+  const names = page.getByText('Repo names.', { exact: true }).first()
+  const group = page.getByText('Counts and times', { exact: true }).first()
+  const boxes = await Promise.all([never, sends, names, group].map(l => l.boundingBox()))
+  for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.y).toBeGreaterThan(boxes[i - 1]!.y)
+  await expect(page.getByText('Everything else is a count, a label from a fixed list, a hash or a time', { exact: false }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'How your data stays private', exact: true }).first()).toBeVisible()
+  await never.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('lists.png'), fullPage: false })
+})
+
+test('linked before repo names: asked once at the top, nothing sent until answered', async ({ page }, info) => {
+  await openWith(page, { linked: true, indicator: 'reporting', orgId: 'o1', orgName: 'acme', role: 'developer', email: 'dev@example.com', repoNamesConsent: 'unasked' })
+  await expect(page.getByText('New: repo names', { exact: true })).toBeVisible()
+  const yes = page.getByRole('button', { name: 'Send repo names', exact: true })
+  await expect(yes).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Keep them off', exact: true })).toBeVisible()
+  const [askBox, statusBox] = await Promise.all([yes.boundingBox(), page.getByText('Status', { exact: true }).boundingBox()])
+  expect(askBox!.y).toBeLessThan(statusBox!.y)
+  await page.screenshot({ path: info.outputPath('ask.png'), fullPage: false })
+})
+
+test('answered: a switch in What is being sent; an older cloud shows neither', async ({ page }) => {
+  await openWith(page, { linked: true, indicator: 'reporting', orgId: 'o1', orgName: 'acme', role: 'developer', email: 'dev@example.com', repoNamesConsent: 'granted' })
+  await expect(page.getByText('New: repo names', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Stop sending', exact: true })).toBeVisible()
+  await openWith(page, { linked: true, indicator: 'reporting', orgId: 'o1', orgName: 'acme', role: 'developer', email: 'dev@example.com' })
+  await expect(page.getByRole('button', { name: 'Stop sending', exact: true })).toHaveCount(0)
+  await expect(page.getByText('New: repo names', { exact: true })).toHaveCount(0)
 })

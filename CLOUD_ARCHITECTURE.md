@@ -93,7 +93,8 @@ scopes, so the endpoint list below *is* what a token can do.
 | `POST /oauth/revoke` | `link.ts` (`leave`) | Best-effort, after the local credential and queue are already gone; also revokes the install. |
 | `POST /api/ingest/batch`, `POST /api/ingest` (fallback on 404) | `sender.ts` | Rollup delivery. 401 = expired/unknown token (refresh and retry once; a transient refresh failure retries within ~30 s); 403 `{error:"install revoked"}` = stop, clear credential and queue, show a "re-link" notice (any other 403 backs off); 426 `client_upgrade_required` = pause, keep the queue, ask for an update; 400/413 drop a record only with the service's own error body; 413 = too large (split / drop); 429 = the per-install rate limit (pause for `Retry-After`, keep the queue) or, with `X-TraceRoost-Ceiling: daily`, the org's daily rollup ceiling (pause for `Retry-After` but never past midnight UTC, keep the queue, one notice per UTC day: `forwardState.ts`'s `ceiling` notice, shown in the Org panel until a send goes through); 409 `session_owned_elsewhere` (per record, only to a client sending `X-TraceRoost-Accepts: session-owner-conflict`) = another member or org already holds the session's id; re-queue it under an id salted with this org and member (`sessionRekey.ts`, ledger `~/.traceroost/rekeyed.json`, scoped by owner and kept across `leave`), which every later build, ledger check, manifest and hand-off of that session then uses; an owner id refused again is dropped, never re-salted. Bodies are gzipped (`Content-Encoding: gzip`) once large enough; a cloud that answers that with "invalid JSON" turns gzip off for good. |
 | `POST /api/ingest/manifest` | `traceManifest.ts` | The trace manifest (below). 429 = wait out `Retry-After`; 5xx / network failure / anything else unexpected = back off; 400/413 = skip that day until its keys change; 401/403 as above. |
-| `GET /api/roster/me` | `oauthClient.ts` (`fetchRosterSelf`) | Org name, own role (`admin`/`developer`) and email for the Org panel. |
+| `GET /api/roster/me` | `oauthClient.ts` (`fetchRosterSelf`) | Org name, own role (`admin`/`developer`) and email for the Org panel, and `repo_names_consent` (`granted` / `declined` / null when never asked). The key's presence is what says the cloud takes `session.repo_name`; an older cloud omits it and is never sent one. |
+| `POST /api/roster/me` | `link.ts` (`setRepoNamesConsent`) | `{ "repo_names_consent": "granted" \| "declined" }`: this member's answer, from the Org panel's question or switch, or `traceroost org repo-names on\|off`. |
 | `GET /api/installs/me` | `traceroost org verify` | How many sessions the service holds for *this install*, compared against the local count. A re-link's backfill moves already-stored sessions to the new install, so the counts line up again. |
 | `GET /api/rates/effective` | `pricingSync.ts` (hourly) | The org's own rate table (central defaults + admin overrides). Only models with a real rate are listed; anything else keeps core's local rate. |
 | `GET /api/clusters/resolve` | `traceroost cluster` (`clusterResolve.ts`) | A Repeat work cluster's session ids, matched locally through the same `toUuid` the rollups use. |
@@ -116,6 +117,7 @@ token/turn/tool/error counts, models, hashes, outcome and loop signals:
 | `data_source` | `otel` \| `log` | Where the session was read from. |
 | `initiator` | `user` \| `agent` \| `api` | Who started it. |
 | `conversation_hash` | sha256 | Groups the traces (turns) of one conversation. |
+| `repo_name` | `^[A-Za-z0-9._-]{1,100}$` | The repository's plain name (`src/repoName.ts`): the `origin` remote's last path segment without `.git`, else the clone's folder name; never an owner, host, URL or path. Sent only beside `repo_hash` and only when the credential's cached `repoNamesConsent` is `granted` (`payloadPreview.ts`); the cloud re-checks the member's answer before storing it. Granting re-sends the newest trace of each local workspace (`queueRepoNameRefresh`) so names show up at once. |
 | `revision` | integer ≥ 1 | Replace-ordering for re-sent snapshots. Optional: absent on a first send from the rediscovery path (no revision recorded yet), which the cloud orders lowest. |
 | `source_rank` | 1–3 | How much evidence the snapshot carries (3 OTEL with usage, 2 full transcript, 1 partial); a lower rank never replaces a higher one, and within a rank the newer `revision` wins. Always sent; the schema requires it. |
 | `host_id` | uuid | Which TraceRoost host sent it (`src/cloud/org/hostIdentity.ts`): the extension and the standalone server share one install but each keeps its own trace store, so each has its own id: a random UUID generated once per store (`<store>/cloud-host-id`; the extension's global storage, the server's data dir), never derived from a hostname, path or anything else identifying. Lets a trace manifest retire only its own host's rows. Always sent; an unlinked preview shows a placeholder and writes no file. |
@@ -124,8 +126,9 @@ token/turn/tool/error counts, models, hashes, outcome and loop signals:
 | `files_changed` | count | Distinct files the agent edited or wrote (any file type). |
 | `lines_added` / `lines_removed` | count | Lines the agent's own edit/write tool calls added/removed (`src/editStats.ts`). Agent-authored edits, not git stats. Omitted when the agent's data records no edit contents. |
 
-All of these are enums, counts or (`host_id`) a random id. No path, file name or content travels
-with them, and `--explain-payload` prints a line saying so.
+All of these are enums, counts, (`host_id`) a random id or (`repo_name`, consent-gated) a
+repository's plain name. No path, file name or content travels with them, and `--explain-payload`
+prints a line saying so.
 
 ## One session, end to end (linked machine)
 
@@ -136,7 +139,8 @@ with them, and `--explain-payload` prints a line saying so.
 3. Linked → `buildPayloadForCard` (`src/cloud/org/payloadPreview.ts`) turns the card into a
    `RollupPayload` via `buildSessionRollup.ts`: every field is a hash, enum, count, or timestamp;
    `repoKey.ts` derives the repository identifier from the local clone's root commit (HKDF/HMAC),
-   never the repo name or path.
+   never the repo name or path. The repo's plain name rides along as `repo_name` only for a member
+   who agreed to send it.
 4. `ForwardQueue.enqueue()` appends it to `~/.traceroost/forward-queue.jsonl` (0600) if the
    idempotency key isn't already queued.
 5. On its own timer (started only while linked), `drainQueue()` (`src/cloud/forward/sender.ts`) sends

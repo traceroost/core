@@ -12,6 +12,7 @@ import { promisify } from 'util'
 import { recordAction } from '../../actionLog'
 import { classifySessionOutcome, createOutcomeRepoCache, type OutcomeRepoCache } from '../../gitOutcome'
 import { deriveRepoKey, type RepoKeyResult } from '../../repoKey'
+import { resolveRepoName } from '../../repoName'
 import { sessionRollupPayload, type SessionRollupInput } from '../forward/buildSessionRollup'
 import { assertValidRollupPayload } from '../forward/validate'
 import { stableStringify } from '../forward/preview'
@@ -82,6 +83,8 @@ async function currentBranch(cwd: string): Promise<string> {
 export interface PayloadBuildCache {
   repoKey(workspace: string, orgId: string): Promise<RepoKeyResult>
   branch(root: string): Promise<string>
+  /** The repo's plain name (`repoName.ts`); asked only when the member agreed to send names. */
+  repoName(root: string): Promise<string | undefined>
   outcome: OutcomeRepoCache
 }
 
@@ -100,6 +103,8 @@ export function createPayloadBuildCache(): PayloadBuildCache {
       if (!p) { p = currentBranch(root); branches.set(root, p) }
       return p
     },
+    // resolveRepoName memoizes across calls itself; nothing more to share per build.
+    repoName: resolveRepoName,
     outcome: createOutcomeRepoCache(),
   }
 }
@@ -152,6 +157,13 @@ export async function buildPayloadForCard(card: SessionSummaryCard, cache?: Payl
     ? { ok: false, reason: 'not-a-repo' }
     : cache ? await cache.repoKey(workspace, orgId) : await deriveRepoKey(workspace, orgId)
 
+  // The repo's plain name, only for a member who agreed to send repository names (the cloud
+  // re-checks). Unlinked, the preview shows it, as a new link sends it unless the box is cleared.
+  const sendRepoName = creds ? creds.repoNamesConsent === 'granted' : true
+  const repoName = rk.ok && sendRepoName
+    ? await (cache ? cache.repoName(rk.ctx.root) : resolveRepoName(rk.ctx.root))
+    : undefined
+
   const inGrace = sessionEndedWithinGrace(card)
   const outcome = inGrace || !workspace ? null : await classifySessionOutcome(workspace, card.filesChanged ?? [], cache?.outcome)
   const payload = sessionRollupPayload(cardToInput(card), {
@@ -160,6 +172,7 @@ export async function buildPayloadForCard(card: SessionSummaryCard, cache?: Payl
     // re-forward days later would read as wherever the developer is now (a feature-branch turn
     // re-attributed to main). Unknown → no branch at all.
     branch: rk.ok && card.gitBranch ? card.gitBranch : undefined,
+    repoName,
     outcome: inGrace ? 'in_progress' : outcome?.overall,
     revision,
     // Unlinked: a placeholder, like the org salt above — and no host-id file is written.

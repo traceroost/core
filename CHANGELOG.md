@@ -4,6 +4,14 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Repo names in TraceRoost Cloud, if you agree.** A linked machine can now send each repository's plain name, such as "billing-service" (the name at the end of its remote address, or its folder name; never the owner, the remote address or any file), so your team's stats read by name from the first trace instead of a two-word code. You choose when you link (a checkbox on the approval page). A machine linked before this asks once at the top of the Org panel and sends no name until you answer. Change it any time in the Org panel, on My numbers in Cloud, or with `traceroost org repo-names on|off`; saying yes also re-sends one recent trace per repo so names show up right away. Everything else is still a count, a label from a fixed list, a hash or a time
+
+### Changed
+
+- **"What it never sends" now comes first** in the Org panel, `traceroost org link` and `--explain-payload`, in slightly larger text. "What it sends" leads with repo names, says everything else is a count, a label, a hash or a time (with a link to how your data stays private), and groups the rest under Counts and times, Labels from fixed lists, Hashed ids, and About this machine
+
 ## [1.2.1] (2026-11-26)
 
 ### Fixed

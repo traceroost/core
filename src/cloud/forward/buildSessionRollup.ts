@@ -89,6 +89,9 @@ export interface BuildContext {
   repoKey?: RepoKeyContext
   /** Meaningless without `repoKey`; ignored when it's absent. */
   branch?: string
+  /** The repo's plain name (`src/repoName.ts`), already in wire form. Set by the caller only when
+   *  the member agreed to send repository names; meaningless (and dropped) without `repoKey`. */
+  repoName?: string
   /** This machine's `git config user.email` for the workspace, if resolvable — the same value
    *  used elsewhere to scope AL 05's local attribution to "commits I authored"
    *  (`attribution/index.ts`'s `localGitEmail()`). Meaningless without `repoKey`; ignored when
@@ -211,6 +214,7 @@ export function buildSessionRollup(input: SessionRollupInput, ctx: BuildContext)
 
   if (rk) {
     rollup.repo_hash = repoHash(rk)
+    if (ctx.repoName) rollup.repo_name = ctx.repoName
     if (ctx.branch) rollup.branch_hash = branchHash(rk, ctx.branch)
   }
 
