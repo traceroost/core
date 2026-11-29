@@ -18,6 +18,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 - **Opening a trace from Analytics now opens that trace.** Clicking a start time in the Top 10 traces table under Cost vs back-and-forth (or a dot on the map, an alert, or a context-growth point) switched to Traces but left the table on page 1, so a trace on a later page never opened. The Traces table now turns to the trace's page and opens it, and a window resize keeps the open trace on screen
 - **"View traces" opens on the first page.** An Advisor suggestion's View traces (and Plan limits' links to the traces behind a reading) kept the Traces table on the page it was on, so with more than a page of matching traces you could land in the middle of them, or on an empty page
 - **GPT-6 Cyber calls with a prompt over 272K tokens were priced at the short-context rate**: OpenAI now publishes a long-context rate for GPT-6 Cyber ($40 input, $4 cached input, $150 output per million tokens), and a call over the threshold is now billed at it (#474)
+- **Codex traces in VS Code keep their changed files and full detail.** When the session log was read just as a Codex turn's telemetry finished, the log's copy of the trace could be saved over the telemetry's richer one, so the trace showed no changed files, no tool calls and a blank Outcome. The richer copy now always wins, and the log still adds the git branch it recorded. The standalone app and desktop app were not affected
 
 ## [1.3.0] (2026-11-29)
 

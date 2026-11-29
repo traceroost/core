@@ -442,6 +442,26 @@ suite('DatabaseWriter — source precedence on one key', () => {
     db.close()
   })
 
+  test('a transcript card queued right after a higher-rank OTEL card does not displace it before it is written', async () => {
+    // Codex 0.17x in the extension: the turn's OTEL card is stored early (keyed, no usage yet:
+    // rank 1), its usage arrives (rank 3) and the transcript scan lands before that write drains.
+    const db = await openInMemoryDb()
+    const w = new DatabaseWriter(db, makeStorageUri(), () => {})
+    w.enqueue(otelCard({ sourceRank: 1, inputTokens: 0, outputTokens: 0 }), 'ws')
+    await w.drain()
+    // Both arrive while the writer is busy with another trace, so they queue together.
+    w.enqueue(makeCard({ sessionId: 'another-trace', traceId: 'another-trace' }), 'ws')
+    w.enqueue(otelCard({ filesChanged: ['/ws/hello.txt'] }), 'ws')
+    w.enqueue(logCard({ gitBranch: 'main' }), 'ws')
+    await w.drain()
+    const where = `FROM sessions WHERE session_id = '${KEY}'`
+    assert.strictEqual(queryValue(db, `SELECT data_source ${where}`), 'otel')
+    assert.strictEqual(queryValue(db, `SELECT files_changed ${where}`), '["/ws/hello.txt"]')
+    // What only the transcript knows still reaches the row.
+    assert.strictEqual(queryValue(db, `SELECT git_branch ${where}`), 'main')
+    db.close()
+  })
+
   test('OTEL with no usage yet (partial) gives way to the full transcript; within a rank the newer card wins', async () => {
     const db = await openInMemoryDb()
     const w = new DatabaseWriter(db, makeStorageUri(), () => {})
