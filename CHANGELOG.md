@@ -10,6 +10,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ### Changed
 
+- **Tool calls are ranked bars instead of a donut.** A trace's Tools panel and the Tools tab now show the most-used tools as bars, longest first, each with its count and share; past the top ten, the rest share one "Other" bar. A dozen slices of close sizes couldn't be compared, and their colours repeated and shifted as filters changed. The table below still lists every tool
 - **The live sidebar button says what it does.** The arrow next to the TraceRoost logo is now a side-panel icon (its left column fills in while the sidebar is open), with a green dot while an agent is working. Its tooltip reads "Show live trace activity" or "Hide live trace activity", and screen readers announce its name and whether it's on (#473)
 - **Cost vs back-and-forth says how to narrow it.** A line at the bottom of its explanation suggests picking one agent, a shorter time range, a repo, a language or an outcome when the map is too crowded to read, with a button that opens Filters
 

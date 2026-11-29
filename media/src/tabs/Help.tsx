@@ -551,7 +551,7 @@ function SessionsSection() {
           <div class="glossary-item" style="flex-direction:column;gap:4px">
             <dt class="glossary-term">Tools</dt>
             <dd class="glossary-def" style="display:block">
-              A donut chart of tool call distribution for the trace: how many times each tool was invoked, expressed as a percentage of all tool calls. The badge shows the total tool call count.
+              The trace's most-used tools, ranked as bars: how many times each was invoked and its share of all tool calls. Past the top ten, the rest share one "Other" bar; the table below lists every tool. The badge shows the total tool call count.
             </dd>
           </div>
           <div class="glossary-item" style="flex-direction:column;gap:4px">
