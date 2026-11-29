@@ -21,27 +21,26 @@ import * as fs from 'fs'
 import * as path from 'path'
 
 const ACQUIRE_TIMEOUT_MS = 2_000
-// A lock file older than this is presumed abandoned by a holder that crashed (or was killed)
-// before releasing it, rather than a slow legitimate holder -- these critical sections are a few
-// filesystem calls, nowhere near this long in the success case.
+// After this interval, a lock may be reclaimed only if its recorded process is no longer alive.
+// A slow or suspended holder keeps its lock even when this age has elapsed.
 const STALE_LOCK_MS = 30_000
 const RETRY_DELAY_MS = 20
 
 /**
  * Runs `fn` while holding an exclusive lock on `targetPath` (a sibling `<targetPath>.lock` file),
  * so a concurrent call to this function for the same path -- in this process or another -- cannot
- * run its own `fn` at the same time. Falls back to running `fn` unlocked if the lock can't be
- * acquired within `ACQUIRE_TIMEOUT_MS` (a wedged or unkillable lock holder) rather than hanging the
- * caller forever -- that leaves exactly the pre-existing lost-update race this function exists to
- * close, never something worse, so it's a safe degrade rather than a new failure mode.
+ * run its own `fn` at the same time. Waits up to `ACQUIRE_TIMEOUT_MS` rather than hanging the
+ * caller forever. A timeout throws before entering the critical section: an unlocked fallback
+ * can lose queued records or race a refresh-token rotation. Callers can retry later.
  */
-export function withFileLock<T>(targetPath: string, fn: () => T): T {
+export function withFileLock<T>(targetPath: string, fn: () => T, options: { timeoutMs?: number } = {}): T {
   const lockPath = `${targetPath}.lock`
   // The target's directory may not exist yet on a brand-new install (its first write is what
   // normally creates it, inside the caller's own writeAll) -- the lock file needs it to exist
   // first, since it's created before that.
   fs.mkdirSync(path.dirname(lockPath), { recursive: true })
-  const acquired = acquireLock(lockPath)
+  const acquired = acquireLock(lockPath, options.timeoutMs ?? ACQUIRE_TIMEOUT_MS)
+  if (!acquired) throw new Error('File lock acquisition timed out')
   try {
     return fn()
   } finally {
@@ -51,8 +50,8 @@ export function withFileLock<T>(targetPath: string, fn: () => T): T {
   }
 }
 
-function acquireLock(lockPath: string): boolean {
-  const deadline = Date.now() + ACQUIRE_TIMEOUT_MS
+function acquireLock(lockPath: string, timeoutMs: number): boolean {
+  const deadline = Date.now() + timeoutMs
   for (;;) {
     try {
       const fd = fs.openSync(lockPath, 'wx')
@@ -65,7 +64,7 @@ function acquireLock(lockPath: string): boolean {
     // Someone else holds it. A stale lock (its holder crashed without cleaning up) is stolen
     // immediately rather than waited out.
     try {
-      if (Date.now() - fs.statSync(lockPath).mtimeMs > STALE_LOCK_MS) {
+      if (isAbandoned(lockPath)) {
         fs.rmSync(lockPath, { force: true })
         continue
       }
@@ -100,20 +99,21 @@ const ASYNC_ACQUIRE_TIMEOUT_MS = 20_000
  * `withFileLock`'s asynchronous counterpart, for a critical section that has to await something
  * -- the credential file's refresh-then-save (see `org/tokenRefresh.ts`), where two TraceRoost
  * hosts rotating the same refresh token at once would leave one of them holding a pair the server
- * has already replaced. Same lock file and stale-lock rules as `withFileLock`, and the same safe
- * degrade: if the lock can't be acquired within `ASYNC_ACQUIRE_TIMEOUT_MS`, `fn` runs unlocked.
+ * has already replaced. Same lock file and stale-lock rules as `withFileLock`. A timeout throws
+ * without presenting the refresh token, so the caller can retry without consuming its replay.
  * Waits with timers instead of `Atomics.wait`, so a waiting host keeps serving its event loop.
  */
-export async function withFileLockAsync<T>(targetPath: string, fn: () => Promise<T>): Promise<T> {
+export async function withFileLockAsync<T>(targetPath: string, fn: () => Promise<T>, options: { timeoutMs?: number } = {}): Promise<T> {
   const lockPath = `${targetPath}.lock`
   fs.mkdirSync(path.dirname(lockPath), { recursive: true })
-  const deadline = Date.now() + ASYNC_ACQUIRE_TIMEOUT_MS
+  const deadline = Date.now() + (options.timeoutMs ?? ASYNC_ACQUIRE_TIMEOUT_MS)
   let acquired = false
   for (;;) {
     if (tryAcquire(lockPath)) { acquired = true; break }
     if (Date.now() >= deadline) break
     await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS * 5))
   }
+  if (!acquired) throw new Error('File lock acquisition timed out')
   try {
     return await fn()
   } finally {
@@ -136,10 +136,26 @@ function tryAcquire(lockPath: string): boolean {
     if (!isLockContention((err as NodeJS.ErrnoException).code)) throw err
   }
   try {
-    if (Date.now() - fs.statSync(lockPath).mtimeMs > STALE_LOCK_MS) {
+    if (isAbandoned(lockPath)) {
       fs.rmSync(lockPath, { force: true })
       return tryAcquire(lockPath)
     }
   } catch { /* lock disappeared between our failed create and this stat -- next attempt retries */ }
   return false
+}
+
+/** Age alone cannot prove abandonment: a busy or suspended host may still own the lock. */
+function isAbandoned(lockPath: string): boolean {
+  if (Date.now() - fs.statSync(lockPath).mtimeMs <= STALE_LOCK_MS) return false
+  const pid = Number(fs.readFileSync(lockPath, 'utf8').trim())
+  if (Number.isSafeInteger(pid) && pid > 0) {
+    try {
+      process.kill(pid, 0)
+      return false
+    } catch (err) {
+      // EPERM means a process exists but cannot be signalled. Only ESRCH proves it is gone.
+      if ((err as NodeJS.ErrnoException).code !== 'ESRCH') return false
+    }
+  }
+  return true
 }
