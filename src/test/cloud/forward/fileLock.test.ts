@@ -32,24 +32,34 @@ suite('cloud/forward/fileLock', () => {
     assert.strictEqual(fs.existsSync(`${target}.lock`), false)
   })
 
-  test('a held lock blocks a second acquire attempt on the same path until released', () => {
-    // Proves the actual mutual-exclusion property: while one holder is inside its critical
-    // section, a second attempt for the SAME path cannot also get in. Nesting is the
-    // deterministic, single-process way to observe this -- the inner call races against a real,
-    // currently-held lock file exactly as a second process would.
-    let innerRanWhileOuterHeld: boolean | undefined
+  test('a synchronous timeout never runs unlocked or removes the holder lock', () => {
     withFileLock(target, () => {
-      assert.strictEqual(fs.existsSync(`${target}.lock`), true, 'lock file exists while held')
-      // A short-timeout second acquire attempt (via a throwaway module-private race) would time
-      // out and fall back to running unlocked -- fileLock.ts's documented fail-open behavior --
-      // rather than hang forever or throw. We can't shrink the module's own timeout from here, so
-      // instead assert the weaker, still-meaningful property directly: the lock file this
-      // function relies on is present and owned by this acquisition for the whole critical
-      // section.
-      innerRanWhileOuterHeld = fs.existsSync(`${target}.lock`)
+      let ran = false
+      assert.throws(() => withFileLock(target, () => { ran = true }, { timeoutMs: 0 }), /lock.*timed out/i)
+      assert.strictEqual(ran, false)
+      assert.strictEqual(fs.readFileSync(`${target}.lock`, 'utf8'), String(process.pid))
     })
-    assert.strictEqual(innerRanWhileOuterHeld, true)
-    assert.strictEqual(fs.existsSync(`${target}.lock`), false, 'lock released after the outer call returns')
+    assert.strictEqual(fs.existsSync(`${target}.lock`), false)
+  })
+
+  test('an asynchronous timeout never enters a concurrent token refresh', async () => {
+    await withFileLockAsync(target, async () => {
+      let ran = false
+      await assert.rejects(withFileLockAsync(target, async () => { ran = true }, { timeoutMs: 0 }), /lock.*timed out/i)
+      assert.strictEqual(ran, false)
+      assert.strictEqual(fs.readFileSync(`${target}.lock`, 'utf8'), String(process.pid))
+    })
+    assert.strictEqual(fs.existsSync(`${target}.lock`), false)
+  })
+
+  test('an old lock whose process is still alive is not stolen', async () => {
+    const lockPath = `${target}.lock`
+    fs.writeFileSync(lockPath, String(process.pid))
+    const oldTime = new Date(Date.now() - 60_000)
+    fs.utimesSync(lockPath, oldTime, oldTime)
+    assert.throws(() => withFileLock(target, () => assert.fail('entered live lock'), { timeoutMs: 0 }), /lock.*timed out/i)
+    await assert.rejects(withFileLockAsync(target, async () => assert.fail('entered live lock'), { timeoutMs: 0 }), /lock.*timed out/i)
+    assert.strictEqual(fs.readFileSync(lockPath, 'utf8'), String(process.pid))
   })
 
   test('a stale lock (older than the abandonment window) is stolen rather than waited out', () => {
