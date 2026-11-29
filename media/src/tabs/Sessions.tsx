@@ -48,9 +48,9 @@ type Section = 'overview' | 'waterfall' | 'files' | 'flow' | 'tools'
 // same as that map's own comment already notes) — the badge tooltip states the value first (bold
 // heading), then what it means, then (where available) the specific per-session reason.
 export const OUTCOME_META: Partial<Record<FileOutcome, { icon: string; letter: string; color: string; label: string; description: string }>> = {
-  merged:    { icon: '✓', letter: 'M', color: 'var(--tr-merged)', label: 'Merged',    description: "Changed files are committed and match the tip of this repo's trunk branch (main/master), per git history." },
-  committed: { icon: '●', letter: 'C', color: 'var(--tr-committed)', label: 'Committed', description: "Changed files are committed, but haven't reached the trunk branch yet (e.g. still on a feature branch), or no trunk branch could be resolved locally." },
-  abandoned: { icon: '◑', letter: 'U', color: 'var(--tr-uncommitted)', label: 'Uncommitted', description: "Changed files haven't been committed yet (not necessarily abandoned, may still be in progress)." },
+  merged:    { icon: '✓', letter: 'M', color: 'var(--tr-merged-text)', label: 'Merged',    description: "Changed files are committed and match the tip of this repo's trunk branch (main/master), per git history." },
+  committed: { icon: '●', letter: 'C', color: 'var(--tr-committed-text)', label: 'Committed', description: "Changed files are committed, but haven't reached the trunk branch yet (e.g. still on a feature branch), or no trunk branch could be resolved locally." },
+  abandoned: { icon: '◑', letter: 'U', color: 'var(--tr-uncommitted-text)', label: 'Uncommitted', description: "Changed files haven't been committed yet (not necessarily abandoned, may still be in progress)." },
 }
 
 // Small one-letter badge for the session's overall git outcome — same visual language as the
