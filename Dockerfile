@@ -71,7 +71,8 @@ ENV OTLP_PORT=4318 \
 
 EXPOSE 4318 3000 4316
 
+# Match the IPv4 BIND_HOST above; Alpine wget can choose ::1 for localhost.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-  CMD ["sh", "-c", "wget -qO- \"http://localhost:${UI_PORT:-3000}/health\" || exit 1"]
+  CMD ["sh", "-c", "wget -qO- \"http://127.0.0.1:${UI_PORT:-3000}/health\" || exit 1"]
 
 CMD ["node", "standalone/server.js"]
