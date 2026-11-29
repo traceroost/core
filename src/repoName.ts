@@ -5,11 +5,12 @@
  *
  * The name is the `origin` remote's last path segment without `.git` (`git@github.com:acme/
  * billing-service.git` → `billing-service`), so every clone agrees whatever its folder is called;
- * with no `origin` it is the clone's own folder name. Never the owner, the host, the URL or a
- * path: everything before the last `/`, `\` or `:` is dropped. Any character outside the wire
+ * with no `origin` it is the clone's own folder name, unless that folder is the home folder.
+ * Never the owner, the host, the URL or a path: everything before the last `/`, `\` or `:` is dropped. Any character outside the wire
  * schema's `^[A-Za-z0-9._-]{1,100}$` becomes `-`, so the value always validates.
  */
 
+import * as os from 'os'
 import * as path from 'path'
 import { resolveOriginUrl } from './repoRemote'
 
@@ -38,6 +39,15 @@ export function repoNameFromRemote(url: string): string | undefined {
   return toWireRepoName(last)
 }
 
+/** The folder's own name, except where that names the person rather than a project: a repo
+ *  rooted at the home folder (a dotfiles repo with no remote would send the login name) or at
+ *  the filesystem root has no folder name to send. */
+export function folderName(root: string, home: string = os.homedir()): string | undefined {
+  const resolved = path.resolve(root)
+  if (resolved === path.resolve(home) || resolved === path.parse(resolved).root) return undefined
+  return toWireRepoName(path.basename(resolved))
+}
+
 /** The plain name for the repo rooted at `root`: its `origin` remote's name, else its folder's.
  *  Memoized per root for LOOKUP_TTL_MS. */
 export function resolveRepoName(root: string): Promise<string | undefined> {
@@ -45,7 +55,7 @@ export function resolveRepoName(root: string): Promise<string | undefined> {
   if (hit && Date.now() - hit.at < LOOKUP_TTL_MS) return hit.name
   const name = (async () => {
     const remote = await resolveOriginUrl(root)
-    return (remote ? repoNameFromRemote(remote) : undefined) ?? toWireRepoName(path.basename(root))
+    return (remote ? repoNameFromRemote(remote) : undefined) ?? folderName(root)
   })()
   lookups.set(root, { at: Date.now(), name })
   return name

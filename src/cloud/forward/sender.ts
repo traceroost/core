@@ -59,12 +59,13 @@
 
 import { gzipSync } from 'node:zlib'
 import { ForwardQueue, type QueueItem } from './queue'
+import type { RollupPayload } from './schema'
 import { DeliveryLedger, DroppedLedger, scopedKey } from './deliveryLedger'
 import { readForwardState, writeForwardState, clearForwardState, nextUtcMidnight, utcDay, type ForwardNotice } from './forwardState'
 import { loadCredentials, clearCredentials, ensureInstallId } from '../org/credentials'
 import { TokenRefreshError } from '../org/oauthClient'
 import { refreshCredentials, accessTokenExpiring, RefreshReplayExhaustedError } from '../org/tokenRefresh'
-import { ingestUrl, batchIngestUrl, type OrgCredentials } from '../org/config'
+import { ingestUrl, batchIngestUrl, sendsRepoNames, type OrgCredentials } from '../org/config'
 import { RekeyLedger, ownerSessionId, SESSION_OWNED_ELSEWHERE, ACCEPTS_HEADER, ACCEPTS_OWNER_CONFLICT } from './sessionRekey'
 import { clientVersion } from '../org/oauthClient'
 
@@ -714,11 +715,22 @@ async function postJson(url: string, accessToken: string, json: string, signal: 
 // Always the endpoint that issued the credential, never `orgEndpoint()`'s current resolution: an
 // environment picked or set after linking must not send this credential's token (or its
 // org-salted rollups) to a different server.
-async function postBatch(creds: Pick<OrgCredentials, 'accessToken' | 'endpoint'>, items: QueueItem[], onStat?: (s: BatchRequestStat) => void): Promise<Response> {
+/** A queued payload as it goes on the wire: without `session.repo_name` unless the credential
+ *  still sends names. A payload built while names were on and queued before the member (or an
+ *  admin, for the org) turned them off is sent without its name. */
+export function wirePayload(payload: RollupPayload, creds: Parameters<typeof sendsRepoNames>[0]): RollupPayload {
+  if (!payload.session?.repo_name || sendsRepoNames(creds)) return payload
+  const { repo_name: _dropped, ...session } = payload.session
+  return { ...payload, session }
+}
+
+type SendCreds = Pick<OrgCredentials, 'accessToken' | 'endpoint' | 'repoNamesConsent' | 'repoNamesAllowed'>
+
+async function postBatch(creds: SendCreds, items: QueueItem[], onStat?: (s: BatchRequestStat) => void): Promise<Response> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 20_000)
   try {
-    const json = JSON.stringify({ items: items.map(it => it.payload) })
+    const json = JSON.stringify({ items: items.map(it => wirePayload(it.payload, creds)) })
     const meta = { wireBytes: 0 }
     const started = Date.now()
     const res = await postJson(batchIngestUrl(creds.endpoint), creds.accessToken, json, controller.signal, meta)
@@ -729,11 +741,11 @@ async function postBatch(creds: Pick<OrgCredentials, 'accessToken' | 'endpoint'>
   }
 }
 
-async function postPayload(creds: Pick<OrgCredentials, 'accessToken' | 'endpoint'>, item: QueueItem): Promise<Response> {
+async function postPayload(creds: SendCreds, item: QueueItem): Promise<Response> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 20_000)
   try {
-    return await postJson(ingestUrl(creds.endpoint), creds.accessToken, JSON.stringify(item.payload), controller.signal)
+    return await postJson(ingestUrl(creds.endpoint), creds.accessToken, JSON.stringify(wirePayload(item.payload, creds)), controller.signal)
   } finally {
     clearTimeout(timer)
   }

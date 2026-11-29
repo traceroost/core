@@ -34,6 +34,18 @@ suite('forward/queue', () => {
     assert.strictEqual(q.depth(), 1)
   })
 
+  test('enqueueOrReplace swaps a queued copy of the same trace for the rebuilt one', () => {
+    const q = new ForwardQueue(home)
+    const id = '44444444-4444-4444-8444-444444444444'
+    q.enqueue(payload(id))
+    const named = payload(id)
+    named.session = { ...named.session!, repo_name: 'billing-service' }
+    assert.strictEqual(q.enqueue(named), false, 'plain enqueue still skips the same key')
+    assert.strictEqual(q.enqueueOrReplace(named), true)
+    assert.strictEqual(q.depth(), 1)
+    assert.strictEqual(q.list()[0].payload.session?.repo_name, 'billing-service')
+  })
+
   test('survives a restart (a fresh instance reads the same file)', () => {
     new ForwardQueue(home).enqueue(payload('22222222-2222-4222-8222-222222222222'))
     assert.strictEqual(new ForwardQueue(home).depth(), 1)

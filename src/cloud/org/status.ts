@@ -61,6 +61,9 @@ export interface OrgStatus {
   /** This member's "send repository names?" answer (`OrgCredentials.repoNamesConsent`). `unasked`
    *  makes the panel ask; absent means the cloud has no such setting (nothing to show). */
   repoNamesConsent?: 'granted' | 'declined' | 'unasked'
+  /** False when the org has repo names turned off (an admin's switch); the panel then says so
+   *  instead of asking. Absent from an older cloud. */
+  repoNamesAllowed?: boolean
   linkedAt?: string
   queueDepth?: number
   lastRollupAt?: string | null
@@ -169,6 +172,7 @@ export function getOrgStatus(queue?: QueueStats, traceSendStats?: TraceSendStats
     perDeveloperVisibility: creds.perDeveloperVisibility,
     ...(creds.teammateVisibilitySummary ? { teammateVisibilitySummary: creds.teammateVisibilitySummary } : {}),
     ...(creds.repoNamesConsent ? { repoNamesConsent: creds.repoNamesConsent } : {}),
+    ...(creds.repoNamesAllowed !== undefined ? { repoNamesAllowed: creds.repoNamesAllowed } : {}),
     linkedAt: creds.linkedAt,
     queueDepth: queue?.depth ?? 0,
     lastRollupAt: queue?.lastSuccessAt ?? null,

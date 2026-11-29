@@ -18,6 +18,7 @@ import { assertValidRollupPayload } from '../forward/validate'
 import { stableStringify } from '../forward/preview'
 import type { RollupPayload } from '../forward/schema'
 import { loadCredentials } from './credentials'
+import { sendsRepoNames } from './config'
 import { wireSessionId } from '../forward/sessionRekey'
 import { currentHostId, PREVIEW_HOST_ID } from './hostIdentity'
 import type { SessionSummaryCard } from '../../summarizers/summarizerTypes'
@@ -159,7 +160,7 @@ export async function buildPayloadForCard(card: SessionSummaryCard, cache?: Payl
 
   // The repo's plain name, only for a member who agreed to send repository names (the cloud
   // re-checks). Unlinked, the preview shows it, as a new link sends it unless the box is cleared.
-  const sendRepoName = creds ? creds.repoNamesConsent === 'granted' : true
+  const sendRepoName = sendsRepoNames(creds)
   const repoName = rk.ok && sendRepoName
     ? await (cache ? cache.repoName(rk.ctx.root) : resolveRepoName(rk.ctx.root))
     : undefined

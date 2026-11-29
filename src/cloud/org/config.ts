@@ -152,6 +152,17 @@ export const OAUTH_CLIENT_ID = 'traceroost-client'
 /** See `OrgCredentials.repoNamesConsent`. */
 export type RepoNamesConsent = 'granted' | 'declined' | 'unasked'
 
+/** Whether a rollup may carry `session.repo_name` under this credential: the member granted it
+ *  and the org hasn't turned repo names off. Unlinked (`null`), the preview shows the name a new
+ *  link would send. Checked when a payload is built and again when it is sent (sender.ts), so a
+ *  name queued before the answer changed never leaves the machine. */
+export function sendsRepoNames(
+  creds: { repoNamesConsent?: RepoNamesConsent; repoNamesAllowed?: boolean } | null,
+): boolean {
+  if (!creds) return true
+  return creds.repoNamesConsent === 'granted' && creds.repoNamesAllowed !== false
+}
+
 export interface OrgCredentials {
   /** Base URL of the service that issued this credential. */
   endpoint: string
@@ -188,6 +199,10 @@ export interface OrgCredentials {
    *  cloud without the setting, or not fetched yet. A rollup carries `session.repo_name` only for
    *  `granted`; the cloud re-checks the answer before storing one. */
   repoNamesConsent?: RepoNamesConsent
+  /** Whether the org lets machines send repository names at all (`/api/roster/me`'s
+   *  `repo_names_allowed`, an admin's switch, default on). `false` overrides `repoNamesConsent`.
+   *  Absent: an older cloud, read as allowed (it has no switch; `repoNamesConsent` still gates). */
+  repoNamesAllowed?: boolean
   /** OAuth tokens. `accessToken` is short-lived; `refreshToken` is used by AL 04's sender. */
   accessToken: string
   refreshToken: string

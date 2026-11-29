@@ -421,6 +421,8 @@ export interface RosterSelf {
    *  accepts `session.repo_name` (null = never answered → `unasked`); absent from an older cloud,
    *  which must never be sent the field. */
   repoNamesConsent?: RepoNamesConsent
+  /** The org's switch (`repo_names_allowed`); absent from an older cloud. */
+  repoNamesAllowed?: boolean
 }
 
 /** `repo_names_consent` as `/api/roster/me` answers it: present-and-null is `unasked`; a missing
@@ -452,6 +454,7 @@ export async function fetchRosterSelf(accessToken: string, endpoint = orgEndpoin
         ? { teammateVisibilitySummary: raw.teammate_visibility_summary.trim().slice(0, 1000) }
         : {}),
       ...(parseRepoNamesConsent(raw) ? { repoNamesConsent: parseRepoNamesConsent(raw) } : {}),
+      ...(typeof raw.repo_names_allowed === 'boolean' ? { repoNamesAllowed: raw.repo_names_allowed } : {}),
     }
   } catch {
     return null

@@ -38,7 +38,7 @@ export function chooseLinkFlow(opts: {
 function printPromise(): void {
   console.log('')
   for (const line of privacyListLines()) console.log(line)
-  console.log('\nRepo names are sent only if you leave "Send repo names" checked when you approve the link.')
+  console.log('\nRepo names: the approval page has a "Send repo names" box; clear it to send none.')
   console.log('Change it any time: traceroost org repo-names on|off')
   console.log('')
 }
@@ -109,7 +109,8 @@ function runStatus(): number {
   console.log(`  Queue depth:   ${status.queueDepth ?? 0}`)
   console.log(`  Last trace:    ${status.lastRollupAt ?? 'none yet'}`)
   console.log(`  Per-developer visibility: ${status.perDeveloperVisibility ? 'on' : 'off'}`)
-  if (status.repoNamesConsent) console.log(`  Repo names:    ${REPO_NAMES_LABEL[status.repoNamesConsent]}`)
+  if (status.repoNamesAllowed === false) console.log('  Repo names:    turned off for this org by an admin')
+  else if (status.repoNamesConsent) console.log(`  Repo names:    ${REPO_NAMES_LABEL[status.repoNamesConsent]}`)
   if (status.degradedReason) console.log(`  ⚠ ${status.degradedReason}`)
   return 0
 }
@@ -139,7 +140,11 @@ async function runRepoNames(args: string[]): Promise<number> {
   }
   if (arg === undefined) {
     await refreshOrgNameIfStale()
-    const consent = getOrgStatus().repoNamesConsent
+    const { repoNamesConsent: consent, repoNamesAllowed } = getOrgStatus()
+    if (repoNamesAllowed === false) {
+      console.log('Repo names: turned off for this org by an admin. This machine sends none.')
+      return 0
+    }
     if (!consent) {
       console.log('This TraceRoost Cloud does not take repo names yet. Nothing is sent.')
       return 0
@@ -153,7 +158,9 @@ async function runRepoNames(args: string[]): Promise<number> {
   }
   try {
     const stored = await setRepoNamesConsent(arg === 'on' ? 'granted' : 'declined')
-    if (stored === 'granted') {
+    if (stored === 'granted' && getOrgStatus().repoNamesAllowed === false) {
+      console.log('✓ Saved. Your org has repo names turned off, so nothing is sent until an admin turns them back on.')
+    } else if (stored === 'granted') {
       const queued = await queueRepoNameRefresh(loadAllSessions())
       console.log('✓ Repo names: sent. Each repository\'s name goes with its traces from now on.')
       if (queued > 0) console.log(`  Queued the newest trace of ${queued} repo(s) again so their names show up now.`)

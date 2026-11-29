@@ -3,7 +3,7 @@
  * table's repo-hash hand-off (traces-table.tsx's HashHandoff, verb="find"). `find` dispatches
  * here once it's determined the hash isn't a recorded session; cli.ts also routes
  * `traceroost patterns --repo <hash|name>` here directly.
- * TraceRoost Cloud only ever holds a one-way repo_hash (privacy.ts's NEVER_SENT) and per-trace
+ * TraceRoost Cloud holds a one-way repo_hash (and a repo's name only if its member chose to send it) and per-trace
  * counts — never a filename, a repo name, or which files were actually touched. This resolves
  * the hash locally (same trick as cohortCli.ts) and prints what cloud can't: the files these
  * sessions actually touched and the loop/behavioral patterns detected in them.

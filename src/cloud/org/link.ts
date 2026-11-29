@@ -58,10 +58,17 @@ function hostnameLabel(): string {
  * it has ever once succeeded — either here or at link time.
  */
 let roleCheckedThisProcess = false
+/** When this process last read the roster. The member's repo-names answer and the org's switch can
+ *  change on the web (My numbers, Settings), so the roster is re-read once it is this old, not only
+ *  once per process. The forward scheduler asks before each drain; the panel on every status push. */
+const ROSTER_RECHECK_MS = 15 * 60_000
+let lastRosterCheckAt = 0
 
 export async function refreshOrgNameIfStale(log?: (m: string) => void): Promise<boolean> {
   const stale = loadCredentials()
-  if (!stale || (stale.orgName !== stale.orgId && stale.email && roleCheckedThisProcess)) return false
+  if (!stale) return false
+  const fresh = Date.now() - lastRosterCheckAt < ROSTER_RECHECK_MS
+  if (stale.orgName !== stale.orgId && stale.email && roleCheckedThisProcess && fresh) return false
   const creds = (await freshCredentials()) ?? stale
   const self = await fetchRosterSelf(creds.accessToken, creds.endpoint)
   if (!self?.orgName) {
@@ -69,6 +76,7 @@ export async function refreshOrgNameIfStale(log?: (m: string) => void): Promise<
     return false
   }
   roleCheckedThisProcess = true
+  lastRosterCheckAt = Date.now()
   // Re-read after the roster round trip: another host (or this one's sender) may have rotated the
   // token pair meanwhile, and writing back the pair read before the fetch would put an
   // already-replaced refresh token on disk — the next refresh would replay it. Only the roster
@@ -86,12 +94,14 @@ export async function refreshOrgNameIfStale(log?: (m: string) => void): Promise<
     // The cloud is authoritative (a member may have answered on My numbers); an older cloud's
     // missing key drops a cached answer, so a name is never sent to a cloud that can't take it.
     repoNamesConsent: self.repoNamesConsent,
+    repoNamesAllowed: self.repoNamesAllowed,
   }
   if (
     next.orgName === latest.orgName && next.role === latest.role &&
     next.perDeveloperVisibility === latest.perDeveloperVisibility && next.email === latest.email &&
     next.teammateVisibilitySummary === latest.teammateVisibilitySummary &&
-    next.repoNamesConsent === latest.repoNamesConsent
+    next.repoNamesConsent === latest.repoNamesConsent &&
+    next.repoNamesAllowed === latest.repoNamesAllowed
   ) return false
   saveCredentials(next)
   return true
@@ -118,12 +128,13 @@ export async function setRepoNamesConsent(consent: 'granted' | 'declined'): Prom
 /** Test-only: forget that this process already re-read the role. */
 export function resetRoleCheckForTests(): void {
   roleCheckedThisProcess = false
+  lastRosterCheckAt = 0
 }
 
 async function persistFromTokens(tokens: TokenResponse): Promise<LinkResult> {
   // Best-effort enrichment — the panel degrades gracefully if this is unavailable.
   const self = await fetchRosterSelf(tokens.accessToken)
-  if (self) roleCheckedThisProcess = true
+  if (self) { roleCheckedThisProcess = true; lastRosterCheckAt = Date.now() }
   const creds: OrgCredentials = {
     endpoint: orgEndpoint(),
     orgId: tokens.orgId,
@@ -136,6 +147,7 @@ async function persistFromTokens(tokens: TokenResponse): Promise<LinkResult> {
     ...(self?.teammateVisibilitySummary ? { teammateVisibilitySummary: self.teammateVisibilitySummary } : {}),
     // The consent screen's checkbox, recorded when the link was approved.
     ...(self?.repoNamesConsent ? { repoNamesConsent: self.repoNamesConsent } : {}),
+    ...(self?.repoNamesAllowed !== undefined ? { repoNamesAllowed: self.repoNamesAllowed } : {}),
     accessToken: tokens.accessToken,
     refreshToken: tokens.refreshToken,
     accessTokenExpiresAt: Date.now() + tokens.expiresInSeconds * 1000,
