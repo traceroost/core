@@ -192,6 +192,22 @@ export class ForwardQueue {
     })
   }
 
+  /** Like `enqueue`, but a still-queued item with the same key takes this payload whatever its
+   *  revision: the same trace rebuilt to carry something the queued copy lacks (its repo name,
+   *  after the member agreed to send names). Its attempts and errors are kept. */
+  enqueueOrReplace(payload: RollupPayload): boolean {
+    return withFileLock(this.file, () => {
+      const key = itemKey(payload)
+      const cache = this.readCached()
+      const idx = cache.items.findIndex(it => it.key === key)
+      if (idx === -1) return this.appendNew(payload, key, cache)
+      const next = [...cache.items]
+      next[idx] = { ...next[idx], payload }
+      this.writeAll(next)
+      return true
+    })
+  }
+
   private appendNew(payload: RollupPayload, key: string, cache: QueueCache): boolean {
     const existing = cache.items
     const item: QueueItem = {

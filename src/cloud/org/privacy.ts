@@ -27,7 +27,7 @@ export const NEVER_SENT: readonly string[] = [
  *  (`OrgCredentials.repoNamesConsent`; the cloud re-checks before storing it). */
 export const SENT_NAMES = {
   label: 'Repo names',
-  detail: 'Just the name, such as “billing-service”, so your team’s stats read by name. Only with your OK, and you can turn it off.',
+  detail: 'Just the name, such as “billing-service”, so your team’s stats read by name. You choose whether to send them, and can turn it off any time.',
 } as const
 
 /** The line under the repo names: everything after it is a count, a label, a hash or a time. */

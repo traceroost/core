@@ -115,7 +115,8 @@ export async function queueRepoNameRefresh(
   for (const card of newest.values()) {
     try {
       const built = await buildPayloadForCard(card, cache)
-      if (built.payload.session?.repo_name && queue.enqueue(built.payload)) queued++
+      // Replaces a still-queued copy of the same trace built before the answer (no name).
+      if (built.payload.session?.repo_name && queue.enqueueOrReplace(built.payload)) queued++
     } catch (err) {
       log?.(`[TraceRoost] Could not queue a repo name: ${(err as Error).message}`)
     }

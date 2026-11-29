@@ -15,7 +15,7 @@ const NEVER_SENT = [
 ]
 const SENT_NAMES = {
   label: 'Repo names',
-  detail: 'Just the name, such as “billing-service”, so your team’s stats read by name. Only with your OK, and you can turn it off.',
+  detail: 'Just the name, such as “billing-service”, so your team’s stats read by name. You choose whether to send them, and can turn it off any time.',
 }
 const SENT_NOTE = 'Everything else is a count, a label from a fixed list, a hash or a time, so nothing can carry your code or prompts.'
 const SENT_GROUPS: Array<{ title: string; items: string[] }> = [
@@ -112,6 +112,8 @@ export interface OrgStatus {
   /** This member's "send repo names?" answer; `unasked` shows the one-time question, absent means
    *  the cloud has no such setting. */
   repoNamesConsent?: 'granted' | 'declined' | 'unasked'
+  /** False when an admin turned repo names off for the whole org; absent from an older cloud. */
+  repoNamesAllowed?: boolean
 }
 
 /** `orgName` is never unset once linked — it falls back to the raw `orgId` at link time if the
@@ -368,7 +370,7 @@ function PayloadPreview() {
 /** The two lists, as every surface shows them: what it never sends first and a little larger,
  *  then what it sends, led by repo names, the "everything else" line (with the privacy help one
  *  click away) and the rest in four short groups. */
-function SentNeverSent({ sentTitle = 'What it sends' }: { sentTitle?: string }) {
+function SentNeverSent({ sentTitle = 'What it sends', namesOff }: { sentTitle?: string; namesOff?: string }) {
   return (
     <div style="font-size:12px;line-height:1.5">
       <div style="font-weight:600;color:var(--fg);margin-bottom:4px">What it never sends</div>
@@ -378,9 +380,9 @@ function SentNeverSent({ sentTitle = 'What it sends' }: { sentTitle?: string }) 
         ))}
       </ul>
       <div style="font-weight:600;color:var(--fg);margin:12px 0 4px;padding-top:10px;border-top:1px solid var(--border)">{sentTitle}</div>
-      <div style="display:flex;gap:6px;color:var(--fg)">
-        <span aria-hidden="true" style="color:#56D364;font-weight:700">✓</span>
-        <span><strong>{SENT_NAMES.label}.</strong> <span style="color:var(--muted)">{SENT_NAMES.detail}</span></span>
+      <div style={`display:flex;gap:6px;color:var(--fg)${namesOff ? ';opacity:.6' : ''}`}>
+        <span aria-hidden="true" style={`font-weight:700;color:${namesOff ? 'var(--muted)' : '#56D364'}`}>{namesOff ? '–' : '✓'}</span>
+        <span><strong>{SENT_NAMES.label}.</strong> <span style="color:var(--muted)">{SENT_NAMES.detail}</span>{namesOff && <strong style="color:var(--fg)"> {namesOff}</strong>}</span>
       </div>
       <div style="font-size:11px;color:var(--muted);margin-top:6px">
         {SENT_NOTE}{' '}
@@ -432,6 +434,14 @@ function RepoNamesAsk() {
       )}
     </Section>
   )
+}
+
+/** In "What is being sent", the repo-names line says when this machine isn't sending them. */
+function repoNamesOffLabel(st: OrgStatus): string | undefined {
+  if (st.repoNamesAllowed === false) return '(Off for your org.)'
+  if (st.repoNamesConsent === 'granted') return undefined
+  if (st.repoNamesConsent === 'unasked') return '(Not sent until you choose.)'
+  return '(Off: not sent from this machine.)'
 }
 
 function RepoNamesSwitch({ consent }: { consent: 'granted' | 'declined' }) {
@@ -576,7 +586,7 @@ function LinkedBody({ st }: { st: OrgStatus }) {
           style="cursor:help;text-decoration:underline dotted;text-underline-offset:2px"
         >{st.role === 'admin' ? 'an admin' : 'a developer'}</strong> · {st.email ?? `member ${short(st.memberId)}`}</div>
       </Section>
-      {st.repoNamesConsent === 'unasked' && <RepoNamesAsk />}
+      {st.repoNamesConsent === 'unasked' && st.repoNamesAllowed !== false && <RepoNamesAsk />}
       <Section title="Status">
         <div style="display:flex;align-items:center;font-size:11px;padding:2px 0">
           <Dot indicator={st.indicator} sending={st.sending} />
@@ -601,8 +611,12 @@ function LinkedBody({ st }: { st: OrgStatus }) {
         <ReconcileButton queueDepth={st.queueDepth ?? 0} />
       </Section>
       <Section title="What is being sent">
-        {(st.repoNamesConsent === 'granted' || st.repoNamesConsent === 'declined') && <RepoNamesSwitch consent={st.repoNamesConsent} />}
-        <SentNeverSent />
+        {st.repoNamesAllowed === false ? (
+          <div style="font-size:11px;margin:0 0 10px;padding:6px 8px;border:1px solid var(--border);border-radius:4px;color:var(--fg)">
+            Repo names: <strong>turned off for {displayOrgName(st)}</strong> <span style="color:var(--muted)">(an admin's setting; this machine sends none)</span>
+          </div>
+        ) : (st.repoNamesConsent === 'granted' || st.repoNamesConsent === 'declined') && <RepoNamesSwitch consent={st.repoNamesConsent} />}
+        <SentNeverSent namesOff={repoNamesOffLabel(st)} />
         <PayloadPreview />
       </Section>
       <Section title="Unlink">

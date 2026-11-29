@@ -168,9 +168,15 @@ suite('org/payloadPreview — repo_name follows the member\'s consent', () => {
     assert.ok(!JSON.stringify(payload).includes('acme'))
   })
 
-  test('declined, unasked, or a cloud without the setting: no repo_name at all', async () => {
-    for (const repoNamesConsent of ['declined', 'unasked', undefined] as const) {
-      setCredentialStore(memoryStore({ ...CREDS, repoNamesConsent }))
+  test('declined, unasked, a cloud without the setting, or an org with names off: no repo_name at all', async () => {
+    const cases = [
+      { repoNamesConsent: 'declined' as const },
+      { repoNamesConsent: 'unasked' as const },
+      { repoNamesConsent: undefined },
+      { repoNamesConsent: 'granted' as const, repoNamesAllowed: false },
+    ]
+    for (const { repoNamesConsent, ...rest } of cases) {
+      setCredentialStore(memoryStore({ ...CREDS, repoNamesConsent, ...rest }))
       const { payload } = await buildPayloadForCard(makeCard(`sName-${repoNamesConsent}`, repo))
       assert.ok(!('repo_name' in (payload.session ?? {})), `sent a name for ${repoNamesConsent}`)
     }

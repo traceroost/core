@@ -76,3 +76,16 @@ test('answered: a switch in What is being sent; an older cloud shows neither', a
   await expect(page.getByRole('button', { name: 'Stop sending', exact: true })).toHaveCount(0)
   await expect(page.getByText('New: repo names', { exact: true })).toHaveCount(0)
 })
+
+test('org has repo names off: no question, the panel says so, and the line is marked off', async ({ page }) => {
+  await openWith(page, { linked: true, indicator: 'reporting', orgId: 'o1', orgName: 'acme', role: 'developer', email: 'dev@example.com', repoNamesConsent: 'unasked', repoNamesAllowed: false })
+  await expect(page.getByText('New: repo names', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('turned off for acme', { exact: true })).toBeVisible()
+  await expect(page.getByText('(Off for your org.)', { exact: true })).toBeVisible()
+})
+
+test('declined: the repo-names line in What is being sent is marked off', async ({ page }) => {
+  await openWith(page, { linked: true, indicator: 'reporting', orgId: 'o1', orgName: 'acme', role: 'developer', email: 'dev@example.com', repoNamesConsent: 'declined' })
+  await expect(page.getByText('(Off: not sent from this machine.)', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Send repo names', exact: true })).toBeVisible()
+})

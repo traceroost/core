@@ -13,6 +13,7 @@
 import { drainQueue, type DrainDeps } from './sender'
 import { DEFAULT_MAX_ITEMS } from './queue'
 import { loadCredentials } from '../org/credentials'
+import { refreshOrgNameIfStale } from '../org/link'
 import { TraceManifestSender } from './traceManifest'
 import { logDebug } from '../../logLevel'
 import type { TraceManifestSource } from '../../cloudBridge'
@@ -90,6 +91,11 @@ export function startForwardScheduler(opts: {
   onDrainStart?: () => void
   /** Forwarded to every `drainQueue` call's `DrainDeps.recordSent` — see there. */
   recordSent?: DrainDeps['recordSent']
+  /** Run before each drain: re-reads the member's repo-names answer and the org's switch (at most
+   *  every 15 minutes, link.ts) so a change made on the web takes effect. Defaults to
+   *  `refreshOrgNameIfStale` on a real install; a test with its own `baseHome` gets none unless it
+   *  passes one, so its fake cloud sees only the requests it counts. */
+  rosterRecheck?: () => Promise<unknown>
   /** Test-only — every other piece of `cloud/forward` already threads this through instead of
    *  always touching the real `~/.traceroost`; kept optional so no real caller needs to pass it. */
   baseHome?: string
@@ -110,6 +116,7 @@ export function startForwardScheduler(opts: {
   let authRetryTimer: ReturnType<typeof setTimeout> | undefined
   let authFailures = 0
   let drainAgain = false
+  const rosterRecheck = opts.rosterRecheck ?? (opts.baseHome === undefined ? () => refreshOrgNameIfStale(opts.log) : undefined)
   const manifest = opts.traceManifest ? new TraceManifestSender(opts.traceManifest, { log: opts.log, baseHome: opts.baseHome }) : undefined
 
   const run = async (runOpts: { force?: boolean } = {}) => {
@@ -118,6 +125,10 @@ export function startForwardScheduler(opts: {
     draining = true
     opts.onDrainStart?.()
     try {
+      // The member's repo-names answer and the org's switch can change on the web; re-read them
+      // (at most every 15 minutes, link.ts) so this drain sends names only if they still may go.
+      // sender.ts strips a queued name that may not. Best-effort: a failed read keeps the cache.
+      await rosterRecheck?.().catch(() => undefined)
       let res = await drainQueue({ onBatchRequest: st => logDebug(opts.log, `[TraceRoost] Forwarding batch: ${st.items} items, ${st.rawBytes} B -> ${st.wireBytes} B on the wire, ${st.ms} ms, HTTP ${st.status}`), notify: opts.notify, baseHome: opts.baseHome, batchLimit: opts.batchLimit, onItemDone: opts.onDrainComplete, recordSent: opts.recordSent, force: runOpts.force })
       if (res.sent > 0 || res.droppedInvalid > 0) {
         logDebug(opts.log, `[TraceRoost] Forwarding: sent ${res.sent}, dropped ${res.droppedInvalid} invalid, ${res.remaining} queued`)
