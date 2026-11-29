@@ -3,17 +3,20 @@
  * Regenerates media/demo.gif from synthetic fixture data on a fully isolated, scratch
  * instance — no real telemetry, and none of the real machine's agent config is touched —
  * then uploads it to static.traceroost.com (the traceroost/static repo) as demo.<hash>.gif and
- * points README.md's image at that URL. Everything on static.traceroost.com is immutable: a
+ * points README.md's image at that URL, and the GitHub org profile's too (traceroost/.github,
+ * profile/README.md: what github.com/traceroost shows), committed there directly. Everything on static.traceroost.com is immutable: a
  * new recording is a new content-hashed name, never an overwrite.
  *
  * Prerequisites:
  *   npx playwright install chromium   (one-time)
  *   ffmpeg on PATH                    (brew install ffmpeg / apt install ffmpeg)
  *   aws + pulumi on PATH, logged in   (only for the upload; skip it with --no-upload)
+ *   gh on PATH, logged in             (only for the org profile; skip it with --no-org-profile)
  *
  * Usage:
  *   pnpm run demo:gif                       # writes media/demo.gif, uploads it, updates README.md (refuses to overwrite)
- *   pnpm run demo:gif -- --no-upload        # local file only; README.md untouched
+ *   pnpm run demo:gif -- --no-upload        # local file only; README.md and the org profile untouched
+ *   pnpm run demo:gif -- --no-org-profile   # upload and update README.md, but leave the org profile alone
  *   pnpm run demo:gif -- --max-mb 4         # size budget (default 4.9, GitHub's limit is 5) — drops more near-duplicate frames to fit
  *   pnpm run demo:gif -- --out /tmp/x.gif   # write elsewhere instead, for review first
  *   pnpm run demo:gif -- --force            # overwrite media/demo.gif without asking
@@ -83,6 +86,7 @@ if (EDITION !== 'core' && EDITION !== 'full') {
 const OUTCOMES = !hasFlag('no-outcomes')
 const OUT      = path.resolve(flag('out', path.join(__dirname, '..', 'media', 'demo.gif')))
 const UPLOAD   = !DRY_RUN && !hasFlag('no-upload')
+const ORG_PROFILE = UPLOAD && !hasFlag('no-org-profile')
 // GitHub serves README images through its camo proxy, which refuses anything over 5 MB
 // ("Content length exceeded") — the GIF then just doesn't show on github.com, though the URL works.
 const GITHUB_IMAGE_LIMIT_BYTES = 5 * 1024 * 1024
@@ -118,6 +122,9 @@ const STATIC_STACK = 'admin-traceroost-com/traceroost-static-infra/prod'
 const README       = path.join(__dirname, '..', 'README.md')
 // Any earlier demo GIF link in the README, hashed or not — the one line this script rewrites.
 const README_GIF_URL = /https:\/\/static\.traceroost\.com\/demo(\.[0-9a-f]+)?\.gif/
+// The org profile github.com/traceroost shows: a separate repo, so the README commit doesn't reach it.
+const ORG_PROFILE_REPO = 'traceroost/.github'
+const ORG_PROFILE_PATH = 'profile/README.md'
 
 function log(msg: string) { process.stdout.write(`\x1b[36m[demo:gif]\x1b[0m ${msg}\n`) }
 function err(msg: string) { process.stderr.write(`\x1b[31m[demo:gif]\x1b[0m ${msg}\n`) }
@@ -203,6 +210,39 @@ function pointReadmeAt(url: string): void {
   log(`Pointed README.md at ${url}. Commit it to publish the new GIF.`)
 }
 
+// The org profile lives in its own repo, so it's updated through the GitHub API (as whoever `gh` is
+// logged in as) and goes live at once, unlike README.md, which waits for its commit. Its failure
+// doesn't fail the run: the GIF is already published, and the message says what to do by hand.
+function pointOrgProfileAt(url: string): boolean {
+  const manual = `update ${ORG_PROFILE_REPO}/${ORG_PROFILE_PATH}'s demo GIF link to ${url} by hand`
+  const get = spawnSync('gh', ['api', `repos/${ORG_PROFILE_REPO}/contents/${ORG_PROFILE_PATH}`], { encoding: 'utf8' })
+  if (get.status !== 0) {
+    err(`could not read the org profile (${get.stderr.trim()}); ${manual}.`)
+    return false
+  }
+  const file = JSON.parse(get.stdout) as { sha: string; content: string }
+  const text = Buffer.from(file.content, 'base64').toString('utf8')
+  if (!README_GIF_URL.test(text)) {
+    err(`the org profile has no static.traceroost.com demo GIF link; ${manual}.`)
+    return false
+  }
+  const updated = text.replace(README_GIF_URL, url)
+  if (updated === text) {
+    log(`The org profile already points at ${url}.`)
+    return true
+  }
+  const put = spawnSync('gh', ['api', '-X', 'PUT', `repos/${ORG_PROFILE_REPO}/contents/${ORG_PROFILE_PATH}`, '--input', '-'], {
+    encoding: 'utf8',
+    input: JSON.stringify({ message: 'Profile: point at the re-recorded demo GIF', content: Buffer.from(updated).toString('base64'), sha: file.sha }),
+  })
+  if (put.status !== 0) {
+    err(`could not update the org profile (${put.stderr.trim()}); ${manual}.`)
+    return false
+  }
+  log(`Pointed the org profile (github.com/traceroost) at ${url}; that commit is live now.`)
+  return true
+}
+
 function checkServer(port: number): Promise<boolean> {
   return new Promise(resolve => {
     const req = http.request(
@@ -264,6 +304,10 @@ async function main() {
         err(`${cmd} is not on PATH. It is required to upload the GIF. Pass --no-upload to only write it locally.`)
         process.exit(1)
       }
+    }
+    if (ORG_PROFILE && spawnSync('gh', ['auth', 'status'], { stdio: 'ignore' }).status !== 0) {
+      err('gh is not on PATH or not logged in. It is required to update the org profile. Run `gh auth login`, or pass --no-org-profile.')
+      process.exit(1)
     }
     try {
       bucket = staticStackOutput('bucketName')
@@ -435,6 +479,7 @@ async function main() {
       const url = upload(OUT, bucket, baseUrl)
       log(`Published ${url}`)
       pointReadmeAt(url)
+      if (ORG_PROFILE) pointOrgProfileAt(url)
     }
   } catch (e) {
     exitCode = 1
