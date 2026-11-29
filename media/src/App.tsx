@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import {
   sessionSummary, toolCalls,
   selectedAgentFilter, availableAgents, showAgentFilter, languageFilter, availableLanguages, initiatorFilter, dataSourceFilter, sessionLimit, activeTab,
@@ -243,6 +243,74 @@ function IconBell() {
       <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
       <path d="M13.73 21a2 2 0 0 1-3.46 0" />
     </svg>
+  )
+}
+
+// Panel-left: the frame with a left column that VS Code, Lucide and most editors use for "toggle
+// the side panel". The column fills in while the sidebar is open, the same on/off cue VS Code's
+// own layout toggles use.
+function IconPanelLeft({ open }: { open: boolean }) {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block" aria-hidden="true">
+      {open && <path d="M5 3h4v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="currentColor" stroke="none" opacity=".45" />}
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <line x1="9" y1="3" x2="9" y2="21" />
+    </svg>
+  )
+}
+
+// An agent trace is "live" while its last activity is this recent. Matches the sidebar's own
+// Active window (src/sidebarPanel.ts getLastActivity) so the dot on the toggle and the sidebar's
+// "Active" status agree.
+const LIVE_WINDOW_MS = 45_000
+
+/** Whether an agent trace is in progress right now: the newest end time across all sessions
+ *  (unfiltered, so a filter can't hide live work) is inside LIVE_WINDOW_MS. Rechecked every 5s
+ *  so the dot clears on its own once the agent goes quiet. */
+function useTraceLive(): boolean {
+  const sessions = sessionSummary.value?.sessions
+  const lastMs = useMemo(() => {
+    let last = 0
+    for (const s of sessions ?? []) {
+      const start = Date.parse(s.startTime)
+      if (Number.isFinite(start)) last = Math.max(last, start + (s.durationMs || 0))
+    }
+    return last
+  }, [sessions])
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 5_000)
+    return () => clearInterval(id)
+  }, [])
+  // A newer delta re-renders with a fresh lastMs; take the later of the two clocks so a trace
+  // that just arrived counts as live without waiting for the next tick.
+  const at = Math.max(now, Date.now())
+  return lastMs > 0 && at - lastMs < LIVE_WINDOW_MS
+}
+
+function SidebarToggleButton() {
+  const open = sidebarOpen.value
+  const live = useTraceLive()
+  const label = open ? 'Hide live trace activity' : 'Show live trace activity'
+  return (
+    <button
+      class={'sidebar-toggle-btn' + (open ? ' open' : '')}
+      title={live ? `${label} (an agent is working now)` : label}
+      aria-label={label}
+      aria-pressed={open}
+      onClick={() => {
+        const opening = !sidebarOpen.value
+        sidebarOpen.value = opening
+        if (vscode) {
+          vscode.postMessage({ type: opening ? 'openSidebar' : 'closeSidebar' })
+        } else {
+          window.dispatchEvent(new CustomEvent('traceroost:sidebar', { detail: { open: opening } }))
+        }
+      }}
+    >
+      <IconPanelLeft open={open} />
+      {live && <span class="live-dot" aria-hidden="true" />}
+    </button>
   )
 }
 
@@ -907,21 +975,7 @@ export function App() {
         <span class="tr-wordmark">
           <Wordmark size={15} />
         </span>
-        <button
-          class="sidebar-toggle-btn"
-          title={sidebarOpen.value ? 'Close TraceRoost sidebar' : 'Open TraceRoost sidebar'}
-          onClick={() => {
-            const opening = !sidebarOpen.value
-            sidebarOpen.value = opening
-            if (vscode) {
-              vscode.postMessage({ type: opening ? 'openSidebar' : 'closeSidebar' })
-            } else {
-              window.dispatchEvent(new CustomEvent('traceroost:sidebar', { detail: { open: opening } }))
-            }
-          }}
-        >
-          {sidebarOpen.value ? '◄' : '►'}
-        </button>
+        <SidebarToggleButton />
         {/* Only the tab buttons scroll on a narrow panel; the icon cluster after them never
             shrinks, so Settings, Help and the Alerts bell stay reachable at any width. */}
         <div class="tabs-scroll">

@@ -116,9 +116,12 @@ body { font-family: var(--vscode-font-family); color: var(--fg); background: var
 /* ── Component: sidebar toggle button in tab bar — toggles the native VS Code
    sidebar view in the extension, or the #sa-sidebar panel in standalone ── */
 .sidebar-toggle-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 6px 8px;
   cursor: pointer;
-  font-size: 11px;
   border: none;
   border-bottom: 2px solid transparent;
   border-right: 1px solid var(--border);
@@ -129,6 +132,23 @@ body { font-family: var(--vscode-font-family); color: var(--fg); background: var
   flex-shrink: 0;
 }
 .sidebar-toggle-btn:hover { color: var(--fg); background: var(--hover); }
+.sidebar-toggle-btn.open { color: var(--fg); }
+/* Green dot on the toggle while an agent trace is in progress: the same green and pulse as the
+   sidebar's own "Active" dot (src/sidebarPanel.ts .sb-dot.active), ringed in the page background
+   so it reads on top of the icon's corner. The global reduced-motion rule stops the pulse. */
+.live-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #56D364;
+  box-shadow: 0 0 0 2px var(--bg);
+  animation: tr-live-pulse 1.5s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes tr-live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 
 /* ── Component: always-visible thin scrollbar for horizontally-scrollable tables.
    Default overlay scrollbars are invisible until hover, so at narrow widths (e.g. a
