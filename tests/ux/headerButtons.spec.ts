@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { sessions } from './fixtures'
 
 /**
  * The header's icon-only buttons (App.tsx) draw just an SVG — each needs an accessible name of
@@ -44,4 +45,35 @@ test('suggestion link opens the public /suggest page with a context free of user
   const href = new URL((await suggest.getAttribute('href'))!)
   expect(href.searchParams.get('context')).toBe('core UX fixture · Help')
   expect(href.search).not.toMatch(/fixtures|Task|ux-/)
+})
+
+/**
+ * The live-sidebar toggle next to the wordmark (App.tsx's SidebarToggleButton) is a panel-left
+ * icon that carries a green dot only while an agent trace is in progress (last activity inside
+ * the sidebar's 45s Active window). Its name and pressed state follow the sidebar.
+ */
+test('live sidebar toggle is a labeled panel icon with a dot only while a trace is live', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('#sessions-content').waitFor()
+  const toggle = page.locator('.sidebar-toggle-btn')
+  await expect(toggle).toHaveCount(1)
+  await expect(toggle.locator('svg')).toHaveCount(1)
+
+  // Newest trace ended an hour ago: no dot.
+  const stale = { ...sessions[1], startTime: new Date(Date.now() - 3_600_000).toISOString(), durationMs: 60_000 }
+  await page.evaluate((s) => window.postMessage({ type: 'update', sessionSummary: { sessions: s } }, '*'), [stale])
+  await expect(toggle.locator('.live-dot')).toHaveCount(0)
+  await expect(toggle).not.toHaveAttribute('title', /working now/)
+
+  // A trace running right now: the dot appears and the tooltip says so.
+  const live = { ...sessions[0], startTime: new Date(Date.now() - 5_000).toISOString(), durationMs: 5_000 }
+  await page.evaluate((s) => window.postMessage({ type: 'update', sessionSummary: { sessions: s } }, '*'), [live, stale])
+  await expect(toggle.locator('.live-dot')).toHaveCount(1)
+  await expect(toggle).toHaveAttribute('title', /an agent is working now/)
+
+  const wasOpen = (await toggle.getAttribute('aria-pressed')) === 'true'
+  await expect(toggle).toHaveAccessibleName(wasOpen ? 'Hide live trace activity' : 'Show live trace activity')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', String(!wasOpen))
+  await expect(toggle).toHaveAccessibleName(wasOpen ? 'Show live trace activity' : 'Hide live trace activity')
 })
