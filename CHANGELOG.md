@@ -11,9 +11,12 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 ### Changed
 
 - **The live sidebar button says what it does.** The arrow next to the TraceRoost logo is now a side-panel icon (its left column fills in while the sidebar is open), with a green dot while an agent is working. Its tooltip reads "Show live trace activity" or "Hide live trace activity", and screen readers announce its name and whether it's on (#473)
+- **Cost vs back-and-forth says how to narrow it.** A line at the bottom of its explanation suggests picking one agent, a shorter time range, a repo, a language or an outcome when the map is too crowded to read, with a button that opens Filters
 
 ### Fixed
 
+- **Opening a trace from Analytics now opens that trace.** Clicking a start time in the Top 10 traces table under Cost vs back-and-forth (or a dot on the map, an alert, or a context-growth point) switched to Traces but left the table on page 1, so a trace on a later page never opened. The Traces table now turns to the trace's page and opens it, and a window resize keeps the open trace on screen
+- **"View traces" opens on the first page.** An Advisor suggestion's View traces (and Plan limits' links to the traces behind a reading) kept the Traces table on the page it was on, so with more than a page of matching traces you could land in the middle of them, or on an empty page
 - **GPT-6 Cyber calls with a prompt over 272K tokens were priced at the short-context rate**: OpenAI now publishes a long-context rate for GPT-6 Cyber ($40 input, $4 cached input, $150 output per million tokens), and a call over the threshold is now billed at it (#474)
 
 ## [1.3.0] (2026-11-29)

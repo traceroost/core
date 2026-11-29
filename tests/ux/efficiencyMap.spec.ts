@@ -53,3 +53,11 @@ test('the map scales to a narrow panel instead of clipping', async ({ page }) =>
   const panel = await page.locator('#analytics-efficiency-map').boundingBox()
   expect(box!.width).toBeLessThanOrEqual(panel!.width + 1)
 })
+
+test('the map says how to narrow it, and its button opens Filters', async ({ page }) => {
+  await openMap(page)
+  const hint = page.locator('#analytics-efficiency-map [data-filter-hint]')
+  await expect(hint).toContainText('Too crowded to read?')
+  await hint.getByRole('button', { name: 'Open filters ↑' }).click()
+  await expect(page.locator('#tr-filters-popover')).toBeVisible()
+})

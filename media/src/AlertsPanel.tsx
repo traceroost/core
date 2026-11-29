@@ -1,4 +1,4 @@
-import { activeTab, alertsOpen, alertsPanelTab, displaySessions, focusedSessionId, type AlertsPanelTab } from './state'
+import { alertsOpen, alertsPanelTab, displaySessions, openTrace, type AlertsPanelTab } from './state'
 import { useDialog, scrollBehavior } from './a11y'
 import { Alerts, alertCardId, getTriggeredAlerts, type TriggeredAlert } from './tabs/Alerts'
 import { Automation } from './tabs/Automation'
@@ -46,8 +46,7 @@ export function openAlertCard(alertId: string): void {
 function viewTrace(sessionId: string): void {
   // Close first, so the trace doesn't open underneath the panel, out of sight.
   alertsOpen.value = false
-  focusedSessionId.value = sessionId
-  activeTab.value = 'sessions'
+  openTrace(sessionId)
 }
 
 function ActiveAlerts({ alerts }: { alerts: TriggeredAlert[] }) {

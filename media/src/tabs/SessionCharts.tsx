@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { focusedSessionId, activeTab, COLORS, goToHelp, agentsInUse } from '../state'
+import { focusedSessionId, openTrace, COLORS, goToHelp, agentsInUse } from '../state'
 import { getAgentColor, getAgentSourceLabel, formatCompact } from '../utils'
 import type { SessionSummaryCard, GitOutcome, FileOutcome } from '../types'
 import { OUTCOME_META } from './Sessions'
@@ -287,8 +287,8 @@ export function ContextGrowthChart({ sessions, timelines }: { sessions: SessionS
       })
     })
     if (bestId) {
-      focusedSessionId.value = focusedSessionId.peek() === bestId ? null : bestId
-      if (focusedSessionId.value) activeTab.value = 'sessions'
+      if (focusedSessionId.peek() === bestId) focusedSessionId.value = null
+      else openTrace(bestId)
     }
   }
 
