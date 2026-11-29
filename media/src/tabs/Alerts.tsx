@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { displaySessions, activeTab, focusedSessionId, alertsOpen } from '../state'
+import { displaySessions, alertsOpen, openTrace } from '../state'
 import { buildDisplaySummary, formatMs } from '../utils'
 import {
   fmtUsd,
@@ -545,7 +545,7 @@ export function Alerts() {
                     <button
                       type="button"
                       class="link-btn"
-                      onClick={() => { alertsOpen.value = false; focusedSessionId.value = sessionId; activeTab.value = 'sessions' }}
+                      onClick={() => { alertsOpen.value = false; openTrace(sessionId) }}
                       style="white-space:nowrap"
                     >View trace →</button>
                   </>

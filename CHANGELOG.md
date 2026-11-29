@@ -7,6 +7,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 ### Fixed
 
 - **Opening a trace from Analytics now opens that trace.** Clicking a start time in the Top 10 traces table under Cost vs back-and-forth (or a dot on the map, an alert, or a context-growth point) switched to Traces but left the table on page 1, so a trace on a later page never opened. The Traces table now turns to the trace's page and opens it, and a window resize keeps the open trace on screen
+- **"View traces" opens on the first page.** An Advisor suggestion's View traces (and Plan limits' links to the traces behind a reading) kept the Traces table on the page it was on, so with more than a page of matching traces you could land in the middle of them, or on an empty page
 
 ### Changed
 

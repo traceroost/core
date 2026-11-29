@@ -359,6 +359,29 @@ export const alertsPanelTab = signal<AlertsPanelTab>('active')
 // repo"), cleared once used.
 export const filtersOpen = signal(false)
 export const filtersFocusField = signal<string | null>(null)
+
+// ── Links into Traces ────────────────────────────────────────────────────────
+// Every link from elsewhere in the dashboard to a trace, or to a set of traces, goes through one of
+// these two, so the Traces side of each link (turning to the right page, opening the row) is
+// written and tested once. src/test/media/traceLinks.test.ts fails if a tab opens Traces any other
+// way; tests/ux/traceLinks.spec.ts clicks each link with its trace past the first page.
+
+/** Opens one trace in the Traces tab, expanded and scrolled into view, on whichever page holds it
+ *  (Sessions.tsx turns to it). A caller showing a drawer over the tabs closes it first. */
+export function openTrace(sessionId: string): void {
+  focusedSessionId.value = sessionId
+  activeTab.value = 'sessions'
+}
+
+/** Opens the Traces tab showing just these traces (the evidence view, with a banner naming
+ *  `label` and a clear button), from their first page, like any other change of filter. */
+export function showTraces(ids: Iterable<string>, label: string, prompt: string | null = null): void {
+  sessionsPage.value = 0
+  evidenceSessionIds.value = new Set(ids)
+  evidenceSessionLabel.value = label
+  evidenceSessionPrompt.value = prompt
+  activeTab.value = 'sessions'
+}
 // The Export and Import drawers (tabs/Export.tsx, tabs/Import.tsx). Export opens from the Traces
 // filter row; Import from Settings, a file dropped anywhere on the dashboard, or the host's
 // `switchTab` 'import'. `importDroppedFile` hands a dropped file to the Import drawer, which

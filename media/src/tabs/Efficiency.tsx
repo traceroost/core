@@ -1,5 +1,5 @@
 import { useState, useRef } from 'preact/hooks'
-import { activeTab, filtersOpen, focusedSessionId, sessionTextFilter } from '../state'
+import { filtersOpen, openTrace, sessionTextFilter } from '../state'
 import { getAgentSourceLabel, getAgentColorVar, formatSessionTime } from '../utils'
 import { calcSessionCost } from '../sessionMetrics'
 import { fmtUsd } from './Cost'
@@ -155,7 +155,7 @@ export function EfficiencyMap({ sessions }: { sessions: SessionSummaryCard[] }) 
                   onClick={() => {
                     const next = clicked === p.s.traceId ? null : p.s.traceId
                     setClicked(next)
-                    if (next) { focusedSessionId.value = p.s.sessionId; activeTab.value = 'sessions' }
+                    if (next) openTrace(p.s.sessionId)
                   }}
                 />
               )
@@ -212,7 +212,7 @@ export function EfficiencyMap({ sessions }: { sessions: SessionSummaryCard[] }) 
                       <span style={`display:inline-block;width:7px;height:7px;border-radius:50%;background:${agentDotColor(p.s.source)};margin-right:5px;flex-shrink:0;vertical-align:middle`} title={getAgentSourceLabel(p.s.source)} />
                       <button type="button" class="link-btn"
                         title="Open in Traces tab"
-                        onClick={() => { activeTab.value = 'sessions'; focusedSessionId.value = p.s.sessionId }}
+                        onClick={() => openTrace(p.s.sessionId)}
                       >{formatSessionTime(p.s)}</button>
                     </td>
                     <td style="padding:4px 8px 4px 0;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)">{p.s.userRequest?.slice(0, 80) ?? '—'}</td>
