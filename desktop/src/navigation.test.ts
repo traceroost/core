@@ -28,7 +28,7 @@ suite('navigation', () => {
   })
 
   test('subdomains of an allowed host are allowed, lookalike suffixes are not', () => {
-    assert.ok(isAllowedExternalHost('docs.traceroost.com'))
+    assert.ok(isAllowedExternalHost('stage.traceroost.com'))
     assert.ok(isAllowedExternalHost('GITHUB.COM'))
     assert.ok(!isAllowedExternalHost('traceroost.com.evil.test'))
     assert.ok(!isAllowedExternalHost('nottraceroost.com'))
