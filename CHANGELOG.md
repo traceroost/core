@@ -4,14 +4,18 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+## [1.3.0] (2026-11-29)
+
 ### Added
 
-- **Repo names in TraceRoost Cloud, your choice.** A linked machine can now send each repository's plain name, such as "billing-service" (the name at the end of its remote address, or its folder name; never the owner, the remote address or any file, and never your home folder's name), so your team's stats read by name from the first trace instead of a two-word code. You choose when you link (a checkbox on the approval page, checked to start with). A machine linked before this asks once at the top of the Org panel and sends no name until you answer. Change it any time in the Org panel, on My numbers in Cloud, or with `traceroost org repo-names on|off`; saying yes also re-sends one recent trace per repo so names show up right away. An org admin can turn repo names off for the whole org. A change made in Cloud reaches this machine within 15 minutes, and a name already waiting to send is left off once names are off. Everything else is still a count, a label from a fixed list, a hash or a time
+- **Repo names in TraceRoost Cloud, your choice.** A linked machine can now send each repository's plain name, such as "billing-service" (the name at the end of its remote address, or its folder name; never the owner, the remote address or any file, and never your home folder's name), so your team's stats read by name from the first trace instead of a two-word code. You choose when you link (a checkbox on the approval page, checked to start with). A machine linked before this asks once at the top of the Org panel and sends no name until you answer. Change it any time in the Org panel, on My numbers in Cloud, or with `traceroost org repo-names on|off`; saying yes also re-sends one recent trace per repo so names show up right away. An org admin can turn repo names off for the whole org. A change made in Cloud reaches this machine within 15 minutes, and a name already waiting to send is left off once names are off. Everything else is still a count, a label from a fixed list, a hash or a time. This needs the matching TraceRoost Cloud update: until your org's Cloud has it, nothing changes and no name is sent (#470, #471)
 
 ### Changed
 
-- **`traceroost find` says which org it checked.** A repo ID that matches nothing on this machine now reads "Not a repository on this machine for Acme (traceroost.com)", because a repo ID only matches under the org it came from. An unlinked machine says it isn't linked. `patterns` and `churn` say the same
-- **"What it never sends" now comes first** in the Org panel, `traceroost org link` and `--explain-payload`, in slightly larger text. "What it sends" leads with repo names, says everything else is a count, a label, a hash or a time (with a link to how your data stays private), and groups the rest under Counts and times, Labels from fixed lists, Hashed ids, and About this machine
+- **`traceroost find` says which org it checked.** A repo ID that matches nothing on this machine now reads "Not a repository on this machine for Acme (traceroost.com)", because a repo ID only matches under the org it came from. An unlinked machine says it isn't linked. `patterns` and `churn` say the same (#472)
+- **"What it never sends" now comes first** in the Org panel, `traceroost org link` and `--explain-payload`, in slightly larger text. "What it sends" leads with repo names, says everything else is a count, a label, a hash or a time (with a link to how your data stays private), and groups the rest under Counts and times, Labels from fixed lists, Hashed ids, and About this machine (#470)
+
+---
 
 ## [1.2.1] (2026-11-26)
 
