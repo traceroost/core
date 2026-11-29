@@ -1,6 +1,6 @@
 // Pricing data for extension-host cost computation (cost_usd stored in sessions table).
 // Rate table is kept in sync with media/src/pricing.ts — update both when rates change.
-// PRICING_LAST_UPDATED: 2026-11-24
+// PRICING_LAST_UPDATED: 2026-11-29
 
 export interface ModelRates {
   inputPerMTok: number
@@ -80,9 +80,12 @@ const RATES: Record<string, ModelRates> = {
   // listed on the source page (unlike the rest of the 5.6 family).
   'gpt-5.6-cyber':      { inputPerMTok: 12.50, cacheReadPerMTok: 1.25,   cacheWritePerMTok: 15.625, outputPerMTok: 75.00, contextWindowTokens: 0 },
   // gpt-6-cyber: added 2026-11-08 — new on OpenAI's API pricing page (Cyber table), the GPT-6 successor to
-  // gpt-5.6-cyber. Short-context only; no long-context tier listed on the source page, same as 5.6-cyber.
-  // Context window not stated, left at 0 (unknown).
-  'gpt-6-cyber':        { inputPerMTok: 20.00, cacheReadPerMTok: 2.00,   cacheWritePerMTok: 25.00, outputPerMTok: 100.00, contextWindowTokens: 0 },
+  // gpt-5.6-cyber. Long-context tier added 2026-11-29: the page now lists a "gpt-6-cyber (long context)" row
+  // ($40.00/$4.00/$150.00) with no cache-write figure, so cache writes stay at the short-context $25.00. The
+  // 272K threshold is the page's one shared definition. Context window not stated, left at 0 (unknown).
+  'gpt-6-cyber':        { inputPerMTok: 20.00, cacheReadPerMTok: 2.00,   cacheWritePerMTok: 25.00, outputPerMTok: 100.00, contextWindowTokens: 0,
+                          longContextThresholdTokens: 272_000,
+                          inputAboveThresholdPerMTok: 40.00, cacheReadAboveThresholdPerMTok: 4.00, outputAboveThresholdPerMTok: 150.00 },
   // gpt-6-astra: added 2026-09-15 — new flagship, confirmed on Copilot's model pricing page, OpenAI's own API
   // pricing page, and the Codex CLI credits page (250/25/1250 credits ÷25 = $10.00/$1.00/$50.00). Same tiered
   // shape as the 5.6 family: cache-write at 1.25x input, long-context surcharge above 272K (2x input/cache/
@@ -355,6 +358,8 @@ const RATES: Record<string, ModelRates> = {
   // tidepool-alpha-free, hy4-flash-free: added 2026-11-24 — slugs confirmed from the Zen page's model ID column.
   'tidepool-alpha-free':         { inputPerMTok: 0, cacheReadPerMTok: 0, cacheWritePerMTok: 0, outputPerMTok: 0, contextWindowTokens: 0 },
   'hy4-flash-free':              { inputPerMTok: 0, cacheReadPerMTok: 0, cacheWritePerMTok: 0, outputPerMTok: 0, contextWindowTokens: 0 },
+  // seaglass-alpha-free: added 2026-11-29, slug confirmed from the Zen page's model ID column.
+  'seaglass-alpha-free':         { inputPerMTok: 0, cacheReadPerMTok: 0, cacheWritePerMTok: 0, outputPerMTok: 0, contextWindowTokens: 0 },
 }
 
 // Exported so callers that build a model ID by appending their own suffix (e.g.

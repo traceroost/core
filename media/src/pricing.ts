@@ -1,6 +1,6 @@
 // Pricing data for Copilot cost estimation.
 // Token rates: https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing
-export const PRICING_LAST_UPDATED = '2026-11-24'
+export const PRICING_LAST_UPDATED = '2026-11-29'
 
 export interface ModelRates {
   inputPerMTok: number              // USD per 1M input tokens
@@ -88,8 +88,11 @@ export const RATES: Record<string, ModelRates> = {
   // gpt-5.6-cyber: added 2026-08-26 — new on OpenAI's API pricing page.
   'gpt-5.6-cyber':       { inputPerMTok: 12.50, cacheReadPerMTok: 1.25,   cacheWritePerMTok: 15.625, outputPerMTok: 75.00 },
   // gpt-6-cyber: added 2026-11-08 — new on OpenAI's API pricing page (Cyber table), the GPT-6 successor to
-  // gpt-5.6-cyber. Short-context only; no long-context tier listed, same as 5.6-cyber.
-  'gpt-6-cyber':         { inputPerMTok: 20.00, cacheReadPerMTok: 2.00,   cacheWritePerMTok: 25.00, outputPerMTok: 100.00 },
+  // gpt-5.6-cyber. Long-context tier added 2026-11-29 ($40.00/$4.00/$150.00 above 272K; no cache-write
+  // figure published, so cache writes stay at $25.00).
+  'gpt-6-cyber':         { inputPerMTok: 20.00, cacheReadPerMTok: 2.00,   cacheWritePerMTok: 25.00, outputPerMTok: 100.00,
+                           longContextThresholdTokens: 272_000,
+                           inputAboveThresholdPerMTok: 40.00, cacheReadAboveThresholdPerMTok: 4.00, outputAboveThresholdPerMTok: 150.00 },
   // gpt-6-astra: added 2026-09-15 — new flagship, confirmed on Copilot's pricing page, OpenAI's own API pricing
   // page, and the Codex CLI credits page. Long-context surcharge above 272K (2x input/cache/cache-write, 1.5x output).
   'gpt-6-astra':         { inputPerMTok: 10.00, cacheReadPerMTok: 1.00,   cacheWritePerMTok: 12.50, outputPerMTok: 50.00,
@@ -342,6 +345,8 @@ export const RATES: Record<string, ModelRates> = {
   // tidepool-alpha-free, hy4-flash-free: added 2026-11-24 — slugs confirmed from the Zen page.
   'tidepool-alpha-free':         { inputPerMTok: 0, cacheReadPerMTok: 0, cacheWritePerMTok: 0, outputPerMTok: 0 },
   'hy4-flash-free':              { inputPerMTok: 0, cacheReadPerMTok: 0, cacheWritePerMTok: 0, outputPerMTok: 0 },
+  // seaglass-alpha-free: added 2026-11-29, slug confirmed from the Zen page.
+  'seaglass-alpha-free':         { inputPerMTok: 0, cacheReadPerMTok: 0, cacheWritePerMTok: 0, outputPerMTok: 0 },
 }
 
 // ── UI display grouping ──────────────────────────────────────────────────────────
@@ -359,7 +364,7 @@ export interface PricingSection {
 export const PRICING_SECTIONS: PricingSection[] = [
   {
     label: 'OpenAI (GPT / Codex family)',
-    verified: '2026-11-24',
+    verified: '2026-11-29',
     sources: [
       { label: 'Copilot model pricing', url: 'https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing' },
       { label: 'OpenAI API pricing', url: 'https://developers.openai.com/api/docs/pricing' },
@@ -377,7 +382,7 @@ export const PRICING_SECTIONS: PricingSection[] = [
   },
   {
     label: 'Anthropic (Claude)',
-    verified: '2026-11-24',
+    verified: '2026-11-29',
     sources: [
       { label: 'Anthropic API pricing', url: 'https://platform.claude.com/docs/en/about-claude/pricing' },
       { label: 'Copilot model pricing', url: 'https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing' },
@@ -393,7 +398,7 @@ export const PRICING_SECTIONS: PricingSection[] = [
   },
   {
     label: 'Google (Gemini)',
-    verified: '2026-11-24',
+    verified: '2026-11-29',
     sources: [
       { label: 'Google Gemini API pricing', url: 'https://aistudio.google.com/docs/pricing' },
       { label: 'Copilot model pricing', url: 'https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing' },
@@ -407,7 +412,7 @@ export const PRICING_SECTIONS: PricingSection[] = [
   },
   {
     label: 'Fine-tuned & other Copilot-marketplace models',
-    verified: '2026-11-24',
+    verified: '2026-11-29',
     sources: [
       { label: 'Copilot model pricing', url: 'https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing' },
     ],
@@ -415,7 +420,7 @@ export const PRICING_SECTIONS: PricingSection[] = [
   },
   {
     label: 'OpenCode Zen (free evaluation models)',
-    verified: '2026-11-24',
+    verified: '2026-11-29',
     sources: [
       { label: 'OpenCode Zen docs', url: 'https://opencode.ai/docs/zen/' },
     ],
@@ -427,7 +432,7 @@ export const PRICING_SECTIONS: PricingSection[] = [
       'exo-free', 'step-5-preview-free', 'ling-3.1-flash-free',
       'iceman-free', 'inkling-2-small-free', 'crouton-alpha-free', 'glm-5.3-flash-free',
       'deepseek-v4.1-flash-free', 'beam-free', 'flint-40b-free', 'nemotron-3.5-super-vl-free',
-      'longcat-2.5-free', 'tidepool-alpha-free', 'hy4-flash-free',
+      'longcat-2.5-free', 'tidepool-alpha-free', 'hy4-flash-free', 'seaglass-alpha-free',
     ],
   },
 ]

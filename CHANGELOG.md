@@ -4,6 +4,14 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Pricing for the Seaglass Alpha Free OpenCode Zen model**, which showed `~$?` until now. Every existing rate was re-checked against each vendor's current pricing page and none changed
+
+### Fixed
+
+- **GPT-6 Cyber calls with a prompt over 272K tokens were priced at the short-context rate**: OpenAI now publishes a long-context rate for GPT-6 Cyber ($40 input, $4 cached input, $150 output per million tokens), and a call over the threshold is now billed at it
+
 ## [1.3.0] (2026-11-29)
 
 ### Added
