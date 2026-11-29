@@ -19,6 +19,30 @@ export type RepoHashResolver = (repoHashHex: string, candidateWorkspaces: string
 
 export const REPO_HASH_RE = /^[a-f0-9]{64}$/
 
+/** The org a repo ID was checked against: repo IDs are keyed by org, so an ID copied from a
+ *  different org (or a different TraceRoost Cloud, such as stage) never matches here. `null`:
+ *  this machine isn't linked, so no repo ID can match. */
+export type RepoHashScope = { orgName: string; host: string } | null
+
+/** What to print when `repoArg` matched nothing on this machine. A repo ID says which org it was
+ *  checked against, when the caller knows. */
+export function repoNotFoundLines(repoArg: string, scope?: RepoHashScope): string[] {
+  const nothingSent = 'Nothing was requested from anywhere.'
+  if (!REPO_HASH_RE.test(repoArg) || scope === undefined) {
+    return [`Not a repository on this machine. ${nothingSent}`]
+  }
+  if (scope === null) {
+    return [
+      `Not a repository on this machine. ${nothingSent}`,
+      "(This machine isn't linked to TraceRoost Cloud, and a repo ID only matches on a machine linked to the org it came from.)",
+    ]
+  }
+  return [
+    `Not a repository on this machine for ${scope.orgName} (${scope.host}). ${nothingSent}`,
+    '(It may be on a different linked machine, or this ID is from another org.)',
+  ]
+}
+
 export async function resolveRepoArg(
   repoArg: string,
   sessionWorkspaces: string[],

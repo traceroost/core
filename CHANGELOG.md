@@ -10,6 +10,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ### Changed
 
+- **`traceroost find` says which org it checked.** A repo ID that matches nothing on this machine now reads "Not a repository on this machine for Acme (traceroost.com)", because a repo ID only matches under the org it came from. An unlinked machine says it isn't linked. `patterns` and `churn` say the same
 - **"What it never sends" now comes first** in the Org panel, `traceroost org link` and `--explain-payload`, in slightly larger text. "What it sends" leads with repo names, says everything else is a count, a label, a hash or a time (with a link to how your data stays private), and groups the rest under Counts and times, Labels from fixed lists, Hashed ids, and About this machine
 
 ## [1.2.1] (2026-11-26)

@@ -15,7 +15,7 @@
 
 import { loadAllSessions } from './sessionLoader'
 import { runPatternsCli } from './patternsCli'
-import type { RepoHashResolver } from './repoResolve'
+import { REPO_HASH_RE, type RepoHashResolver, type RepoHashScope } from './repoResolve'
 import { runTraceCli, findSessionById } from './traceCli'
 import type { SessionSummaryCard } from '../../src/summarizers/summarizerTypes'
 import { commandUsage, isCloudEdition } from '../cliArgs'
@@ -53,7 +53,7 @@ export function findDeepLink(hash: string, reporter?: string): string {
 
 /** `resolveHash` resolves a cloud repo_hash (repoResolve.ts) — absent, a hash that isn't a
  *  recorded session id reports "not a repository on this machine". */
-export async function runFindCli(args: string[], resolveHash?: RepoHashResolver): Promise<number> {
+export async function runFindCli(args: string[], resolveHash?: RepoHashResolver, scope?: RepoHashScope): Promise<number> {
   const hash = firstPositional(args)
   const reporter = valueAfter(args, '--reporter')?.trim() || undefined
   if (!hash) {
@@ -65,13 +65,15 @@ export async function runFindCli(args: string[], resolveHash?: RepoHashResolver)
   const code =
     classify(hash, sessions) === 'trace'
       ? await runTraceCli(['--id', hash], sessions)
-      : await runPatternsCli(['--repo', hash], sessions, resolveHash)
+      : await runPatternsCli(['--repo', hash], sessions, resolveHash, scope)
 
   if (code !== 0) {
     // patternsCli/traceCli already printed their own "not found" line — this just adds the one
     // thing they can't know: cloud saw this hash come from somewhere, and it wasn't necessarily
     // this machine. (Only with a cloud resolver — the core edition has no linked machines.)
-    if (resolveHash) {
+    // A repo ID that patternsCli reported against a known org has already said so (repoNotFoundLines).
+    const scopedMiss = scope !== undefined && REPO_HASH_RE.test(hash)
+    if (resolveHash && (reporter || !scopedMiss)) {
       console.log(
         reporter
           ? `(It may be on ${reporter}'s linked machine instead of this one.)`

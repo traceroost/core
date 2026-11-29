@@ -11,7 +11,7 @@
  */
 
 import { cliBridge } from './cloud/cliBridge'
-import type { RepoHashResolver } from './local/repoResolve'
+import type { RepoHashResolver, RepoHashScope } from './local/repoResolve'
 import type { AfterApplyHook } from './local/adviseCli'
 
 export interface CliCloud {
@@ -24,6 +24,9 @@ export interface CliCloud {
   maybeRunExplainPayload(args: string[]): Promise<number> | null
   /** Resolves a cloud repo_hash for `find`/`patterns`/`cohort`; undefined in the core edition. */
   readonly resolveRepoHash?: RepoHashResolver
+  /** Which org a repo ID was checked against, for the not-found message (`repoHashScope`);
+   *  undefined in the core edition. */
+  readonly repoHashScope?: () => RepoHashScope
   /** The ledger + SuggestionEvent step after `advise --apply`; undefined in the core edition. */
   readonly afterAdviseApply?: AfterApplyHook
 }

@@ -13,7 +13,7 @@
  */
 
 import { loadSessionsForWorkspace, loadAllSessions } from './sessionLoader'
-import { resolveRepoArg, repoHeaderLines, type RepoHashResolver } from './repoResolve'
+import { resolveRepoArg, repoHeaderLines, repoNotFoundLines, type RepoHashResolver, type RepoHashScope } from './repoResolve'
 import { detectLoopSignals, PATTERN_NAMES, LOOP_SIGNAL_ACTIONS } from '../../src/loopDetector'
 import type { LoopSignalType } from '../../src/types'
 import type { SessionSummaryCard } from '../../src/summarizers/summarizerTypes'
@@ -65,7 +65,7 @@ export function groupedSignals(sessions: SessionSummaryCard[]): SignalGroup[] {
 
 /** `loaded` is `loadAllSessions()`'s result when the caller (findCli.ts) already has it.
  *  `resolveHash` resolves a cloud repo_hash (repoResolve.ts) — absent, only names resolve. */
-export async function runPatternsCli(args: string[], loaded?: SessionSummaryCard[], resolveHash?: RepoHashResolver): Promise<number> {
+export async function runPatternsCli(args: string[], loaded?: SessionSummaryCard[], resolveHash?: RepoHashResolver, scope?: RepoHashScope): Promise<number> {
   const repoArg = (valueAfter(args, '--repo') ?? '').trim()
   if (!repoArg) {
     console.log(`Usage: ${commandUsage('patterns', isCloudEdition())}`)
@@ -76,7 +76,7 @@ export async function runPatternsCli(args: string[], loaded?: SessionSummaryCard
   const workspaces = [...new Set(allSessions.map(s => s.workspace).filter(Boolean))]
   const root = await resolveRepoArg(repoArg, workspaces, resolveHash)
   if (!root) {
-    console.log('Not a repository on this machine. Nothing was requested from anywhere.')
+    for (const line of repoNotFoundLines(repoArg, scope)) console.log(line)
     return 1
   }
 

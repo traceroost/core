@@ -89,12 +89,14 @@ async function main() {
   // `cohort` is the command's former name, kept so an old pasted command still runs.
   if (args[0] === 'churn' || args[0] === 'cohort') {
     const { runCohortCli } = await import('./local/cohortCli.js')
-    process.exitCode = await runCohortCli(args.slice(1), (await loadCloud()).resolveRepoHash)
+    const c = await loadCloud()
+    process.exitCode = await runCohortCli(args.slice(1), c.resolveRepoHash, c.repoHashScope?.())
     return
   }
   if (args[0] === 'find') {
     const { runFindCli } = await import('./local/findCli.js')
-    process.exitCode = await runFindCli(args.slice(1), (await loadCloud()).resolveRepoHash)
+    const c = await loadCloud()
+    process.exitCode = await runFindCli(args.slice(1), c.resolveRepoHash, c.repoHashScope?.())
     return
   }
   if (args[0] === 'trace') {
@@ -104,7 +106,8 @@ async function main() {
   }
   if (args[0] === 'patterns') {
     const { runPatternsCli } = await import('./local/patternsCli.js')
-    process.exitCode = await runPatternsCli(args.slice(1), undefined, (await loadCloud()).resolveRepoHash)
+    const c = await loadCloud()
+    process.exitCode = await runPatternsCli(args.slice(1), undefined, c.resolveRepoHash, c.repoHashScope?.())
     return
   }
   if (action === 'subcommand') {
