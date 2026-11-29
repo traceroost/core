@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'preact/hooks'
 import { signal, computed } from '@preact/signals'
 import {
-  currentWorkspace, filteredSessions, activeTab, evidenceSessionIds, evidenceSessionLabel, evidenceSessionPrompt, vscode,
+  currentWorkspace, filteredSessions, showTraces, vscode,
   repoInfo, repoDisplayName, repoTooltipName, sessionSummary, goToHelp, gitOutcomes, requestGitOutcomesFor,
 } from '../state'
 import { calcSessionCost } from '../sessionMetrics'
@@ -334,12 +334,7 @@ function SuggestionCardView({
         <TextBlock label="Ask your agent:" text={card.inquiryText} />
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           <button
-            onClick={() => {
-              evidenceSessionIds.value = new Set(card.evidenceSessions)
-              evidenceSessionLabel.value = 'from instruction suggestion'
-              evidenceSessionPrompt.value = null
-              activeTab.value = 'sessions'
-            }}
+            onClick={() => showTraces(card.evidenceSessions, 'from instruction suggestion')}
             style="padding:2px 8px;font-size:var(--fs-xs);border-radius:3px;cursor:pointer;border:1px solid var(--border);background:transparent;color:var(--muted);white-space:nowrap"
             title="View the traces that triggered this suggestion"
           >View traces ↗</button>
@@ -553,12 +548,7 @@ function workspaceView(workspace: string, sessions: SessionSummaryCard[]): Works
   return { workspace, sessions, files, missing: entry?.missing === true, cloudStorage: entry?.cloudStorage === true, loaded: entry !== undefined, pending, applied }
 }
 
-const viewTraces = (ids: Set<string>) => {
-  evidenceSessionIds.value = ids
-  evidenceSessionLabel.value = 'from instruction suggestion'
-  evidenceSessionPrompt.value = null
-  activeTab.value = 'sessions'
-}
+const viewTraces = (ids: Set<string>) => showTraces(ids, 'from instruction suggestion')
 
 function sectionLabel(text: string, count: number) {
   return (

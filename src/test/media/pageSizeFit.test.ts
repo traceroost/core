@@ -1,15 +1,31 @@
 import * as assert from 'assert'
 import './domShim'
+import { makeCard, makeSummary } from './fixtures'
 import {
-  fitPageSize, getSessionsPagination, MIN_FIT_ROWS, parseSessionsPageSizeChoice, rowsThatFit, sessionsPage,
-  sessionsPageSize, sessionsPageSizeChoice, setFitPageSize, setSessionsPageSize,
+  fitPageSize, focusedSessionId, getSessionsPagination, MIN_FIT_ROWS, pageOfSession, parseSessionsPageSizeChoice,
+  rowsThatFit, sessionSortDir, sessionSortKey, sessionSummary, sessionsPage, sessionsPageSize, sessionsPageSizeChoice,
+  sessionTextFilter, setFitPageSize, setSessionsPageSize, timeRange,
 } from '../../../media/src/state'
+
+/** 100 traces in table order: s0 (newest) … s99. */
+function hundredTraces() {
+  sessionSortKey.value = 'start_time'
+  sessionSortDir.value = 'desc'
+  timeRange.value = { preset: 'all' }
+  sessionTextFilter.value = ''
+  sessionSummary.value = makeSummary(Array.from({ length: 100 }, (_, i) => makeCard({ sessionId: `s${i}` })))
+}
 
 suite('Traces page size — Fit', () => {
   setup(() => {
     setSessionsPageSize('fit')
     fitPageSize.value = 20
     sessionsPage.value = 0
+    focusedSessionId.value = null
+  })
+  teardown(() => {
+    focusedSessionId.value = null
+    sessionSummary.value = makeSummary([])
   })
 
   test('rows that fit: whole rows only, never below the minimum', () => {
@@ -42,6 +58,31 @@ suite('Traces page size — Fit', () => {
     assert.strictEqual(sessionsPage.value, 2) // rows 60–89
     setFitPageSize(10)
     assert.strictEqual(sessionsPage.value, 6) // rows 60–69
+  })
+
+  test('a resize keeps the open trace on screen when it is on the page in view', () => {
+    hundredTraces()
+    sessionsPage.value = 3 // rows 60–79 at 20 per page
+    focusedSessionId.value = 's78'
+    setFitPageSize(10)
+    assert.strictEqual(sessionsPage.value, 7) // rows 70–79, with s78, not 60–69
+  })
+
+  test('an open trace on another page does not move a resize', () => {
+    hundredTraces()
+    sessionsPage.value = 3
+    focusedSessionId.value = 's5'
+    setFitPageSize(10)
+    assert.strictEqual(sessionsPage.value, 6) // the first row in view (60) still anchors
+  })
+
+  test('pageOfSession finds the page a trace is on, and nothing for one filtered out', () => {
+    hundredTraces()
+    assert.strictEqual(pageOfSession('s0'), 0)
+    assert.strictEqual(pageOfSession('s19'), 0)
+    assert.strictEqual(pageOfSession('s20'), 1)
+    assert.strictEqual(pageOfSession('s99'), 4)
+    assert.strictEqual(pageOfSession('nope'), undefined)
   })
 
   test('the choice is stored, and Fit is understood when read back', () => {

@@ -4,7 +4,7 @@ import {
   focusedSessionId, vscode, ignoredInsightKeys,
   sessionSortKey, sessionSortDir, type SortKey, sessionsPage,
   goToHelp,
-  getSessionsPagination, rowsThatFit, setFitPageSize, sessionsPageSizeChoice,
+  getSessionsPagination, rowsThatFit, setFitPageSize, sessionsPageSizeChoice, pageOfSession,
   evidenceSessionIds, evidenceSessionLabel, evidenceSessionPrompt,
   repoInfo, repoDisplayName, repoTooltipName,
   requestGitOutcomesFor, availableWorkspaces, hasAnyWorkspace, logIngestProgress,
@@ -1210,7 +1210,27 @@ function useFitPageSize(contentRef: { current: HTMLElement | null }, footerRef: 
   }, [active])
 }
 
+// The last trace the table turned to (see useTurnToFocusedTrace). Module-level so a tab switch that
+// remounts the table doesn't turn back to an old trace the user has since paged away from.
+let turnedToSessionId: string | null = null
+
+/** A trace opened from another tab (Analytics' Top 10, a chart dot, an alert) may sit on a later
+ *  page, where its row isn't rendered and so can't expand. Turn to its page once, when it's
+ *  opened; its row then mounts focused and expands itself (SessionRow). Paging away afterwards
+ *  is left alone. */
+function useTurnToFocusedTrace(): void {
+  const focusedId = focusedSessionId.value
+  useEffect(() => {
+    if (!focusedId) { turnedToSessionId = null; return }
+    if (focusedId === turnedToSessionId) return
+    turnedToSessionId = focusedId
+    const page = pageOfSession(focusedId)
+    if (page !== undefined && page !== sessionsPage.peek()) sessionsPage.value = page
+  }, [focusedId])
+}
+
 export function Sessions() {
+  useTurnToFocusedTrace()
   const sessions = filteredSessions.value
   const hasAny = (sessionSummary.value?.sessions?.length ?? 0) > 0
   const showWorkspace = availableWorkspaces.value.length > 1

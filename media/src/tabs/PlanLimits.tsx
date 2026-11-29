@@ -5,7 +5,7 @@
  */
 
 import { useState } from 'preact/hooks'
-import { activeTab, evidenceSessionIds, evidenceSessionLabel, evidenceSessionPrompt, goToAdvisor } from '../state'
+import { goToAdvisor, showTraces } from '../state'
 import { getAgentColorVar } from '../utils'
 import { appliedSuggestions, appliedNumber } from './Instructions'
 import {
@@ -56,10 +56,7 @@ function fmtIn(ms: number, now: number): string {
 /** Opens the Traces tab filtered to these sessions — same evidence view the Advisor uses. */
 export function showLimitTraces(ids: string[], label: string): void {
   if (ids.length === 0) return
-  evidenceSessionIds.value = new Set(ids)
-  evidenceSessionLabel.value = label
-  evidenceSessionPrompt.value = null
-  activeTab.value = 'sessions'
+  showTraces(ids, label)
 }
 
 // ── Meters ────────────────────────────────────────────────────────────────────
