@@ -14,7 +14,7 @@
  */
 
 import { loadAllSessions } from './sessionLoader'
-import { resolveRepoArg, repoHeaderLines, type RepoHashResolver } from './repoResolve'
+import { resolveRepoArg, repoHeaderLines, repoNotFoundLines, type RepoHashResolver, type RepoHashScope } from './repoResolve'
 import { resolveOriginUrl } from '../../src/repoRemote'
 import { computeTurnover, type TurnoverReport, type TurnoverResult } from '../../src/turnover'
 import { DEFAULT_LOOKBACK_HOURS } from '../../src/attribution/sessionJoin'
@@ -68,7 +68,7 @@ export function churnLines(result: TurnoverResult, coverage: TurnoverReport['cov
   return lines
 }
 
-export async function runCohortCli(args: string[], resolveHash?: RepoHashResolver): Promise<number> {
+export async function runCohortCli(args: string[], resolveHash?: RepoHashResolver, scope?: RepoHashScope): Promise<number> {
   const repoArg = (valueAfter(args, '--repo') ?? '').trim()
   const merged = (valueAfter(args, '--merged') ?? '').trim()
   const window = (valueAfter(args, '--window') ?? '90').trim()
@@ -82,7 +82,7 @@ export async function runCohortCli(args: string[], resolveHash?: RepoHashResolve
   const workspaces = [...new Set(sessions.map(s => s.workspace).filter(Boolean))]
   const root = await resolveRepoArg(repoArg, workspaces, resolveHash)
   if (!root) {
-    console.log('Not a repository on this machine. Nothing was requested from anywhere.')
+    for (const line of repoNotFoundLines(repoArg, scope)) console.log(line)
     return 1
   }
 
