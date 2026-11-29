@@ -53,3 +53,27 @@ test('the map scales to a narrow panel instead of clipping', async ({ page }) =>
   const panel = await page.locator('#analytics-efficiency-map').boundingBox()
   expect(box!.width).toBeLessThanOrEqual(panel!.width + 1)
 })
+
+test('a trace in the Top 10 opens expanded in Traces, even when it is on a later page', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await openMap(page)
+  // Sorted by cost, the costliest fixture traces are among the oldest, past the Traces table's first page.
+  const row = page.locator('#analytics-efficiency-map tbody tr').first()
+  const prompt = (await row.locator('td').nth(1).innerText()).trim()
+  await row.locator('button.link-btn').click()
+
+  await expect(page.locator('#sessions-content button.trace-expand[aria-expanded="true"]')).toHaveCount(1)
+  const openRow = page.locator('#sessions-content tr.trace-row', { has: page.locator('button.trace-expand[aria-expanded="true"]') })
+  await expect(openRow).toContainText(prompt.slice(0, 30))
+  await expect(page.getByRole('spinbutton', { name: 'Jump to page' }).first()).not.toHaveValue('1')
+  expect(errors, 'browser errors').toEqual([])
+})
+
+test('the map says how to narrow it, and its button opens Filters', async ({ page }) => {
+  await openMap(page)
+  const hint = page.locator('#analytics-efficiency-map [data-filter-hint]')
+  await expect(hint).toContainText('Too crowded to read?')
+  await hint.getByRole('button', { name: 'Open filters ↑' }).click()
+  await expect(page.locator('#tr-filters-popover')).toBeVisible()
+})

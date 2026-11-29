@@ -4,9 +4,14 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Opening a trace from Analytics now opens that trace.** Clicking a start time in the Top 10 traces table under Cost vs back-and-forth (or a dot on the map, an alert, or a context-growth point) switched to Traces but left the table on page 1, so a trace on a later page never opened. The Traces table now turns to the trace's page and opens it, and a window resize keeps the open trace on screen
+
 ### Changed
 
 - **The live sidebar button says what it does.** The arrow next to the TraceRoost logo is now a side-panel icon (its left column fills in while the sidebar is open), with a green dot while an agent is working. Its tooltip reads "Show live trace activity" or "Hide live trace activity", and screen readers announce its name and whether it's on (#473)
+- **Cost vs back-and-forth says how to narrow it.** A line at the bottom of its explanation suggests picking one agent, a shorter time range, a repo, a language or an outcome when the map is too crowded to read, with a button that opens Filters
 
 ## [1.3.0] (2026-11-29)
 

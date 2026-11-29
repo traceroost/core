@@ -515,13 +515,31 @@ export function rowsThatFit(available: number, rowHeight: number): number | unde
 
 /**
  * Record a new fitted page size. A resize keeps the user looking at the same traces: the page
- * becomes the one holding the first row they could see, rather than jumping back to page 1.
+ * becomes the one holding the open trace, when it's on the page they were looking at, or else the
+ * first row they could see, rather than jumping back to page 1. The open trace matters most just
+ * after a trace is opened from another tab: the first measurement lands after the table has
+ * turned to that trace's page, and anchoring on the first row could push the trace off it.
  */
 export function setFitPageSize(rows: number): void {
   const old = fitPageSize.value
   if (rows === old) return
-  if (sessionsPageSizeChoice.value === 'fit') sessionsPage.value = Math.floor((sessionsPage.value * old) / rows)
+  if (sessionsPageSizeChoice.value === 'fit') {
+    const first = sessionsPage.value * old
+    const focused = focusedSessionId.peek()
+    const at = focused ? filteredSessions.peek().findIndex(s => s.sessionId === focused) : -1
+    const anchor = at >= first && at < first + old ? at : first
+    sessionsPage.value = Math.floor(anchor / rows)
+  }
   fitPageSize.value = rows
+}
+
+/**
+ * The page that holds `sessionId` in the Traces table's current order, or undefined when it isn't
+ * in the table (filtered out). Used to turn to a trace opened from another tab.
+ */
+export function pageOfSession(sessionId: string): number | undefined {
+  const at = filteredSessions.peek().findIndex(s => s.sessionId === sessionId)
+  return at < 0 ? undefined : Math.floor(at / sessionsPageSize.peek())
 }
 
 // Current page, 0-indexed. Deliberately not persisted — always start back at the most recent

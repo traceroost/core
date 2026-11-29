@@ -1,5 +1,5 @@
 import { useState, useRef } from 'preact/hooks'
-import { activeTab, focusedSessionId, sessionTextFilter } from '../state'
+import { activeTab, filtersOpen, focusedSessionId, sessionTextFilter } from '../state'
 import { getAgentSourceLabel, getAgentColorVar, formatSessionTime } from '../utils'
 import { calcSessionCost } from '../sessionMetrics'
 import { fmtUsd } from './Cost'
@@ -96,6 +96,11 @@ export function EfficiencyMap({ sessions }: { sessions: SessionSummaryCard[] }) 
     <div>
       <div style="margin-bottom:8px;padding:8px 10px;font-size:11px;color:var(--muted);line-height:1.6;background:var(--card-bg);border:1px solid var(--border);border-radius:4px">
         Each dot is one trace. <strong style="color:var(--fg)">Right</strong> = more expensive. <strong style="color:var(--fg)">Up</strong> = more turns (model calls). <strong style="color:var(--fg)">Top-right</strong> dots cost the most and took the most back-and-forth; start there. Colour is prompt-cache reuse, the share of input tokens read from cache: <strong style={`color:${CACHE_GOOD}`}>green</strong> 60% or more, <strong style={`color:${CACHE_MID}`}>amber</strong> 20 to 60%, <strong style={`color:${CACHE_BAD}`}>red</strong> under 20%. Point at a row in the table to find its dot.
+        <div data-filter-hint style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="flex:1;min-width:200px"><strong style="color:var(--fg)">Too crowded to read?</strong> Pick one agent or a shorter time range in the header, or narrow to a repo, language or outcome under <strong style="color:var(--fg)">Filters</strong>. The map and the table then show only the matching traces.</span>
+          <button type="button" onClick={() => { filtersOpen.value = true }}
+            style="padding:2px 8px;font-size:var(--fs-xs);border-radius:3px;cursor:pointer;border:1px solid var(--border);background:transparent;color:var(--muted);white-space:nowrap">Open filters ↑</button>
+        </div>
       </div>
       <div style="margin-bottom:8px;display:flex;align-items:center;gap:8px">
         <span style="font-size:var(--fs-xs);color:var(--muted)">{points.length} trace{points.length !== 1 ? "s" : ""}{filter.trim() ? ' matching filter' : ''}</span>
