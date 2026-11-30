@@ -59,6 +59,7 @@ import { fileURLToPath } from 'url'
 import type { SessionSummaryCard, TimelineEntry, EditDetail } from './summarizers/summarizerTypes'
 import { VSCODE_FAMILY_IDE_NAMES } from './vscodeFamilyIdes'
 import { rankModelsByWeight, isTaskNotificationOnly, summarizeTaskNotification, applyPatchHeaderPath, applyPatchInShellCommand } from './summarizers/helpers'
+import { claudeOneHourCacheWrites } from './claudeCacheTtl'
 import { stripDateSuffix } from './pricing'
 import { CodexLimitCollector, claudeLimitHit, dedupeHits, CLAUDE_SYNTHETIC_MODEL, type LimitReading, type LimitHit, type PlanStatus } from './planUsage/limitReadings'
 import { deriveSessionLanguage } from './language'
@@ -776,7 +777,7 @@ export class LogReader {
     let lastTimestamp = ''
     let userRequest = ''
     let taskNotificationFallback = ''
-    let totalInput = 0, totalOutput = 0, totalCacheRead = 0, totalCacheCreate = 0
+    let totalInput = 0, totalOutput = 0, totalCacheRead = 0, totalCacheCreate = 0, totalCacheCreate1h = 0
     let peakContextPerTurn = 0
     let turns = 0, totalToolCalls = 0
     let hasFastMode = false
@@ -814,7 +815,7 @@ export class LogReader {
       const rawUsage = msg?.['usage'] as Record<string, unknown> | undefined
       if (rawUsage?.['speed'] === 'fast' && !subagent) hasFastMode = true
       const usage = tokenUsage(rawUsage)
-      let msgTotalInput = 0, msgCacheRead = 0, msgCacheCreate = 0, msgOutput = 0
+      let msgTotalInput = 0, msgCacheRead = 0, msgCacheCreate = 0, msgCacheCreate1h = 0, msgOutput = 0
       if (usage && billable && !synthetic) {
         const inp  = usage['input_tokens']                ?? 0
         const cr   = usage['cache_read_input_tokens']     ?? 0
@@ -822,6 +823,8 @@ export class LogReader {
         msgTotalInput = inp + cr + cc
         msgCacheRead = cr
         msgCacheCreate = cc
+        msgCacheCreate1h = claudeOneHourCacheWrites(rawUsage, cc)
+        totalCacheCreate1h += msgCacheCreate1h
         msgOutput = usage['output_tokens'] ?? 0
         totalInput       += inp
         totalOutput      += msgOutput
@@ -883,6 +886,7 @@ export class LogReader {
         outputTokens: msgOutput || undefined,
         cacheReadTokens: msgCacheRead || undefined,
         cacheCreateTokens: msgCacheCreate || undefined,
+        cacheCreate1hTokens: msgCacheCreate1h || undefined,
         durationMs: 0,
         isError: false,
         timestamp: ts ?? '',
@@ -969,7 +973,7 @@ export class LogReader {
     const models = rankedModels.length > 0
       ? [effectiveModel || 'claude', ...rankedModels.slice(1)]
       : (effectiveModel ? [effectiveModel] : [])
-    const card = _buildCard(sessionId, 'claude_code', effectiveModel || 'claude', firstTimestamp, lastTimestamp, { totalInput, totalOutput, totalCacheRead, totalCacheCreate, peakContextPerTurn, turns, totalToolCalls, toolCounts, filesRead, filesChanged, filesWritten, filesSearched: new Set(), userRequest, timeline, initiator }, workspace, models)
+    const card = _buildCard(sessionId, 'claude_code', effectiveModel || 'claude', firstTimestamp, lastTimestamp, { totalInput, totalOutput, totalCacheRead, totalCacheCreate, totalCacheCreate1h, peakContextPerTurn, turns, totalToolCalls, toolCounts, filesRead, filesChanged, filesWritten, filesSearched: new Set(), userRequest, timeline, initiator }, workspace, models)
     // Claude Code's own session id — equal to the file name for a main transcript. Shared with
     // its OTEL spans' session.id, which is how claudeTurnJoin.ts finds this transcript.
     if (claudeSessionId) card.claudeSessionId = claudeSessionId
@@ -2752,6 +2756,8 @@ interface CardAccum {
   totalOutput: number
   totalCacheRead: number
   totalCacheCreate: number
+  /** Of totalCacheCreate, the 1-hour writes (Claude only). */
+  totalCacheCreate1h?: number
   peakContextPerTurn: number
   turns: number
   totalToolCalls: number
@@ -3009,6 +3015,7 @@ function _buildCard(
     outputTokens: acc.totalOutput,
     cacheReadTokens: acc.totalCacheRead,
     cacheCreateTokens: acc.totalCacheCreate,
+    ...((acc.totalCacheCreate1h ?? 0) > 0 ? { cacheCreate1hTokens: acc.totalCacheCreate1h } : {}),
     cacheHitRate,
     durationMs,
     startTime: startMs > 0 ? new Date(startMs).toISOString() : '',

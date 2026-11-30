@@ -2,7 +2,7 @@ import * as vscode from 'vscode'
 import { SessionRepository } from './sessionRepository'
 import { nanoToMs } from './summarizers/helpers'
 import { Span } from './types'
-import { calcSessionCostUsd, type CostTimelineEntry } from './pricing'
+import { calcSessionCostUsd, isPricedCallEntry, type CostTimelineEntry } from './pricing'
 import { SessionSummaryCard } from './summarizers/summarizerTypes'
 import { escapeHtml, getNonce, safeJsonForScript } from './webviewHtml'
 import { getPlanUsageService } from './planUsage/planUsageService'
@@ -147,7 +147,7 @@ export class SidebarPanel implements vscode.WebviewViewProvider {
           this.cachedTimelineSessionId = latest.sessionId
           this.cachedTimelineTurns = llmTurns
           this.cachedTurnInputTokens = turnInputTokens
-          this.cachedLlmEntries = entries.filter(e => e.type === 'llm')
+          this.cachedLlmEntries = entries.filter(isPricedCallEntry)
         } catch {
           turnInputTokens = this.cachedTurnInputTokens
         }
@@ -169,6 +169,7 @@ export class SidebarPanel implements vscode.WebviewViewProvider {
       outputTokens: latest.outputTokens,
       cacheReadTokens: latest.cacheReadTokens,
       cacheCreateTokens: latest.cacheCreateTokens,
+      cacheCreate1hTokens: latest.cacheCreate1hTokens,
       costUsd: calcSessionCostUsd({ ...latest, timeline: this.cachedTimelineSessionId === latest.sessionId ? this.cachedLlmEntries : [] }),
     } : null
 
@@ -236,7 +237,7 @@ export class SidebarPanel implements vscode.WebviewViewProvider {
         this.cachedTimelineSessionId = latest.sessionId
         this.cachedTimelineTurns = latest.totalLlmCalls
         this.cachedTurnInputTokens = turnInputTokens
-        this.cachedLlmEntries = entries.filter(e => e.type === 'llm')
+        this.cachedLlmEntries = entries.filter(isPricedCallEntry)
       } catch { /* empty timeline */ }
     }
 
@@ -255,6 +256,7 @@ export class SidebarPanel implements vscode.WebviewViewProvider {
       outputTokens: latest.outputTokens,
       cacheReadTokens: latest.cacheReadTokens,
       cacheCreateTokens: latest.cacheCreateTokens,
+      cacheCreate1hTokens: latest.cacheCreate1hTokens,
       costUsd: calcSessionCostUsd({ ...latest, timeline: this.cachedTimelineSessionId === latest.sessionId ? this.cachedLlmEntries : [] }),
     } : null
 

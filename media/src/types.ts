@@ -121,6 +121,9 @@ export interface SessionSummaryCard {
   outputTokens: number
   cacheReadTokens: number
   cacheCreateTokens: number
+  /** Of cacheCreateTokens, the writes with a 1-hour TTL (Claude Code's transcripts say which); the
+   *  rest are 5-minute writes. Priced at 2x input instead of 1.25x (pricing.ts). */
+  cacheCreate1hTokens?: number
   cacheHitRate: number
   durationMs: number
   startTime: string
@@ -168,6 +171,8 @@ export interface TimelineEntry {
   outputTokens?: number
   cacheReadTokens?: number
   cacheCreateTokens?: number
+  /** Of cacheCreateTokens, the writes with a 1-hour TTL. */
+  cacheCreate1hTokens?: number
   ttft?: number
   durationMs: number
   action?: string
