@@ -54,6 +54,9 @@ export interface SessionRollupInput {
   outputTokens: number
   cacheReadTokens: number
   cacheCreateTokens: number
+  /** Of cacheCreateTokens, the one-hour writes; set by the caller only for a cloud that accepts
+   *  `session.tokens_cache_create_1h`. */
+  cacheCreate1hTokens?: number
   errors: number
   toolCounts: Record<string, number>
   filesChanged: string[]
@@ -211,6 +214,10 @@ export function buildSessionRollup(input: SessionRollupInput, ctx: BuildContext)
   if (typeof input.linesAdded === 'number') rollup.lines_added = nonNegInt(input.linesAdded)
   if (typeof input.linesRemoved === 'number') rollup.lines_removed = nonNegInt(input.linesRemoved)
   if (ctx.revision && ctx.revision > 0) rollup.revision = Math.round(ctx.revision)
+  // Of the cache writes, the one-hour ones (a count, never more than the writes themselves).
+  if ((input.cacheCreate1hTokens ?? 0) > 0) {
+    rollup.tokens_cache_create_1h = Math.min(nonNegInt(input.cacheCreate1hTokens ?? 0), rollup.tokens_cache_create ?? 0)
+  }
 
   if (rk) {
     rollup.repo_hash = repoHash(rk)

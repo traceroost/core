@@ -95,6 +95,11 @@ export class ClaudeTurnJoiner {
     this.storeReady = true
   }
 
+  /** The transcript files of a Claude Code session, as the host's finder returns them. */
+  transcriptsOf(claudeSessionId: string): string[] {
+    return this.findTranscripts(claudeSessionId)
+  }
+
   resolve(input: ClaudeJoinInput): ClaudeJoinResult {
     const done = this.decided.get(input.interactionId)
     if (done) return done

@@ -19,6 +19,7 @@
 
 import type { SessionSummaryCard } from './summarizers/summarizerTypes'
 import { getClaudeTurnJoiner } from './claudeTurnJoin'
+import { applyClaudeCacheTtl } from './claudeCacheTtl'
 import { traceKey, claudeInteractionKey, SOURCE_RANK_OTEL, SOURCE_RANK_PARTIAL } from './traceIdentity'
 
 export interface OtelKeyHints {
@@ -43,6 +44,8 @@ export function assignOtelTraceKeys(cards: SessionSummaryCard[], hints: OtelKeyH
       const sid = card.claudeSessionId
       const startMs = Date.parse(card.startTime)
       if (!sid || !(startMs > 0)) continue
+      // The cache TTL split OTEL leaves out, from the session's transcripts by request id.
+      if (joiner) applyClaudeCacheTtl(card, sid, id => joiner.transcriptsOf(id), nowMs)
       const spanId = card.sessionId
       const result = joiner
         ? joiner.resolve({ interactionId: spanId, claudeSessionId: sid, startMs, promptLength: hints.promptLengths?.get(spanId) })

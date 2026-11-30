@@ -26,14 +26,14 @@ interface PreparedStatement {
 const INSERT_SESSION_SQL = `INSERT OR REPLACE INTO sessions (
         session_id, trace_id, source, workspace, project_path, model,
         start_time, duration_ms, turns, input_tokens, output_tokens,
-        cache_read_tokens, cache_create_tokens, cache_hit_rate,
+        cache_read_tokens, cache_create_tokens, cache_create_1h_tokens, cache_hit_rate,
         total_tool_calls, total_llm_calls, errors, outcome,
         is_sidechain, speed, user_request, tool_counts, loop_signals,
         files_read, files_changed, files_written, files_searched, files_changed_note, cost_usd,
         data_source, models, one_shot_stats, initiator, conversation_id,
         language, language_secondary, files_changed_count, lines_added, lines_removed,
         derived, source_rank, subagent_count, git_branch
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
         COALESCE(?, (SELECT git_branch FROM sessions WHERE session_id = ?)))`
 
 // sessions.created_at's column default (schema.ts) — what every INSERT OR REPLACE of a row sets.
@@ -41,10 +41,10 @@ const CREATED_AT_NOW_SQL = "CAST(strftime('%s', 'now') AS INTEGER) * 1000"
 
 const INSERT_TIMELINE_SQL = `INSERT INTO timeline_entries (
         session_id, span_id, position, type, label, model,
-        input_tokens, output_tokens, cache_read_tokens, cache_create_tokens,
+        input_tokens, output_tokens, cache_read_tokens, cache_create_tokens, cache_create_1h_tokens,
         ttft, duration_ms, action, decision,
         is_error, error_message, timestamp, has_blob
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 
 const INSERT_EDIT_SQL = `INSERT INTO edit_details (timeline_entry_id, file_path, tool_name, has_blob)
        VALUES (?,?,?,?)`
@@ -140,6 +140,7 @@ export class DatabaseWriter {
       queued.conversationId ??= card.conversationId
       queued.subagentCount ??= card.subagentCount
       queued.gitBranch ??= card.gitBranch
+      if (queued.cacheCreateTokens === card.cacheCreateTokens) queued.cacheCreate1hTokens ??= card.cacheCreate1hTokens
       return
     }
     const resolvedWorkspace = card.workspace || workspace
@@ -175,17 +176,34 @@ export class DatabaseWriter {
   }
 
   /** A lower-rank card that lost to the stored row still carries what only its source knows: the
-   *  conversation it belongs to, how many subagents it folded, and the branch it recorded. */
+   *  conversation it belongs to, how many subagents it folded, the branch it recorded, and (a
+   *  Claude transcript) which of its cache writes had a 1-hour TTL. That split is only taken when
+   *  both sources count the same cache writes, so it can never land on different numbers. */
   private _backfillFrom(card: SessionSummaryCard): void {
     const conversation = conversationKey(card)
+    // What the 1-hour writes add to the cost: the card priced as it is, less the card priced with
+    // every write at the 5-minute rate. Added to the stored cost_usd in the same statement that
+    // takes the split, so only once (SET reads the row as it was before the update).
+    const oneHour = card.cacheCreate1hTokens ?? 0
+    const surcharge = oneHour > 0
+      ? calcSessionCostUsd(card) - calcSessionCostUsd({
+        ...card, cacheCreate1hTokens: undefined,
+        timeline: card.timeline.map(e => ({ ...e, cacheCreate1hTokens: undefined })),
+      })
+      : 0
     this.db.run(
       `UPDATE sessions SET conversation_id = COALESCE(conversation_id, ?), subagent_count = COALESCE(subagent_count, ?),
-        git_branch = COALESCE(git_branch, ?)
+        git_branch = COALESCE(git_branch, ?),
+        cost_usd = cost_usd + CASE WHEN cache_create_1h_tokens IS NULL AND cache_create_tokens = ? THEN ? ELSE 0 END,
+        cache_create_1h_tokens = COALESCE(cache_create_1h_tokens, CASE WHEN cache_create_tokens = ? THEN ? END)
         WHERE session_id = ?`,
-      [conversation, card.subagentCount ?? null, card.gitBranch ?? null, card.sessionId],
+      [conversation, card.subagentCount ?? null, card.gitBranch ?? null,
+        card.cacheCreateTokens, oneHour > 0 ? surcharge : 0,
+        card.cacheCreateTokens, oneHour > 0 ? oneHour : null, card.sessionId],
     )
     bumpSessionsVersion(this.db)
   }
+
 
   /** Removes any synthetic placeholder session (session_id LIKE 'synth-%') for the given traceId. */
   deleteSynthSession(traceId: string): void {
@@ -414,6 +432,7 @@ export class DatabaseWriter {
       card.outputTokens,
       card.cacheReadTokens,
       card.cacheCreateTokens,
+      card.cacheCreate1hTokens ?? null,
       card.cacheHitRate,
       card.totalToolCalls,
       card.totalLlmCalls,
@@ -475,6 +494,7 @@ export class DatabaseWriter {
       entry.outputTokens ?? null,
       entry.cacheReadTokens ?? null,
       entry.cacheCreateTokens ?? null,
+      entry.cacheCreate1hTokens ?? null,
       entry.ttft ?? null,
       entry.durationMs,
       entry.action ?? null,

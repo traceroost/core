@@ -507,6 +507,72 @@ suite('DatabaseWriter — source precedence on one key', () => {
     assert.strictEqual(queryInt(db, 'SELECT COUNT(*) FROM sessions WHERE derived = 1'), 1)
     db.close()
   })
+
+  test('the 1-hour cache writes are stored on the row and its calls, and priced into cost_usd', async () => {
+    const db = await openInMemoryDb()
+    const w = new DatabaseWriter(db, makeStorageUri(), () => {})
+    const call = { type: 'llm' as const, spanId: 'c1', label: 'LLM', model: 'claude-sonnet-5', durationMs: 0, isError: false, timestamp: '',
+      inputTokens: 1_100, outputTokens: 0, cacheReadTokens: 0, cacheCreateTokens: 1_000, cacheCreate1hTokens: 800 }
+    w.enqueue(logCard({ model: 'claude-sonnet-5', inputTokens: 1_100, outputTokens: 0, cacheReadTokens: 0, cacheCreateTokens: 1_000, cacheCreate1hTokens: 800, timeline: [call] }), 'ws')
+    await w.drain()
+    assert.strictEqual(queryInt(db, 'SELECT cache_create_1h_tokens FROM sessions'), 800)
+    assert.strictEqual(queryInt(db, 'SELECT cache_create_1h_tokens FROM timeline_entries'), 800)
+    // 100 uncached at $2, 200 5-minute writes at $2.50, 800 1-hour writes at $4 (2x input).
+    const expected = (100 * 2 + 200 * 2.5 + 800 * 4) / 1e6
+    assert.ok(Math.abs((queryValue(db, 'SELECT cost_usd FROM sessions') as number) - expected) < 1e-12)
+    db.close()
+  })
+
+  test('a transcript that loses to the OTEL row gives it the 1-hour split, only when both count the same writes', async () => {
+    const db = await openInMemoryDb()
+    const w = new DatabaseWriter(db, makeStorageUri(), () => {})
+    w.enqueue(otelCard({ cacheCreateTokens: 100 }), 'ws')
+    await w.drain()
+    w.enqueue(logCard({ cacheCreateTokens: 99, cacheCreate1hTokens: 90 }), 'ws')
+    await w.drain()
+    assert.strictEqual(queryValue(db, 'SELECT cache_create_1h_tokens FROM sessions'), null, 'different writes: not taken')
+    const before = queryValue(db, 'SELECT cost_usd FROM sessions') as number
+    w.enqueue(logCard({ cacheCreateTokens: 100, cacheCreate1hTokens: 90 }), 'ws')
+    await w.drain()
+    assert.strictEqual(queryInt(db, 'SELECT cache_create_1h_tokens FROM sessions'), 90)
+    assert.strictEqual(queryValue(db, 'SELECT data_source FROM sessions'), 'otel')
+    // A second re-read of the same transcript changes nothing.
+    const sonnet = queryValue(db, 'SELECT cost_usd FROM sessions') as number
+    w.enqueue(logCard({ cacheCreateTokens: 100, cacheCreate1hTokens: 90 }), 'ws')
+    await w.drain()
+    assert.strictEqual(queryValue(db, 'SELECT cost_usd FROM sessions'), sonnet)
+    assert.ok(sonnet >= before)
+    db.close()
+  })
+
+  test('the backfilled 1-hour split adds its surcharge to the stored cost, once', async () => {
+    const db = await openInMemoryDb()
+    const w = new DatabaseWriter(db, makeStorageUri(), () => {})
+    const priced = { model: 'claude-sonnet-5', inputTokens: 1_100, outputTokens: 0, cacheReadTokens: 0, cacheCreateTokens: 1_000 }
+    w.enqueue(otelCard(priced), 'ws')
+    await w.drain()
+    const before = queryValue(db, 'SELECT cost_usd FROM sessions') as number
+    w.enqueue(logCard({ ...priced, cacheCreate1hTokens: 800 }), 'ws')
+    await w.drain()
+    // 800 writes move from $2.50 to $4.00 per million (claude-sonnet-5: 2x its $2 input).
+    const after = queryValue(db, 'SELECT cost_usd FROM sessions') as number
+    assert.ok(Math.abs(after - before - 800 * 1.5 / 1e6) < 1e-12, `${after - before}`)
+    w.enqueue(logCard({ ...priced, cacheCreate1hTokens: 800 }), 'ws')
+    await w.drain()
+    assert.strictEqual(queryValue(db, 'SELECT cost_usd FROM sessions'), after, 'and only once')
+    db.close()
+  })
+
+  test('a transcript queued behind the OTEL card carries its 1-hour split onto it', async () => {
+    const db = await openInMemoryDb()
+    const w = new DatabaseWriter(db, makeStorageUri(), () => {})
+    w.enqueue(makeCard({ sessionId: 'another-trace', traceId: 'another-trace' }), 'ws')
+    w.enqueue(otelCard({ cacheCreateTokens: 100 }), 'ws')
+    w.enqueue(logCard({ cacheCreateTokens: 100, cacheCreate1hTokens: 70 }), 'ws')
+    await w.drain()
+    assert.strictEqual(queryInt(db, `SELECT cache_create_1h_tokens FROM sessions WHERE session_id = '${KEY}'`), 70)
+    db.close()
+  })
 })
 
 suite('DatabaseWriter — OTEL downgrade guard', () => {

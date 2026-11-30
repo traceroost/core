@@ -18,7 +18,7 @@ import { assertValidRollupPayload } from '../forward/validate'
 import { stableStringify } from '../forward/preview'
 import type { RollupPayload } from '../forward/schema'
 import { loadCredentials } from './credentials'
-import { sendsRepoNames } from './config'
+import { sendsRepoNames, acceptsSessionField } from './config'
 import { wireSessionId } from '../forward/sessionRekey'
 import { currentHostId, PREVIEW_HOST_ID } from './hostIdentity'
 import type { SessionSummaryCard } from '../../summarizers/summarizerTypes'
@@ -26,7 +26,7 @@ import { sourceRankOf } from '../../traceIdentity'
 
 const execFileAsync = promisify(execFile)
 
-function cardToInput(card: SessionSummaryCard): SessionRollupInput {
+function cardToInput(card: SessionSummaryCard, sendCacheTtlSplit: boolean): SessionRollupInput {
   return {
     sessionId: card.sessionId,
     source: card.source,
@@ -39,6 +39,7 @@ function cardToInput(card: SessionSummaryCard): SessionRollupInput {
     outputTokens: card.outputTokens,
     cacheReadTokens: card.cacheReadTokens,
     cacheCreateTokens: card.cacheCreateTokens,
+    ...(sendCacheTtlSplit && card.cacheCreate1hTokens ? { cacheCreate1hTokens: card.cacheCreate1hTokens } : {}),
     errors: card.errors,
     toolCounts: card.toolCounts,
     filesChanged: card.filesChanged,
@@ -167,7 +168,7 @@ export async function buildPayloadForCard(card: SessionSummaryCard, cache?: Payl
 
   const inGrace = sessionEndedWithinGrace(card)
   const outcome = inGrace || !workspace ? null : await classifySessionOutcome(workspace, card.filesChanged ?? [], cache?.outcome)
-  const payload = sessionRollupPayload(cardToInput(card), {
+  const payload = sessionRollupPayload(cardToInput(card, acceptsSessionField(creds, 'tokens_cache_create_1h')), {
     repoKey: rk.ok ? rk.ctx : undefined,
     // The branch the agent recorded when the turn ran — never the repo's current HEAD, which a
     // re-forward days later would read as wherever the developer is now (a feature-branch turn

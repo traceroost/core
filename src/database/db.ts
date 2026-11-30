@@ -397,6 +397,10 @@ export const KEPT_TABLE_COLUMNS: readonly ColumnMigration[] = [
   // The branch an agent recorded for the turn (SessionSummaryCard.gitBranch) — a new column, not a
   // TRACE_STORE_VERSION bump, so the stored history is kept.
   { table: 'sessions', column: 'git_branch', ddl: 'TEXT' },
+  // Of cache_create_tokens, the 1-hour writes (SessionSummaryCard / TimelineEntry
+  // cacheCreate1hTokens), priced at 2x input. NULL on rows written before: priced as 5-minute.
+  { table: 'sessions', column: 'cache_create_1h_tokens', ddl: 'INTEGER' },
+  { table: 'timeline_entries', column: 'cache_create_1h_tokens', ddl: 'INTEGER' },
 ]
 
 function applyMigrations(db: SqlDatabase, log: (msg: string) => void = () => { /* silent */ }): void {

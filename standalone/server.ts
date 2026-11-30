@@ -498,6 +498,7 @@ function buildImportCardStandalone(raw: Record<string, unknown>): SessionSummary
     outputTokens:      num(raw['outputTokens']),
     cacheReadTokens:   num(raw['cacheReadTokens']),
     cacheCreateTokens: num(raw['cacheCreateTokens']),
+    ...(num(raw['cacheCreate1hTokens']) > 0 ? { cacheCreate1hTokens: num(raw['cacheCreate1hTokens']) } : {}),
     cacheHitRate:      num(raw['cacheHitRate']),
     durationMs:        num(raw['durationMs']),
     startTime:         str(raw['startTime'], new Date().toISOString()),
@@ -1088,6 +1089,7 @@ function computeSidebarPayload(base: ReturnType<typeof sidebarPayloadBase>) {
     outputTokens: latest.outputTokens,
     cacheReadTokens: latest.cacheReadTokens,
     cacheCreateTokens: latest.cacheCreateTokens,
+    cacheCreate1hTokens: latest.cacheCreate1hTokens,
     costUsd: calcSessionCostUsd(latest),
   } : null
 

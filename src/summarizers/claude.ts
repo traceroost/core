@@ -140,6 +140,7 @@ export function buildClaudeSessions(
           outputTokens: outTok,
           cacheReadTokens: cacheRead || undefined,
           cacheCreateTokens: cacheCreate || undefined,
+          requestId: getAttrStr(child, 'request_id') || undefined,
           ttft,
           durationMs: childDur,
           action,
