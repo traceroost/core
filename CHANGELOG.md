@@ -4,28 +4,35 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+## [1.3.1] (2026-11-29)
+
 ### Added
 
 - **Pricing for the Seaglass Alpha Free OpenCode Zen model**, which showed `~$?` until now. Every existing rate was re-checked against each vendor's current pricing page and none changed (#474)
 
 ### Changed
 
-- **A linked machine tells TraceRoost Cloud how many of a trace's cache writes were kept for an hour**, one more count beside the cache-write total, so Cloud prices them at the one-hour rate too. It is sent only to a Cloud that says it accepts it; until your org's Cloud has the update, nothing changes
+- **A linked machine tells TraceRoost Cloud how many of a trace's cache writes were kept for an hour**, one more count beside the cache-write total, so Cloud prices them at the one-hour rate too. It is sent only to a Cloud that says it accepts it; until your org's Cloud has the update, nothing changes (#485)
 - **The live sidebar button says what it does.** The arrow next to the TraceRoost logo is now a side-panel icon (its left column fills in while the sidebar is open), with a green dot while an agent is working. Its tooltip reads "Show live trace activity" or "Hide live trace activity", and screen readers announce its name and whether it's on (#473)
-- **Cost vs back-and-forth says how to narrow it.** A line at the bottom of its explanation suggests picking one agent, a shorter time range, a repo, a language or an outcome when the map is too crowded to read, with a button that opens Filters
+- **Cost vs back-and-forth says how to narrow it.** A line at the bottom of its explanation suggests picking one agent, a shorter time range, a repo, a language or an outcome when the map is too crowded to read, with a button that opens Filters (#475)
 
 ### Fixed
 
-- **Claude Code costs read from session logs were far too low.** A response that called a tool was left out of the trace's cost, so a tool-heavy turn showed about a tenth of what it cost. Traces that came in through Claude Code's telemetry were not affected. Costs now count every call, and a trace's cost never covers fewer tokens than the trace shows. Costs on traces you already have update as soon as they're displayed
-- **Claude cache writes kept for an hour are priced at the one-hour rate.** Claude Code keeps most of its prompt cache for an hour, which Anthropic bills at 2x the input rate, not the 1.25x of a five-minute write, so Claude costs were understated by up to a third of their cache-write cost. TraceRoost now reads which writes were one-hour from Claude Code's session logs, and matches each telemetry call to its log entry to find the same. Checked against Claude Code's own session totals on real sessions: 98% (it also counts a few calls it never writes to the log), many to the cent. Claude traces you already have (within your retention period) are read again once after the update, so their costs are corrected too
-- **Codex telemetry counted cached tokens twice in the cost.** Codex's input count already includes the cached part, and the cost added it again, so a turn with a high cache hit rate could show three times its cost. Codex cache writes are now read from its telemetry and logs and priced at the cache-write rate
-- **Claude models used through Copilot telemetry had their cached prompt counted twice** in input tokens and cost. Copilot's input count already includes cache reads and writes for every model, not only GPT models
-- **Codex traces read from session logs now show their tool calls** (they always showed 0), including files changed by `apply_patch`, whether called directly or from a shell command. A token update Codex writes twice no longer counts as two model calls
-- **OpenCode costs now include cache reads, cache writes and reasoning** on each call; they were missing from the per-call cost
-- **Opening a trace from Analytics now opens that trace.** Clicking a start time in the Top 10 traces table under Cost vs back-and-forth (or a dot on the map, an alert, or a context-growth point) switched to Traces but left the table on page 1, so a trace on a later page never opened. The Traces table now turns to the trace's page and opens it, and a window resize keeps the open trace on screen
-- **"View traces" opens on the first page.** An Advisor suggestion's View traces (and Plan limits' links to the traces behind a reading) kept the Traces table on the page it was on, so with more than a page of matching traces you could land in the middle of them, or on an empty page
+- **Claude Code costs read from session logs were far too low.** A response that called a tool was left out of the trace's cost, so a tool-heavy turn showed about a tenth of what it cost. Traces that came in through Claude Code's telemetry were not affected. Costs now count every call, and a trace's cost never covers fewer tokens than the trace shows. Costs on traces you already have update as soon as they're displayed (#484)
+- **Claude cache writes kept for an hour are priced at the one-hour rate.** Claude Code keeps most of its prompt cache for an hour, which Anthropic bills at 2x the input rate, not the 1.25x of a five-minute write, so Claude costs were understated by up to a third of their cache-write cost. TraceRoost now reads which writes were one-hour from Claude Code's session logs, and matches each telemetry call to its log entry to find the same. Checked against Claude Code's own session totals on real sessions: 98% (it also counts a few calls it never writes to the log), many to the cent. Claude traces you already have (within your retention period) are read again once after the update, so their costs are corrected too (#485)
+- **Codex telemetry counted cached tokens twice in the cost.** Codex's input count already includes the cached part, and the cost added it again, so a turn with a high cache hit rate could show three times its cost. Codex cache writes are now read from its telemetry and logs and priced at the cache-write rate (#484)
+- **Claude models used through Copilot telemetry had their cached prompt counted twice** in input tokens and cost. Copilot's input count already includes cache reads and writes for every model, not only GPT models (#484)
+- **Codex traces read from session logs now show their tool calls** (they always showed 0), including files changed by `apply_patch`, whether called directly or from a shell command. A token update Codex writes twice no longer counts as two model calls (#484)
+- **OpenCode costs now include cache reads, cache writes and reasoning** on each call; they were missing from the per-call cost (#484)
+- **Opening a trace from Analytics now opens that trace.** Clicking a start time in the Top 10 traces table under Cost vs back-and-forth (or a dot on the map, an alert, or a context-growth point) switched to Traces but left the table on page 1, so a trace on a later page never opened. The Traces table now turns to the trace's page and opens it, and a window resize keeps the open trace on screen (#475)
+- **"View traces" opens on the first page.** An Advisor suggestion's View traces (and Plan limits' links to the traces behind a reading) kept the Traces table on the page it was on, so with more than a page of matching traces you could land in the middle of them, or on an empty page (#475)
 - **GPT-6 Cyber calls with a prompt over 272K tokens were priced at the short-context rate**: OpenAI now publishes a long-context rate for GPT-6 Cyber ($40 input, $4 cached input, $150 output per million tokens), and a call over the threshold is now billed at it (#474)
-- **Codex traces in VS Code keep their changed files and full detail.** When the session log was read just as a Codex turn's telemetry finished, the log's copy of the trace could be saved over the telemetry's richer one, so the trace showed no changed files, no tool calls and a blank Outcome. The richer copy now always wins, and the log still adds the git branch it recorded. The standalone app and desktop app were not affected
+- **Codex traces in VS Code keep their changed files and full detail.** When the session log was read just as a Codex turn's telemetry finished, the log's copy of the trace could be saved over the telemetry's richer one, so the trace showed no changed files, no tool calls and a blank Outcome. The richer copy now always wins, and the log still adds the git branch it recorded. The standalone app and desktop app were not affected (#476)
+- **The Docker image's health check works where `localhost` resolves to IPv6.** It probed `localhost`, which Alpine can resolve to `::1` while the server listens on `127.0.0.1`, so a healthy container could be reported unhealthy. It now probes `127.0.0.1` (#483)
+- **Cloud forwarding no longer runs its queue and credential updates without their file lock.** When the lock couldn't be taken in time, the update ran anyway, which could lose a queued trace or race a sign-in token refresh; it now waits and retries later instead, and a lock is reclaimed only from a process that is no longer running (#481)
+- **Dependencies patched** for high and critical advisories, with a CI audit gate so new ones are caught; no other user-facing change (#479, #480, #482)
+
+---
 
 ## [1.3.0] (2026-11-29)
 
