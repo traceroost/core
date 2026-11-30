@@ -404,7 +404,7 @@ suite('SpanSummarizer', () => {
       assert.strictEqual(codex?.outputTokens, 40)
     })
 
-    test('codex: reports the token-weighted dominant model and includes cache tokens in per-entry inputTokens', () => {
+    test('codex: reports the token-weighted dominant model; per-entry inputTokens is OpenAI\'s inclusive input', () => {
       const root = makeSpan({
         name: 'codex.prompt',
         attributes: [makeAttr('prompt', 'Investigate flaky test')],
@@ -434,8 +434,10 @@ suite('SpanSummarizer', () => {
       assert.strictEqual(codex?.model, 'gpt-5.4')
       assert.deepStrictEqual(codex?.models, ['gpt-5.4', 'gpt-5.4-mini'])
       const heavyEntry = codex?.timeline.find(e => e.spanId === heavyCall.spanId)
-      assert.strictEqual(heavyEntry?.inputTokens, 4500, 'per-entry inputTokens should include cache read tokens')
+      // Codex copies OpenAI's usage as is: input_tokens already includes the 500 cached tokens.
+      assert.strictEqual(heavyEntry?.inputTokens, 4000, 'the cached input is part of input_tokens, not added to it')
       assert.strictEqual(heavyEntry?.cacheReadTokens, 500)
+      assert.strictEqual(codex?.inputTokens, 4030, 'the card and its entries count the same input')
     })
 
     test('flags Claude write sessions when telemetry omits changed-file paths', () => {

@@ -47,12 +47,7 @@ export function buildCopilotSessions(
     const conversationId = chatSpan ? getAttrStr(chatSpan, 'gen_ai.conversation.id') : undefined
     const turns = getAttrInt(agent, 'copilot_chat.turn_count')
     const { input: inputTokens, output: outputTokens, cacheRead, cacheCreate } = extractTokenCounts(agent)
-    // OpenAI convention: input_tokens = total context (cached tokens already included).
-    // Anthropic convention: input_tokens = new non-cached only; add cacheRead + cacheCreate to reconstruct total.
-    const isOpenAIModel = /^gpt-|^o\d/i.test(model ?? '')
-    const totalInput = isOpenAIModel
-      ? inputTokens
-      : inputTokens + cacheRead + cacheCreate
+    const totalInput = copilotInclusiveInput(inputTokens, cacheRead, cacheCreate)
     const cacheHitRate = totalInput > 0 ? cacheRead / totalInput : 0
 
     const startMs = nanoToMs(agent.startTime)
@@ -150,9 +145,7 @@ export function buildCopilotSessions(
         totalLlmCalls++
         const childModel = getGenAiModel(child)
         const { input: inTok, output: outTok, cacheRead: childCacheRead, cacheCreate: childCacheCreate } = extractTokenCounts(child)
-        // Same OpenAI-vs-Anthropic input-token convention as the session aggregate above.
-        const childIsOpenAIModel = /^gpt-|^o\d/i.test(childModel ?? '')
-        const childTotalInput = childIsOpenAIModel ? inTok : inTok + childCacheRead + childCacheCreate
+        const childTotalInput = copilotInclusiveInput(inTok, childCacheRead, childCacheCreate)
         if (childModel) {
           modelTokens.set(childModel, (modelTokens.get(childModel) ?? 0) + childTotalInput + outTok)
         }
@@ -284,4 +277,16 @@ function extractCopilotEditDetails(toolName: string, argsStr: string): EditDetai
     }
   } catch { /* skip */ }
   return undefined
+}
+
+/**
+ * A Copilot call's whole prompt. Copilot's gen_ai.usage.input_tokens is its prompt_tokens, which
+ * already includes the cache reads and writes for every model: on its Anthropic path it is computed
+ * as input + cache creation + cache read (endpoint/node/messagesApi.ts buildAnthropicCompletion),
+ * and the monitoring docs' example has input 1500 = cache read 1200 + cache creation 300. Adding
+ * the cache counts again for Claude models (the old model-name rule) doubled their cached prompt.
+ * Only an input smaller than its own cache counts can't be inclusive; that one is the uncached part.
+ */
+export function copilotInclusiveInput(input: number, cacheRead: number, cacheCreate: number): number {
+  return input >= cacheRead + cacheCreate ? input : input + cacheRead + cacheCreate
 }

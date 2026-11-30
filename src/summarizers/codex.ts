@@ -120,7 +120,7 @@ export function buildCodexSessions(spans: Span[]): SessionSummaryCard[] {
             cacheReadTokens += cacheRead
             cacheCreateTokens += cacheCreate
             if (effectiveModel) {
-              modelTokens.set(effectiveModel, (modelTokens.get(effectiveModel) ?? 0) + inTok + outTok + cacheRead + cacheCreate)
+              modelTokens.set(effectiveModel, (modelTokens.get(effectiveModel) ?? 0) + inTok + outTok)
             }
             // tool_decision is the only per-turn record of token usage for most Codex
             // sessions (no sse_event completion stream) — without a timeline entry here,
@@ -133,7 +133,7 @@ export function buildCodexSessions(spans: Span[]): SessionSummaryCard[] {
               spanId: child.spanId,
               label: effectiveModel || 'Codex',
               model: effectiveModel || undefined,
-              inputTokens: inTok + cacheRead + cacheCreate,
+              inputTokens: inTok,
               outputTokens: outTok,
               cacheReadTokens: cacheRead || undefined,
               cacheCreateTokens: cacheCreate || undefined,
@@ -257,7 +257,7 @@ export function buildCodexSessions(spans: Span[]): SessionSummaryCard[] {
         cacheReadTokens += cacheRead
         cacheCreateTokens += cacheCreate
         if (effectiveModel) {
-          modelTokens.set(effectiveModel, (modelTokens.get(effectiveModel) ?? 0) + inTok + outTok + cacheRead + cacheCreate)
+          modelTokens.set(effectiveModel, (modelTokens.get(effectiveModel) ?? 0) + inTok + outTok)
         }
         const ttftMs = getAttrInt(child, 'ttft_ms') || getAttrInt(child, 'codex.ttft_ms') || lastTtftMs || 0
         lastTtftMs = 0
@@ -266,7 +266,7 @@ export function buildCodexSessions(spans: Span[]): SessionSummaryCard[] {
           spanId: child.spanId,
           label: effectiveModel || 'Codex',
           model: effectiveModel || undefined,
-          inputTokens: inTok + cacheRead + cacheCreate,
+          inputTokens: inTok,
           outputTokens: outTok,
           cacheReadTokens: cacheRead || undefined,
           cacheCreateTokens: cacheCreate || undefined,
@@ -404,6 +404,9 @@ export function buildCodexSessions(spans: Span[]): SessionSummaryCard[] {
   })
 }
 
+/** One Codex usage record. `input` is OpenAI's input count, which already includes the cached
+ *  input and the cache writes (Codex's TokenUsage copies the Responses API usage as is); the two
+ *  are returned separately so they can be priced at their own rates, never added to `input`. */
 function extractCodexTokenCounts(span: Span): { input: number; output: number; cacheRead: number; cacheCreate: number } {
   const input = getAttrInt(span, 'gen_ai.usage.input_tokens')
     || getAttrInt(span, 'input_token_count')
@@ -416,7 +419,12 @@ function extractCodexTokenCounts(span: Span): { input: number; output: number; c
     || getAttrInt(span, 'cache_read_tokens')
     || getAttrInt(span, 'codex.turn.token_usage.cached_input_tokens')
 
-  const cacheCreate = getAttrInt(span, 'gen_ai.usage.cache_creation.input_tokens')
+  // Codex's names for cache writes (OpenAI bills them at 1.25x input from GPT-5.6 on): the
+  // handle_responses span, the response.completed sse_event and the session_task.turn rollup.
+  const cacheCreate = getAttrInt(span, 'gen_ai.usage.cache_write.input_tokens')
+    || getAttrInt(span, 'cache_write_token_count')
+    || getAttrInt(span, 'codex.turn.token_usage.cache_write_input_tokens')
+    || getAttrInt(span, 'gen_ai.usage.cache_creation.input_tokens')
     || getAttrInt(span, 'cache_creation_tokens')
 
   // Reasoning tokens (`reasoning_token_count`, `*.reasoning_output_tokens`) are a breakdown of

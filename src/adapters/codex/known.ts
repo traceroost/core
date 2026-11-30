@@ -1,8 +1,8 @@
 /**
  * Codex's vocabulary: `~/.codex/sessions/**\/rollout-*.jsonl` records (LogReader._parseCodexFile,
  * codexTurnRanges) and its OTLP log event names (OtlpIngest.processLogs, summarizers/codex.ts).
- * An `event_msg` is named by its payload type (`event_msg:token_count`); every `response_item` is
- * skipped, so it is named by its top-level type alone.
+ * An `event_msg` is named by its payload type (`event_msg:token_count`); a `response_item` is named
+ * by its top-level type alone (only its tool calls are read, for the tool counts).
  *
  * From 0.167 (and the VS Code extension's 0.154–0.164 alphas) the prompt comes as an
  * `event_msg:item_completed` with a `UserMessage` item instead of `event_msg:user_message`
@@ -27,9 +27,10 @@ export const CODEX_RECORDS: KnownRecords = {
     'event_msg:task_started':  [],
     'event_msg:turn_aborted':  [],
     'event_msg:item_completed': ['payload.item'],
+    response_item:             ['payload'],
   },
   ignored: [
-    'response_item', 'compacted',
+    'compacted',
     'event_msg:agent_message', 'event_msg:agent_message_delta',
     'event_msg:agent_reasoning', 'event_msg:agent_reasoning_delta',
     'event_msg:agent_reasoning_raw_content', 'event_msg:agent_reasoning_section_break',
@@ -55,7 +56,7 @@ export const CODEX_RECORDS: KnownRecords = {
     'event_msg:item_completed': ['payload.item.type', 'payload.turn_id'],
     'event_msg:token_count': [
       'payload.info.total_token_usage.input_tokens', 'payload.info.total_token_usage.cached_input_tokens',
-      'payload.info.total_token_usage.output_tokens',
+      'payload.info.total_token_usage.output_tokens', 'payload.info.total_token_usage.cache_write_input_tokens',
     ],
   },
 }

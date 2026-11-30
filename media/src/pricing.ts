@@ -617,7 +617,15 @@ function hasCallTokens(e: CostTimelineEntry): boolean {
       || (e.cacheReadTokens ?? 0) > 0 || (e.cacheCreateTokens ?? 0) > 0
 }
 
-/** Cost of one timeline LLM entry. `inputTokens` is inclusive of cache reads/writes (as stored);
+/** Whether a timeline entry is one model call that calcSessionCostUsd prices on its own: any entry
+ *  that carries call tokens, whatever its type. A transcript records an assistant response that
+ *  called tools as a 'tool' entry, and its tokens are a real API call; pricing only 'llm' entries
+ *  dropped every tool-calling response from the cost (a tool-heavy Claude turn billed ~10%). */
+export function isPricedCallEntry(e: CostTimelineEntry): boolean {
+  return hasCallTokens(e)
+}
+
+/** Cost of one timeline call entry. `inputTokens` is inclusive of cache reads/writes (as stored);
  *  the raw, uncached portion is what gets the input rate. */
 export function calcEntryCostUsd(entry: CostTimelineEntry, sessionModel: string): number {
   const rates = lookupRates(entry.model || sessionModel)
@@ -629,21 +637,37 @@ export function calcEntryCostUsd(entry: CostTimelineEntry, sessionModel: string)
 }
 
 /**
- * A session's cost. Whenever the timeline carries per-call token counts, each LLM call is priced
- * on its own (at its own model, long-context tier included) and summed — that's the only way to
- * apply a per-call surcharge correctly, and it also handles sessions that span more than one
- * model. Only when no per-call data exists does it fall back to pricing the session's aggregate
- * totals at the session model's flat rates (no long-context tier — see calcAggregateCostWithRates).
+ * A session's cost. Whenever the timeline carries per-call token counts, each call is priced on its
+ * own (at its own model, long-context tier included) and summed: that's the only way to apply a
+ * per-call surcharge correctly, and it also handles sessions that span more than one model.
+ *
+ * The session's totals are what it shows as its tokens, so the cost never covers fewer: whatever
+ * part of each total the priced calls don't account for (a call a source recorded no per-call
+ * tokens for, a step whose usage only reached the session total) is priced at the session model's
+ * flat rates. Without per-call data that remainder is the whole session (no long-context tier;
+ * see calcAggregateCostWithRates).
  */
 export function calcSessionCostUsd(session: CostSession): number {
   const modelId = session.model || ''
-  const llmEntries = (session.timeline ?? []).filter(e => e.type === 'llm')
-  if (llmEntries.some(hasCallTokens)) {
-    return llmEntries.reduce((sum, e) => sum + calcEntryCostUsd(e, modelId), 0)
+  const calls = (session.timeline ?? []).filter(isPricedCallEntry)
+  let perCall = 0, input = 0, cacheRead = 0, cacheCreate = 0, output = 0
+  for (const e of calls) {
+    perCall += calcEntryCostUsd(e, modelId)
+    const cr = e.cacheReadTokens ?? 0, cw = e.cacheCreateTokens ?? 0
+    input += Math.max(0, (e.inputTokens ?? 0) - cr - cw)
+    cacheRead += cr
+    cacheCreate += cw
+    output += e.outputTokens ?? 0
   }
   const rates = lookupRates(modelId)
-  if (!rates) return 0
-  const cacheCreate = session.cacheCreateTokens ?? 0
-  const rawInput = Math.max(0, session.inputTokens - session.cacheReadTokens - cacheCreate)
-  return calcAggregateCostWithRates(rawInput, session.cacheReadTokens, cacheCreate, session.outputTokens, rates)
+  if (!rates) return perCall
+  const totalCacheCreate = session.cacheCreateTokens ?? 0
+  const totalInput = Math.max(0, session.inputTokens - session.cacheReadTokens - totalCacheCreate)
+  return perCall + calcAggregateCostWithRates(
+    Math.max(0, totalInput - input),
+    Math.max(0, session.cacheReadTokens - cacheRead),
+    Math.max(0, totalCacheCreate - cacheCreate),
+    Math.max(0, session.outputTokens - output),
+    rates,
+  )
 }

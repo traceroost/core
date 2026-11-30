@@ -408,7 +408,7 @@ suite('pricing — session cost (per-call long-context tier)', () => {
       timeline: [
         { type: 'llm', model: 'claude-opus-4-8', inputTokens: 1_000_000 },
         { type: 'llm', model: 'claude-haiku-4-5', inputTokens: 1_000_000 },
-        { type: 'tool', inputTokens: 999_999_999 },
+        { type: 'tool' },
       ],
     }
     assert.ok(Math.abs(calcSessionCostUsd(session) - (5.00 + 1.00)) < 1e-9)

@@ -46,7 +46,7 @@ import { LoopSignal, LoopSignalType } from './types'
 import { SessionSummaryCard } from './spanSummarizer'
 import type { TimelineEntry } from './summarizers/summarizerTypes'
 import type { GitOutcome } from './gitOutcome'
-import { calcAggregateTokenCostUsd, calcEntryCostUsd, calcSessionCostUsd, lookupRates } from './pricing'
+import { calcAggregateTokenCostUsd, calcEntryCostUsd, calcSessionCostUsd, isPricedCallEntry, lookupRates } from './pricing'
 import { signalStep, withSteps, fmtInt, editExcerpt, firstLine, plural } from './signalEvidence'
 import type { SignalStep } from './types'
 import { toolCallKey, describeToolCall } from './toolCallIdentity'
@@ -1446,7 +1446,7 @@ export function detectBudgetOverrun(session: SessionSummaryCard, signals: LoopSi
   if (costUsd <= cap) { return }
 
   const priciest = session.timeline
-    .map((e, i) => ({ i, usd: e.type === 'llm' ? calcEntryCostUsd(e, session.model) : 0 }))
+    .map((e, i) => ({ i, usd: isPricedCallEntry(e) ? calcEntryCostUsd(e, session.model) : 0 }))
     .filter(x => x.usd > 0)
     .sort((a, b) => b.usd - a.usd)
     .slice(0, 5)
