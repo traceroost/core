@@ -65,7 +65,7 @@ import { readForwardState, writeForwardState, clearForwardState, nextUtcMidnight
 import { loadCredentials, clearCredentials, ensureInstallId } from '../org/credentials'
 import { TokenRefreshError } from '../org/oauthClient'
 import { refreshCredentials, accessTokenExpiring, RefreshReplayExhaustedError } from '../org/tokenRefresh'
-import { ingestUrl, batchIngestUrl, sendsRepoNames, type OrgCredentials } from '../org/config'
+import { ingestUrl, batchIngestUrl, sendsRepoNames, acceptsSessionField, type OrgCredentials } from '../org/config'
 import { RekeyLedger, ownerSessionId, SESSION_OWNED_ELSEWHERE, ACCEPTS_HEADER, ACCEPTS_OWNER_CONFLICT } from './sessionRekey'
 import { clientVersion } from '../org/oauthClient'
 
@@ -717,14 +717,27 @@ async function postJson(url: string, accessToken: string, json: string, signal: 
 // org-salted rollups) to a different server.
 /** A queued payload as it goes on the wire: without `session.repo_name` unless the credential
  *  still sends names. A payload built while names were on and queued before the member (or an
- *  admin, for the org) turned them off is sent without its name. */
-export function wirePayload(payload: RollupPayload, creds: Parameters<typeof sendsRepoNames>[0]): RollupPayload {
-  if (!payload.session?.repo_name || sendsRepoNames(creds)) return payload
-  const { repo_name: _dropped, ...session } = payload.session
-  return { ...payload, session }
+ *  admin, for the org) turned them off is sent without its name. Likewise without an optional
+ *  field the credential's cloud doesn't list as accepted (its schema would refuse the payload). */
+export function wirePayload(
+  payload: RollupPayload,
+  creds: (Parameters<typeof sendsRepoNames>[0] & { acceptsSessionFields?: string[] }) | null,
+): RollupPayload {
+  let session = payload.session
+  if (!session) return payload
+  const original = session
+  if (session.repo_name && !sendsRepoNames(creds)) {
+    const { repo_name: _dropped, ...rest } = session
+    session = rest
+  }
+  if (session.tokens_cache_create_1h !== undefined && !acceptsSessionField(creds, 'tokens_cache_create_1h')) {
+    const { tokens_cache_create_1h: _dropped, ...rest } = session
+    session = rest
+  }
+  return session === original ? payload : { ...payload, session }
 }
 
-type SendCreds = Pick<OrgCredentials, 'accessToken' | 'endpoint' | 'repoNamesConsent' | 'repoNamesAllowed'>
+type SendCreds = Pick<OrgCredentials, 'accessToken' | 'endpoint' | 'repoNamesConsent' | 'repoNamesAllowed' | 'acceptsSessionFields'>
 
 async function postBatch(creds: SendCreds, items: QueueItem[], onStat?: (s: BatchRequestStat) => void): Promise<Response> {
   const controller = new AbortController()

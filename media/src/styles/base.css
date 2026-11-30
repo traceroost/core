@@ -34,15 +34,20 @@
    * active-section indicator (.tab.active in tabs.css), not buttons or links. */
   --tr-brand: #0fbfa6;
 
-  /* "Merged" reads as its own green, distinct from --success (which in several VS Code themes
-   * leans close enough to teal to be easy to misread). GitHub's own green, light/dark split
-   * below. */
-  --tr-merged: #3fb950;
-  /* Git outcome palette, one for every outcome mark (trend chart, badges, filter pills), the same
-     roles as cloud's: committed is merged's green mixed toward the text colour (paler on dark,
-     darker on light, still readable as text), uncommitted the theme's warning amber. */
-  --tr-committed: color-mix(in srgb, var(--tr-merged) 60%, var(--fg));
-  --tr-uncommitted: var(--vscode-editorWarning-foreground, #f6a623);
+  /* Git outcome palette, the same values as TraceRoost Cloud's --c-outcome-* (globals.css): one
+   * validated set per theme, dark here and light under body.vscode-light below. Merged, committed
+   * and uncommitted sit side by side in the outcome trend, and each adjacent pair clears the
+   * colour-blind and normal-vision separation floors (merged and committed used to be one green
+   * and a mix of it, under the normal-vision floor). Merged is the stronger green in both themes.
+   * Fixed values, not the theme's warning colour, so the checked separation holds in every theme.
+   * The fills (outcomeTrend.ts) use these three; text (badges, outcome lines, filter pills) uses
+   * --tr-*-text, which differs only for committed, whose fill is under 4.5:1 as text. */
+  --tr-merged: #57a943;
+  --tr-committed: #007f59;
+  --tr-uncommitted: #bd871c;
+  --tr-merged-text: var(--tr-merged);
+  --tr-committed-text: #2fb380;
+  --tr-uncommitted-text: var(--tr-uncommitted);
 
   /* Bridge for pills.css's shared `.tr-pill` — see that file's header. Keep these five in sync
    * with traceroost-cloud's own bridge in globals.css whenever either theme changes. */
@@ -331,4 +336,9 @@ button:disabled { cursor: default; opacity: .5; }
 }
 
 .range-status { width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--muted); margin-left: 8px; }
-body.vscode-light { --tr-merged: #1a7f37; }
+body.vscode-light {
+  --tr-merged: #116329;
+  --tr-committed: #2da44e;
+  --tr-uncommitted: #9a6700;
+  --tr-committed-text: #1a7f37;
+}

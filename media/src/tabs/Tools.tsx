@@ -1,9 +1,15 @@
-import { rangedSessions, COLORS } from '../state'
+import { rangedSessions } from '../state'
 import { getAgentColorVar, getAgentSourceLabel } from '../utils'
 import { LogIngestionNote } from './IngestionNote'
 import type { SessionSummaryCard } from '../types'
+import { TOOL_BARS, toolBars } from '../toolBars'
 
-// ── Shared donut chart (used by Tools tab and Sessions detail) ─────────────────
+// ── Shared ranked-bar chart (used by Tools tab and Sessions detail) ────────────
+//
+// Was a donut with a slice per tool: a dozen or more slices of close sizes can't be compared by
+// angle, and each slice took a colour by its rank from a palette that repeated past its length and
+// shifted whenever a filter changed the order. One series, so one colour; length carries the
+// comparison, the count and share are printed on every bar, and the table below is the full list.
 
 export function ToolsChart({ sessions }: { sessions: SessionSummaryCard[] }) {
   const counts: Record<string, number> = {}
@@ -30,47 +36,24 @@ export function ToolsChart({ sessions }: { sessions: SessionSummaryCard[] }) {
   }
 
   const total = entries.reduce((sum, e) => sum + e[1], 0)
-
-  const r = 70, cx = 85, cy = 85, sw = 26
-  const angleOffset = -Math.PI / 2
-  let currentAngle = angleOffset
-
-  function arcPath(startAngle: number, endAngle: number): string {
-    const x1 = cx + r * Math.cos(startAngle), y1 = cy + r * Math.sin(startAngle)
-    const x2 = cx + r * Math.cos(endAngle), y2 = cy + r * Math.sin(endAngle)
-    const largeArc = endAngle - startAngle > Math.PI ? 1 : 0
-    return `M ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2}`
-  }
-
-  const slices = entries.map((e, i) => {
-    const pct = e[1] / total
-    const sliceAngle = pct * 2 * Math.PI
-    const color = COLORS[i % COLORS.length]
-    const startA = currentAngle
-    currentAngle += sliceAngle
-    return { name: e[0], count: e[1], pct, color, startA, endA: currentAngle }
-  })
+  const bars = toolBars(entries)
+  const max = Math.max(...bars.map(b => b.count), 1)
+  const pctText = (n: number) => `${(n / total * 100).toFixed(1)}%`
 
   return (
     <div>
-      <div class="donut-container">
-        <svg width="170" height="170" viewBox="0 0 170 170">
-          {slices.map(sl =>
-            sl.pct >= 1
-              ? <circle key={sl.name} cx={cx} cy={cy} r={r} fill="none" stroke={sl.color} stroke-width={sw} />
-              : <path key={sl.name} d={arcPath(sl.startA, sl.endA)} fill="none" stroke={sl.color} stroke-width={sw} stroke-linecap="butt" />
-          )}
-          <text x={cx} y={cy} text-anchor="middle" dy="4" font-size="16" font-weight="bold" fill="var(--fg)">{total}</text>
-          <text x={cx} y={cy + 14} text-anchor="middle" font-size="11" fill="var(--muted)" opacity="0.7">total</text>
-        </svg>
-        <div class="donut-legend">
-          {slices.map(sl => (
-            <div key={sl.name} class="donut-legend-item">
-              <div class="donut-legend-color" style={'background:' + sl.color} />
-              <span>{sl.name} ({sl.count}, {(sl.pct * 100).toFixed(1)}%)</span>
-            </div>
-          ))}
-        </div>
+      <div class="tool-bars" role="img"
+        aria-label={`Tool calls, ${total} in total: ${bars.map(b => `${b.name} ${b.count} (${pctText(b.count)})`).join(', ')}. The table below lists every tool.`}>
+        <div class="tool-bars-head">{total} tool call{total === 1 ? '' : 's'}{entries.length > TOOL_BARS ? `, top ${TOOL_BARS} of ${entries.length} tools` : ''}</div>
+        {bars.map(b => (
+          <div key={b.name} class={'tool-bar-row' + (b.other ? ' other' : '')}>
+            <span class="tool-bar-name" title={b.name}>{b.name}</span>
+            <span class="tool-bar-track">
+              <span class="tool-bar-fill" style={`width:${Math.max(1, (b.count / max) * 100).toFixed(1)}%`} />
+            </span>
+            <span class="tool-bar-value">{b.count} <span class="tool-bar-pct">{pctText(b.count)}</span></span>
+          </div>
+        ))}
       </div>
 
       <table class="tool-insights-table" style="margin-top:16px">

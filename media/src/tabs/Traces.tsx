@@ -7,7 +7,7 @@ import {
   getAgentDotHtml, formatLlmLabel, formatToolLabel, formatToolResult,
   sessionDateKey, formatDayLabel, formatSessionTime, activateOnKey,
 } from '../utils'
-import { calcEntryCost, fmtUsd } from '../sessionMetrics'
+import { calcEntryCost, fmtUsd, isPricedCallEntry } from '../sessionMetrics'
 import type { SessionSummaryCard, TimelineEntry, BackgroundSpanSummary } from '../types'
 import { scrollBehavior } from '../a11y'
 
@@ -280,7 +280,7 @@ export function StepRow({ step, idx, sessIdx, sessionDur, sessionModel, tlIndex,
 }) {
   const [open, setOpen] = useState(false)
   const entry = step.entry
-  const entryCost = entry.type === 'llm' ? calcEntryCost(entry, sessionModel) : 0
+  const entryCost = isPricedCallEntry(entry) ? calcEntryCost(entry, sessionModel) : 0
 
   let badgeLabel: string, barColor: string
   if (entry.type === 'llm') { badgeLabel = 'LLM'; barColor = 'var(--accent)' }
@@ -361,7 +361,7 @@ export function StepRow({ step, idx, sessIdx, sessionDur, sessionModel, tlIndex,
         </div>
         <div class="wf-info">
           {formatMs(step.durationMs)}
-          {entry.type === 'llm' && ((entry.inputTokens ?? 0) > 0 || (entry.outputTokens ?? 0) > 0) && (
+          {isPricedCallEntry(entry) && (
             <div style="font-size:var(--fs-xs);color:var(--muted);margin-top:2px">
               <div style="white-space:nowrap">↑{formatCompact(entry.inputTokens ?? 0)} ↓{formatCompact(entry.outputTokens ?? 0)}</div>
               {(entry.cacheReadTokens ?? 0) > 0 && (

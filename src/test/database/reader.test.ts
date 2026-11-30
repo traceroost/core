@@ -77,6 +77,23 @@ async function seedDb(db: SqlDb, cards: SessionSummaryCard[]) {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 suite('DatabaseReader', () => {
+  test('the 1-hour cache writes round-trip on the session and its calls; older rows read without them', async () => {
+    const db = await openDb()
+    const call = { type: 'tool' as const, spanId: 'c1', label: 'Tool calls', durationMs: 0, isError: false, timestamp: '',
+      inputTokens: 1_100, outputTokens: 5, cacheCreateTokens: 1_000, cacheCreate1hTokens: 800 }
+    await seedDb(db, [
+      makeCard({ sessionId: 'with-1h', cacheCreateTokens: 1_000, cacheCreate1hTokens: 800, timeline: [call] }),
+      makeCard({ sessionId: 'without-1h' }),
+    ])
+    const reader = new DatabaseReader(db, makeStorageUri())
+    const byId = new Map(reader.listSessions().map(s => [s.sessionId, s]))
+    assert.strictEqual(byId.get('with-1h')!.cacheCreate1hTokens, 800)
+    assert.strictEqual(byId.get('without-1h')!.cacheCreate1hTokens, undefined)
+    assert.strictEqual(reader.loadSessionTimeline('with-1h')[0].cacheCreate1hTokens, 800)
+    assert.strictEqual(reader.searchSessions({ limit: 10 }).sessions.find(s => s.sessionId === 'with-1h')!.cacheCreate1hTokens, 800)
+    db.close()
+  })
+
   test('language and change size round-trip; rows without them read as unknown', async () => {
     const db = await openDb()
     await seedDb(db, [

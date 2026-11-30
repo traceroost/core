@@ -58,7 +58,8 @@ import * as os from 'os'
 import { fileURLToPath } from 'url'
 import type { SessionSummaryCard, TimelineEntry, EditDetail } from './summarizers/summarizerTypes'
 import { VSCODE_FAMILY_IDE_NAMES } from './vscodeFamilyIdes'
-import { rankModelsByWeight, isTaskNotificationOnly, summarizeTaskNotification, applyPatchHeaderPath } from './summarizers/helpers'
+import { rankModelsByWeight, isTaskNotificationOnly, summarizeTaskNotification, applyPatchHeaderPath, applyPatchInShellCommand } from './summarizers/helpers'
+import { claudeOneHourCacheWrites } from './claudeCacheTtl'
 import { stripDateSuffix } from './pricing'
 import { CodexLimitCollector, claudeLimitHit, dedupeHits, CLAUDE_SYNTHETIC_MODEL, type LimitReading, type LimitHit, type PlanStatus } from './planUsage/limitReadings'
 import { deriveSessionLanguage } from './language'
@@ -74,6 +75,19 @@ import { ANTIGRAVITY_STEP_USER_INPUT } from './adapters/antigravity/known'
 function homeDir(): string {
   return os.homedir()
 }
+
+/** Whether `filePath` is a Claude Code transcript (main or subagent): any file under one of the
+ *  Claude projects roots this machine has (CLAUDE_CONFIG_DIR, ~/.claude, %APPDATA%\\Claude, XDG). */
+export function isClaudeTranscriptPath(filePath: string, roots: string[] = claudeProjectsRoots()): boolean {
+  const resolved = path.resolve(filePath)
+  return roots.some(root => {
+    const rel = path.relative(path.resolve(root), resolved)
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+  })
+}
+
+/** The Claude projects roots that exist on this machine. */
+export function claudeProjectsRoots(): string[] { return claudeProjectsDirs() }
 
 function claudeProjectsDirs(): string[] {
   // Env override: comma-separated list of Claude config dirs (each must have a projects/ sub-dir).
@@ -776,7 +790,7 @@ export class LogReader {
     let lastTimestamp = ''
     let userRequest = ''
     let taskNotificationFallback = ''
-    let totalInput = 0, totalOutput = 0, totalCacheRead = 0, totalCacheCreate = 0
+    let totalInput = 0, totalOutput = 0, totalCacheRead = 0, totalCacheCreate = 0, totalCacheCreate1h = 0
     let peakContextPerTurn = 0
     let turns = 0, totalToolCalls = 0
     let hasFastMode = false
@@ -814,7 +828,7 @@ export class LogReader {
       const rawUsage = msg?.['usage'] as Record<string, unknown> | undefined
       if (rawUsage?.['speed'] === 'fast' && !subagent) hasFastMode = true
       const usage = tokenUsage(rawUsage)
-      let msgTotalInput = 0, msgCacheRead = 0, msgCacheCreate = 0, msgOutput = 0
+      let msgTotalInput = 0, msgCacheRead = 0, msgCacheCreate = 0, msgCacheCreate1h = 0, msgOutput = 0
       if (usage && billable && !synthetic) {
         const inp  = usage['input_tokens']                ?? 0
         const cr   = usage['cache_read_input_tokens']     ?? 0
@@ -822,6 +836,8 @@ export class LogReader {
         msgTotalInput = inp + cr + cc
         msgCacheRead = cr
         msgCacheCreate = cc
+        msgCacheCreate1h = claudeOneHourCacheWrites(rawUsage, cc)
+        totalCacheCreate1h += msgCacheCreate1h
         msgOutput = usage['output_tokens'] ?? 0
         totalInput       += inp
         totalOutput      += msgOutput
@@ -883,6 +899,7 @@ export class LogReader {
         outputTokens: msgOutput || undefined,
         cacheReadTokens: msgCacheRead || undefined,
         cacheCreateTokens: msgCacheCreate || undefined,
+        cacheCreate1hTokens: msgCacheCreate1h || undefined,
         durationMs: 0,
         isError: false,
         timestamp: ts ?? '',
@@ -969,7 +986,7 @@ export class LogReader {
     const models = rankedModels.length > 0
       ? [effectiveModel || 'claude', ...rankedModels.slice(1)]
       : (effectiveModel ? [effectiveModel] : [])
-    const card = _buildCard(sessionId, 'claude_code', effectiveModel || 'claude', firstTimestamp, lastTimestamp, { totalInput, totalOutput, totalCacheRead, totalCacheCreate, peakContextPerTurn, turns, totalToolCalls, toolCounts, filesRead, filesChanged, filesWritten, filesSearched: new Set(), userRequest, timeline, initiator }, workspace, models)
+    const card = _buildCard(sessionId, 'claude_code', effectiveModel || 'claude', firstTimestamp, lastTimestamp, { totalInput, totalOutput, totalCacheRead, totalCacheCreate, totalCacheCreate1h, peakContextPerTurn, turns, totalToolCalls, toolCounts, filesRead, filesChanged, filesWritten, filesSearched: new Set(), userRequest, timeline, initiator }, workspace, models)
     // Claude Code's own session id — equal to the file name for a main transcript. Shared with
     // its OTEL spans' session.id, which is how claudeTurnJoin.ts finds this transcript.
     if (claudeSessionId) card.claudeSessionId = claudeSessionId
@@ -1161,6 +1178,12 @@ export class LogReader {
     //   2. OpenAI input_tokens includes cached_input_tokens, so we must subtract to
     //      get the non-cached portion that _buildCard expects for correct billing.
     let lastTotalUsage: Record<string, number> | undefined
+    // Codex can write the same token_count twice in a row (the same last_token_usage, unchanged
+    // total): one model call, not two.
+    let previousLastUsage = ''
+    let totalToolCalls = 0
+    const toolCounts: Record<string, number> = {}
+    const filesChanged = new Set<string>()
     const limits = new CodexLimitCollector(sessionId)
 
     for (const line of lines) {
@@ -1201,8 +1224,27 @@ export class LogReader {
           const total = tokenUsage(info?.['total_token_usage'])
           const last  = tokenUsage(info?.['last_token_usage'])
           if (total) lastTotalUsage = total
-          if (last) turns++
+          if (last) {
+            const lastKey = JSON.stringify([last, total ?? null])
+            if (lastKey !== previousLastUsage) turns++
+            previousLastUsage = lastKey
+          }
           limits.add(payload, ts)
+        }
+      }
+
+      // The model's tool calls: function_call (JSON arguments), custom_tool_call (freeform input,
+      // apply_patch's patch text among them) and local_shell_call. Named as Codex names them, the
+      // same names its OTEL tool_decision carries.
+      if (entry['type'] === 'response_item') {
+        const payload = entry['payload'] as Record<string, unknown> | undefined
+        const itemType = payload?.['type']
+        if (itemType === 'function_call' || itemType === 'custom_tool_call' || itemType === 'local_shell_call') {
+          const name = typeof payload?.['name'] === 'string' && payload['name'] ? payload['name'] as string
+            : itemType === 'local_shell_call' ? 'local_shell' : 'tool'
+          totalToolCalls++
+          toolCounts[name] = (toolCounts[name] ?? 0) + 1
+          for (const fp of codexToolCallChangedFiles(name, payload?.['input'] ?? payload?.['arguments'])) filesChanged.add(fp)
         }
       }
     }
@@ -1213,22 +1255,26 @@ export class LogReader {
     // total_token_usage is cumulative for the whole file — this segment's own contribution is
     // the delta from the previous segment's ending cumulative value (0 for segment 0). A segment
     // with no token_count events of its own (lastTotalUsage undefined) contributed nothing new.
-    let totalCacheRead = 0, totalInput = 0, totalOutput = 0
+    let totalCacheRead = 0, totalCacheCreate = 0, totalInput = 0, totalOutput = 0
     if (lastTotalUsage) {
-      const baseCacheRead = baselineUsage?.['cached_input_tokens'] ?? 0
-      const baseInputRaw  = Math.max(0, (baselineUsage?.['input_tokens'] ?? 0) - baseCacheRead)
-      const baseOutput    = baselineUsage?.['output_tokens'] ?? 0
+      const baseCacheRead  = baselineUsage?.['cached_input_tokens'] ?? 0
+      const baseCacheWrite = baselineUsage?.['cache_write_input_tokens'] ?? 0
+      const baseInputRaw   = Math.max(0, (baselineUsage?.['input_tokens'] ?? 0) - baseCacheRead - baseCacheWrite)
+      const baseOutput     = baselineUsage?.['output_tokens'] ?? 0
 
-      const curCacheRead = lastTotalUsage['cached_input_tokens'] ?? 0
-      // input_tokens includes cached, so subtract to get the raw (non-cached) portion that
-      // _buildCard will re-add alongside cacheRead.
-      const curInputRaw  = Math.max(0, (lastTotalUsage['input_tokens'] ?? 0) - curCacheRead)
+      const curCacheRead  = lastTotalUsage['cached_input_tokens'] ?? 0
+      // Cache writes (OpenAI bills them at 1.25x input from GPT-5.6 on); 0 or absent before that.
+      const curCacheWrite = lastTotalUsage['cache_write_input_tokens'] ?? 0
+      // input_tokens includes the cached input and the cache writes, so subtract both to get the
+      // raw (uncached) portion that _buildCard will re-add alongside them.
+      const curInputRaw  = Math.max(0, (lastTotalUsage['input_tokens'] ?? 0) - curCacheRead - curCacheWrite)
       // output_tokens already includes reasoning_output_tokens (a breakdown of it, as in OpenAI's
       // usage.output_tokens_details) — adding the two billed reasoning twice.
       const curOutput    = lastTotalUsage['output_tokens'] ?? 0
 
-      totalCacheRead = Math.max(0, curCacheRead - baseCacheRead)
-      totalInput     = Math.max(0, curInputRaw - baseInputRaw)
+      totalCacheRead   = Math.max(0, curCacheRead - baseCacheRead)
+      totalCacheCreate = Math.max(0, curCacheWrite - baseCacheWrite)
+      totalInput       = Math.max(0, curInputRaw - baseInputRaw)
       totalOutput    = Math.max(0, curOutput - baseOutput)
     }
 
@@ -1242,7 +1288,7 @@ export class LogReader {
         ...(limitHits.length > 0 ? { limitHits } : {}),
         ...(planStatus ? { planStatus } : {}),
         card: {
-          ..._buildCard(sessionId, 'codex', model || 'codex', firstTimestamp, lastTimestamp, { totalInput, totalOutput, totalCacheRead, totalCacheCreate: 0, peakContextPerTurn: 0, turns, totalToolCalls: 0, toolCounts: {}, filesRead: new Set(), filesChanged: new Set(), filesWritten: new Set(), filesSearched: new Set(), userRequest: userRequest.slice(0, 500), timeline: [], initiator: 'user' }, workspace),
+          ..._buildCard(sessionId, 'codex', model || 'codex', firstTimestamp, lastTimestamp, { totalInput, totalOutput, totalCacheRead, totalCacheCreate, peakContextPerTurn: 0, turns, totalToolCalls, toolCounts, filesRead: new Set(), filesChanged, filesWritten: new Set(), filesSearched: new Set(), userRequest: userRequest.slice(0, 500), timeline: [], initiator: 'user' }, workspace),
           sourceRank: lastTotalUsage ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL,
         },
       },
@@ -2014,7 +2060,10 @@ export class LogReader {
                 type: 'llm', spanId: `oc-${m.msgId}`,
                 label: `Turn ${++llmIdx}`,
                 durationMs,
-                inputTokens: m.tokIn, outputTokens: m.tokOut,
+                // The same tokens the turn's totals add up below: the whole prompt (OpenCode keeps
+                // the cache reads and writes apart from its input), and output with reasoning.
+                inputTokens: m.tokIn + m.tokCR + m.tokCW, outputTokens: m.tokOut + m.tokReason,
+                cacheReadTokens: m.tokCR || undefined, cacheCreateTokens: m.tokCW || undefined,
                 isError: false,
                 timestamp: m.tCreated > 0 ? new Date(m.tCreated).toISOString() : startTs,
                 model: modelId || undefined,
@@ -2720,6 +2769,8 @@ interface CardAccum {
   totalOutput: number
   totalCacheRead: number
   totalCacheCreate: number
+  /** Of totalCacheCreate, the 1-hour writes (Claude only). */
+  totalCacheCreate1h?: number
   peakContextPerTurn: number
   turns: number
   totalToolCalls: number
@@ -2977,6 +3028,7 @@ function _buildCard(
     outputTokens: acc.totalOutput,
     cacheReadTokens: acc.totalCacheRead,
     cacheCreateTokens: acc.totalCacheCreate,
+    ...((acc.totalCacheCreate1h ?? 0) > 0 ? { cacheCreate1hTokens: acc.totalCacheCreate1h } : {}),
     cacheHitRate,
     durationMs,
     startTime: startMs > 0 ? new Date(startMs).toISOString() : '',
@@ -3103,6 +3155,20 @@ function vscodeFileUriPath(uri: unknown): string {
 /** Files named by an apply_patch call's headers (`*** Update|Add|Delete File: <path>`, `*** Move
  *  to: <path>`). `rawArgs` is the patch text, or an object holding it under one of the keys the
  *  agents use. Never the `*** Begin Patch` / `*** End Patch` markers (applyPatchHeaderPath). */
+/** The files a Codex tool call edits: an apply_patch call's patch headers, or a shell call
+ *  (exec_command / shell) whose command runs apply_patch through a heredoc, as 0.17x does. */
+export function codexToolCallChangedFiles(name: string, rawArgs: unknown): string[] {
+  if (name === 'apply_patch') return applyPatchFilePaths(rawArgs)
+  if (name !== 'exec_command' && name !== 'shell' && name !== 'local_shell') return []
+  let args: unknown = rawArgs
+  if (typeof rawArgs === 'string') { try { args = JSON.parse(rawArgs) } catch { return [] } }
+  const a = args && typeof args === 'object' ? args as Record<string, unknown> : {}
+  const cmd = Array.isArray(a['command']) ? (a['command'] as unknown[]).map(String).join(' ')
+    : typeof a['cmd'] === 'string' ? a['cmd'] : typeof a['command'] === 'string' ? a['command'] : ''
+  const patch = cmd ? applyPatchInShellCommand(cmd) : undefined
+  return patch ? applyPatchFilePaths(patch) : []
+}
+
 export function applyPatchFilePaths(rawArgs: unknown): string[] {
   let patch = ''
   if (typeof rawArgs === 'string') patch = rawArgs

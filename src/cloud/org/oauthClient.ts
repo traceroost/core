@@ -423,6 +423,17 @@ export interface RosterSelf {
   repoNamesConsent?: RepoNamesConsent
   /** The org's switch (`repo_names_allowed`); absent from an older cloud. */
   repoNamesAllowed?: boolean
+  /** The optional rollup `session` fields the cloud accepts (`accepts_session_fields`); absent
+   *  from an older cloud. */
+  acceptsSessionFields?: string[]
+}
+
+/** `accepts_session_fields` as `/api/roster/me` answers it: field names only (the schema's own
+ *  shape, bounded), anything else dropped; a missing or malformed key is undefined. */
+export function parseAcceptsSessionFields(raw: Record<string, unknown>): string[] | undefined {
+  const v = raw.accepts_session_fields
+  if (!Array.isArray(v)) return undefined
+  return v.filter((f): f is string => typeof f === 'string' && /^[a-z0-9_]{1,64}$/.test(f)).slice(0, 32)
 }
 
 /** `repo_names_consent` as `/api/roster/me` answers it: present-and-null is `unasked`; a missing
@@ -455,6 +466,7 @@ export async function fetchRosterSelf(accessToken: string, endpoint = orgEndpoin
         : {}),
       ...(parseRepoNamesConsent(raw) ? { repoNamesConsent: parseRepoNamesConsent(raw) } : {}),
       ...(typeof raw.repo_names_allowed === 'boolean' ? { repoNamesAllowed: raw.repo_names_allowed } : {}),
+      ...(parseAcceptsSessionFields(raw) ? { acceptsSessionFields: parseAcceptsSessionFields(raw) } : {}),
     }
   } catch {
     return null

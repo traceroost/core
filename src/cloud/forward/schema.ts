@@ -207,6 +207,9 @@ export interface SessionRollup {
   tokens_out?: number
   tokens_cache_read?: number
   tokens_cache_create?: number
+  /** Of tokens_cache_create, the one-hour cache writes; only to a cloud that accepts it
+   *  (`acceptsSessionField`). */
+  tokens_cache_create_1h?: number
   tool_calls?: Record<string, number>
   errors?: number
   file_hashes?: Sha256[]

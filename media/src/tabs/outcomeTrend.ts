@@ -13,8 +13,9 @@ import { dayKeyUtc } from '../sessionMetrics'
  */
 export const TREND_OUTCOMES: FileOutcome[] = ['merged', 'committed', 'abandoned']
 
-/** The one outcome palette (base.css's --tr-* tokens): the same colours as OUTCOME_META's badges
- *  and the Outcome filter pills, and the same roles as cloud's outcome colours. */
+/** The one outcome palette as fills (base.css's --tr-* tokens, the same values as cloud's
+ *  --c-outcome-*). OUTCOME_META's badges and the Outcome filter pills draw the same outcomes as
+ *  text, through --tr-*-text: identical except committed, whose fill is under 4.5:1 as text. */
 export const TREND_COLOR: Record<FileOutcome, string> = {
   merged: 'var(--tr-merged)',
   committed: 'var(--tr-committed)',

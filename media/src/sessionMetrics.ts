@@ -1,6 +1,6 @@
 import type { SessionSummaryCard, TimelineEntry, OneShotStats } from './types'
 import { getAgentProfiles, resolveAgentProfile, type AgentThresholdProfiles } from './agentProfiles'
-import { lookupRates, calcEntryCostUsd, calcSessionCostUsd } from './pricing'
+import { lookupRates, calcEntryCostUsd, calcSessionCostUsd, isPricedCallEntry } from './pricing'
 
 // Mirrors src/oneShotRate.ts — see there for why this metric exists and its honest limitations
 // (edit-pass counting, not a correctness signal).
@@ -20,6 +20,8 @@ export function fmtUsd(usd: number): string {
   return '$' + usd.toFixed(2)
 }
 
+export { isPricedCallEntry }
+
 export function calcEntryCost(entry: TimelineEntry, sessionModel: string): number {
   return calcEntryCostUsd(entry, sessionModel)
 }
@@ -27,22 +29,23 @@ export function calcEntryCost(entry: TimelineEntry, sessionModel: string): numbe
 export interface SessionCost {
   totalUsd: number
   aiCredits: number     // totalUsd / 0.01 — Copilot's billing unit
-  byTurn: number[]      // cumulative USD at each LLM timeline entry index
+  byTurn: number[]      // cumulative USD at each priced call entry (isPricedCallEntry)
   modelUnknown: boolean
 }
 
 export function calcSessionCost(session: SessionSummaryCard): SessionCost {
   const modelId = session.model || ''
   const rates = lookupRates(modelId)
-  const llmEntries = (session.timeline ?? []).filter(e => e.type === 'llm')
+  // Every entry carrying call tokens: a transcript's tool-calling responses are 'tool' entries.
+  const callEntries = (session.timeline ?? []).filter(isPricedCallEntry)
 
-  const distinctModels = new Set(llmEntries.map(e => e.model).filter((m): m is string => Boolean(m)))
+  const distinctModels = new Set(callEntries.map(e => e.model).filter((m): m is string => Boolean(m)))
   const anyRateUnknown = distinctModels.size > 0
     ? [...distinctModels].some(m => !lookupRates(m))
     : !rates
 
   let cum = 0
-  const byTurn = llmEntries.map(entry => {
+  const byTurn = callEntries.map(entry => {
     cum += calcEntryCost(entry, modelId)
     return cum
   })

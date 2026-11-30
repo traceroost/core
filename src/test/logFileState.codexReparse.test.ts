@@ -220,6 +220,36 @@ suite('logFileState — one-time Codex reasoning-token correction', () => {
     assert.deepStrictEqual(Object.keys(restored.exportFileState()).sort(), [copilot, oldCopilot, claude].sort())
   })
 
+  test('a version-8 state file re-reads only Claude transcripts within retention (tool-call and 1-hour cache costs), once', () => {
+    const saved = process.env['CLAUDE_CONFIG_DIR']
+    const projects = path.join(tmpDir, 'claude', 'projects')
+    fs.mkdirSync(projects, { recursive: true })
+    process.env['CLAUDE_CONFIG_DIR'] = path.join(tmpDir, 'claude')
+    try {
+      const now = Date.now()
+      const main = path.join(projects, '-work-repo', 'sess.jsonl')
+      const subagent = path.join(projects, '-work-repo', 'sess', 'subagents', 'agent-a.jsonl')
+      const oldMain = path.join(projects, '-work-repo', 'old.jsonl')
+      // Cursor's agent transcripts also sit under a "projects" folder: not Claude's.
+      const cursor = path.join(tmpDir, '.cursor', 'projects', 'work-repo', 'agent-transcripts', 'c.jsonl')
+      fs.writeFileSync(path.join(storageDir, LOG_FILE_STATE_FILENAME), JSON.stringify({ version: 8, files: {
+        [main]: { bytesRead: 10, mtimeMs: now },
+        [subagent]: { bytesRead: 10, mtimeMs: now },
+        [oldMain]: { bytesRead: 10, mtimeMs: now - 200 * 86_400_000 },
+        [cursor]: { bytesRead: 10, mtimeMs: now },
+        [codexFile]: { bytesRead: 10, mtimeMs: now },
+      } }))
+      const restored = new LogReader()
+      assert.strictEqual(restoreLogFileState(restored, storageDir, 90), 2)
+      assert.deepStrictEqual(Object.keys(restored.exportFileState()).sort(), [oldMain, cursor, codexFile].sort())
+      writeLogFileState(storageDir, restored.exportFileState())
+      assert.strictEqual(restoreLogFileState(new LogReader(), storageDir, 90), 0, 'and only once')
+    } finally {
+      if (saved === undefined) delete process.env['CLAUDE_CONFIG_DIR']
+      else process.env['CLAUDE_CONFIG_DIR'] = saved
+    }
+  })
+
   test('a missing state file reads as current (a fresh install parses everything anyway)', () => {
     assert.deepStrictEqual(readLogFileState(storageDir), { version: LOG_FILE_STATE_VERSION, files: {} })
   })
