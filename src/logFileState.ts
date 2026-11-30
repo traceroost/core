@@ -1,6 +1,6 @@
 import * as fs from 'fs'
 import * as path from 'path'
-import type { FileState, LogReader } from './logReader'
+import { claudeProjectsRoots, isClaudeTranscriptPath, type FileState, type LogReader } from './logReader'
 import { writeFileAtomic, quarantineCorruptFile } from './fsAtomic'
 
 // ── Log-reader file-state persistence ────────────────────────────────────────
@@ -40,8 +40,13 @@ export const LOG_FILE_STATE_FILENAME = 'log-file-state.json'
  * 8: Codex 0.167 (and the VS Code extension's alphas before it) stopped writing `user_message`;
  *    the prompt comes as a `UserMessage` item_completed, so those rollouts yielded no trace at all.
  *    Codex rollout files within retention are read again.
+ * 9: Claude costs: a response that called a tool was left out of the trace's cost, and cache writes
+ *    kept for an hour (most of Claude Code's) were priced at the 5-minute rate; the transcript's
+ *    TTL split was never stored. Claude transcripts within retention are read again; keys are
+ *    unchanged, so rows are rewritten in place (an OTEL row keeps its rank and takes the split
+ *    from the re-read transcript, see DatabaseWriter._backfillFrom).
  */
-export const LOG_FILE_STATE_VERSION = 8
+export const LOG_FILE_STATE_VERSION = 9
 
 /** A Copilot CLI session log: `<session-state>/<session id>/events.jsonl`. */
 const COPILOT_CLI_EVENTS = /[\\/]session-state[\\/][^\\/]+[\\/]events\.jsonl$/
@@ -104,6 +109,10 @@ export function restoreLogFileState(lr: LogReader, storageDir: string, retention
   else {
     if (version < 7) forget(filePath => COPILOT_CLI_EVENTS.test(filePath))
     if (version < 8) forget(filePath => CODEX_ROLLOUT.test(filePath))
+    if (version < 9) {
+      const roots = claudeProjectsRoots()
+      forget(filePath => isClaudeTranscriptPath(filePath, roots))
+    }
   }
   lr.importFileState(files)
   return forgotten

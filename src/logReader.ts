@@ -76,6 +76,19 @@ function homeDir(): string {
   return os.homedir()
 }
 
+/** Whether `filePath` is a Claude Code transcript (main or subagent): any file under one of the
+ *  Claude projects roots this machine has (CLAUDE_CONFIG_DIR, ~/.claude, %APPDATA%\\Claude, XDG). */
+export function isClaudeTranscriptPath(filePath: string, roots: string[] = claudeProjectsRoots()): boolean {
+  const resolved = path.resolve(filePath)
+  return roots.some(root => {
+    const rel = path.relative(path.resolve(root), resolved)
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+  })
+}
+
+/** The Claude projects roots that exist on this machine. */
+export function claudeProjectsRoots(): string[] { return claudeProjectsDirs() }
+
 function claudeProjectsDirs(): string[] {
   // Env override: comma-separated list of Claude config dirs (each must have a projects/ sub-dir).
   const envVal = process.env['CLAUDE_CONFIG_DIR']

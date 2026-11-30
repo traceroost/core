@@ -181,16 +181,29 @@ export class DatabaseWriter {
    *  both sources count the same cache writes, so it can never land on different numbers. */
   private _backfillFrom(card: SessionSummaryCard): void {
     const conversation = conversationKey(card)
+    // What the 1-hour writes add to the cost: the card priced as it is, less the card priced with
+    // every write at the 5-minute rate. Added to the stored cost_usd in the same statement that
+    // takes the split, so only once (SET reads the row as it was before the update).
+    const oneHour = card.cacheCreate1hTokens ?? 0
+    const surcharge = oneHour > 0
+      ? calcSessionCostUsd(card) - calcSessionCostUsd({
+        ...card, cacheCreate1hTokens: undefined,
+        timeline: card.timeline.map(e => ({ ...e, cacheCreate1hTokens: undefined })),
+      })
+      : 0
     this.db.run(
       `UPDATE sessions SET conversation_id = COALESCE(conversation_id, ?), subagent_count = COALESCE(subagent_count, ?),
         git_branch = COALESCE(git_branch, ?),
+        cost_usd = cost_usd + CASE WHEN cache_create_1h_tokens IS NULL AND cache_create_tokens = ? THEN ? ELSE 0 END,
         cache_create_1h_tokens = COALESCE(cache_create_1h_tokens, CASE WHEN cache_create_tokens = ? THEN ? END)
         WHERE session_id = ?`,
       [conversation, card.subagentCount ?? null, card.gitBranch ?? null,
-        card.cacheCreateTokens, card.cacheCreate1hTokens ?? null, card.sessionId],
+        card.cacheCreateTokens, oneHour > 0 ? surcharge : 0,
+        card.cacheCreateTokens, oneHour > 0 ? oneHour : null, card.sessionId],
     )
     bumpSessionsVersion(this.db)
   }
+
 
   /** Removes any synthetic placeholder session (session_id LIKE 'synth-%') for the given traceId. */
   deleteSynthSession(traceId: string): void {

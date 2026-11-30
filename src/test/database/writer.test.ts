@@ -531,10 +531,35 @@ suite('DatabaseWriter — source precedence on one key', () => {
     w.enqueue(logCard({ cacheCreateTokens: 99, cacheCreate1hTokens: 90 }), 'ws')
     await w.drain()
     assert.strictEqual(queryValue(db, 'SELECT cache_create_1h_tokens FROM sessions'), null, 'different writes: not taken')
+    const before = queryValue(db, 'SELECT cost_usd FROM sessions') as number
     w.enqueue(logCard({ cacheCreateTokens: 100, cacheCreate1hTokens: 90 }), 'ws')
     await w.drain()
     assert.strictEqual(queryInt(db, 'SELECT cache_create_1h_tokens FROM sessions'), 90)
     assert.strictEqual(queryValue(db, 'SELECT data_source FROM sessions'), 'otel')
+    // A second re-read of the same transcript changes nothing.
+    const sonnet = queryValue(db, 'SELECT cost_usd FROM sessions') as number
+    w.enqueue(logCard({ cacheCreateTokens: 100, cacheCreate1hTokens: 90 }), 'ws')
+    await w.drain()
+    assert.strictEqual(queryValue(db, 'SELECT cost_usd FROM sessions'), sonnet)
+    assert.ok(sonnet >= before)
+    db.close()
+  })
+
+  test('the backfilled 1-hour split adds its surcharge to the stored cost, once', async () => {
+    const db = await openInMemoryDb()
+    const w = new DatabaseWriter(db, makeStorageUri(), () => {})
+    const priced = { model: 'claude-sonnet-5', inputTokens: 1_100, outputTokens: 0, cacheReadTokens: 0, cacheCreateTokens: 1_000 }
+    w.enqueue(otelCard(priced), 'ws')
+    await w.drain()
+    const before = queryValue(db, 'SELECT cost_usd FROM sessions') as number
+    w.enqueue(logCard({ ...priced, cacheCreate1hTokens: 800 }), 'ws')
+    await w.drain()
+    // 800 writes move from $2.50 to $4.00 per million (claude-sonnet-5: 2x its $2 input).
+    const after = queryValue(db, 'SELECT cost_usd FROM sessions') as number
+    assert.ok(Math.abs(after - before - 800 * 1.5 / 1e6) < 1e-12, `${after - before}`)
+    w.enqueue(logCard({ ...priced, cacheCreate1hTokens: 800 }), 'ws')
+    await w.drain()
+    assert.strictEqual(queryValue(db, 'SELECT cost_usd FROM sessions'), after, 'and only once')
     db.close()
   })
 
