@@ -95,13 +95,16 @@ export async function refreshOrgNameIfStale(log?: (m: string) => void): Promise<
     // missing key drops a cached answer, so a name is never sent to a cloud that can't take it.
     repoNamesConsent: self.repoNamesConsent,
     repoNamesAllowed: self.repoNamesAllowed,
+    // Likewise authoritative: a field is sent only while the cloud lists it.
+    acceptsSessionFields: self.acceptsSessionFields,
   }
   if (
     next.orgName === latest.orgName && next.role === latest.role &&
     next.perDeveloperVisibility === latest.perDeveloperVisibility && next.email === latest.email &&
     next.teammateVisibilitySummary === latest.teammateVisibilitySummary &&
     next.repoNamesConsent === latest.repoNamesConsent &&
-    next.repoNamesAllowed === latest.repoNamesAllowed
+    next.repoNamesAllowed === latest.repoNamesAllowed &&
+    JSON.stringify(next.acceptsSessionFields ?? null) === JSON.stringify(latest.acceptsSessionFields ?? null)
   ) return false
   saveCredentials(next)
   return true
@@ -148,6 +151,7 @@ async function persistFromTokens(tokens: TokenResponse): Promise<LinkResult> {
     // The consent screen's checkbox, recorded when the link was approved.
     ...(self?.repoNamesConsent ? { repoNamesConsent: self.repoNamesConsent } : {}),
     ...(self?.repoNamesAllowed !== undefined ? { repoNamesAllowed: self.repoNamesAllowed } : {}),
+    ...(self?.acceptsSessionFields ? { acceptsSessionFields: self.acceptsSessionFields } : {}),
     accessToken: tokens.accessToken,
     refreshToken: tokens.refreshToken,
     accessTokenExpiresAt: Date.now() + tokens.expiresInSeconds * 1000,

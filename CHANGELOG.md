@@ -10,6 +10,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ### Changed
 
+- **A linked machine tells TraceRoost Cloud how many of a trace's cache writes were kept for an hour**, one more count beside the cache-write total, so Cloud prices them at the one-hour rate too. It is sent only to a Cloud that says it accepts it; until your org's Cloud has the update, nothing changes
 - **The live sidebar button says what it does.** The arrow next to the TraceRoost logo is now a side-panel icon (its left column fills in while the sidebar is open), with a green dot while an agent is working. Its tooltip reads "Show live trace activity" or "Hide live trace activity", and screen readers announce its name and whether it's on (#473)
 - **Cost vs back-and-forth says how to narrow it.** A line at the bottom of its explanation suggests picking one agent, a shorter time range, a repo, a language or an outcome when the map is too crowded to read, with a button that opens Filters
 

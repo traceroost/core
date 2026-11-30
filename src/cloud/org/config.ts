@@ -163,6 +163,14 @@ export function sendsRepoNames(
   return creds.repoNamesConsent === 'granted' && creds.repoNamesAllowed !== false
 }
 
+/** Whether this credential's cloud accepts the optional rollup `session` field `field`
+ *  (`/api/roster/me`'s `accepts_session_fields`): the rollup schema refuses an unknown field, so a
+ *  rollup carries one only for a cloud that lists it. Unlinked (`null`), the preview shows it. */
+export function acceptsSessionField(creds: { acceptsSessionFields?: string[] } | null, field: string): boolean {
+  if (!creds) return true
+  return creds.acceptsSessionFields?.includes(field) === true
+}
+
 export interface OrgCredentials {
   /** Base URL of the service that issued this credential. */
   endpoint: string
@@ -203,6 +211,10 @@ export interface OrgCredentials {
    *  `repo_names_allowed`, an admin's switch, default on). `false` overrides `repoNamesConsent`.
    *  Absent: an older cloud, read as allowed (it has no switch; `repoNamesConsent` still gates). */
   repoNamesAllowed?: boolean
+  /** The optional rollup `session` fields the cloud accepts (`/api/roster/me`'s
+   *  `accepts_session_fields`, e.g. `tokens_cache_create_1h`). Absent: an older cloud, which is
+   *  sent none of them (acceptsSessionField). */
+  acceptsSessionFields?: string[]
   /** OAuth tokens. `accessToken` is short-lived; `refreshToken` is used by AL 04's sender. */
   accessToken: string
   refreshToken: string
