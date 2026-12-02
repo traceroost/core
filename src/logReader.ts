@@ -1335,9 +1335,9 @@ export class LogReader {
    *  `id` (or its timestamp). From 1.0.107 every model call writes a `session.usage_record` with
    *  its own tokens, so each turn gets exactly its own; `assistant.message` stopped carrying
    *  outputTokens then. Before that, `session.shutdown` reports input and cache tokens for the
-   *  whole session only — they land on the last turn so the session's totals stay right, and
-   *  per-turn input is unknown. A file with usage records never uses the shutdown totals (they
-   *  are the same tokens again). */
+   *  session so far only: each shutdown's increase lands on the turn it was written in (the last
+   *  turn of that run), and per-turn input is unknown. Shutdowns written after usage records
+   *  start are never used (they are the same tokens again). */
   private _parseCopilotFile(filePath: string, sessionId: string): LogSessionResult[] {
     const lines = this._readNewLines(filePath)
     if (!lines) return []
@@ -1346,10 +1346,6 @@ export class LogReader {
     let workspace = ''
     let sessionModel = ''
     let sessionStart = ''
-    let totalInputFromShutdown = 0
-    let totalCacheRead = 0
-    let totalCacheCreate = 0
-    let sawShutdown = false
     let sawUsageRecord = false
     interface Turn {
       opening: string; first: string; last: string; model: string; userRequest: string
@@ -1357,13 +1353,21 @@ export class LogReader {
       toolCounts: Record<string, number>; filesChanged: Set<string>
       /** From session.usage_record (1.0.107+). */
       usage: { input: number; output: number; cacheRead: number; cacheCreate: number; calls: number }
+      /** What the session.shutdown rollups add over the previous one, for a shutdown written
+       *  during this turn (see copilotShutdownDelta). */
+      shutdown: { input: number; output: number; cacheRead: number; cacheCreate: number; seen: boolean }
     }
     const turns: Turn[] = []
     const newTurn = (opening: string): Turn => ({
       opening, first: '', last: '', model: '', userRequest: '', totalOutput: 0, turns: 0, totalToolCalls: 0, toolCounts: {}, filesChanged: new Set(),
       usage: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, calls: 0 },
+      shutdown: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, seen: false },
     })
     let leading: Turn | undefined
+    // Each model's totals as of the previous session.shutdown, and the output assistant.message
+    // reported since then (a leg whose messages carry no outputTokens leaves output to the rollup).
+    const prevShutdown = new Map<string, Record<string, number>>()
+    let legOutput = 0
 
     for (const line of lines) {
       let event: Record<string, unknown>
@@ -1419,7 +1423,7 @@ export class LogReader {
 
       if (type === 'assistant.message') {
         const outTok = data['outputTokens'] as number | undefined
-        if (outTok) { cur.totalOutput += outTok; cur.turns++ }
+        if (outTok) { cur.totalOutput += outTok; cur.turns++; legOutput += outTok }
         const toolReqs = data['toolRequests'] as Array<Record<string, unknown>> | undefined
         if (toolReqs) {
           for (const req of toolReqs) {
@@ -1445,19 +1449,27 @@ export class LogReader {
         if (data['model']) cur.model = String(data['model'])
       }
 
-      if (type === 'session.shutdown') {
-        // modelMetrics[model].usage has the real cumulative token counts.
-        // data['currentTokens'] is only the context window size at shutdown — do not use it.
+      // modelMetrics[model].usage has the session's token counts so far (data['currentTokens'] is
+      // only the context window size at shutdown; do not use it). A resumed session writes one
+      // shutdown per run, each holding the running totals, so each counts only what it adds over
+      // the previous one. Once usage records start they describe the same calls, so only the
+      // shutdowns before the first record (an older session resumed in a newer CLI) count.
+      if (type === 'session.shutdown' && !sawUsageRecord) {
         const metrics = data['modelMetrics'] as Record<string, Record<string, unknown>> | undefined
-        if (metrics) {
-          sawShutdown = true
-          for (const entry of Object.values(metrics)) {
+        if (metrics && typeof metrics === 'object') {
+          const s = cur.shutdown
+          for (const [model, entry] of Object.entries(metrics)) {
             const usage = tokenUsage((entry as Record<string, unknown> | null)?.['usage'])
             if (!usage) continue
-            totalInputFromShutdown += copilotFreshInput(usage)
-            totalCacheRead          += usage['cacheReadTokens']  ?? 0
-            totalCacheCreate        += usage['cacheWriteTokens'] ?? 0
+            const d = copilotShutdownDelta(usage, prevShutdown.get(model))
+            prevShutdown.set(model, usage)
+            s.seen = true
+            s.input       += copilotFreshInput(d)
+            s.cacheRead   += d['cacheReadTokens']  ?? 0
+            s.cacheCreate += d['cacheWriteTokens'] ?? 0
+            if (legOutput === 0) s.output += d['outputTokens'] ?? 0
           }
+          legOutput = 0
         }
       }
     }
@@ -1467,23 +1479,32 @@ export class LogReader {
     // user can sit at the prompt for minutes) would otherwise get a turn keyed off session.start
     // that the first prompt then replaces with its own key: the early key reaches the cloud, and
     // no store holds it.
-    if (turns.length === 0 && leading && (leading.turns > 0 || leading.totalOutput > 0 || leading.totalToolCalls > 0 || leading.usage.calls > 0)) turns.push(leading)
+    if (leading && (leading.turns > 0 || leading.totalOutput > 0 || leading.totalToolCalls > 0 || leading.usage.calls > 0 || leading.shutdown.seen)) {
+      // A shutdown before any prompt (a resumed run quit at once) still holds tokens: they go to
+      // the first turn, or make the session's one prompt-less turn.
+      if (turns.length === 0) turns.push(leading)
+      else if (leading.shutdown.seen) {
+        const s = turns[0].shutdown, l = leading.shutdown
+        s.input += l.input; s.output += l.output; s.cacheRead += l.cacheRead; s.cacheCreate += l.cacheCreate; s.seen = true
+      }
+    }
     const results: LogSessionResult[] = []
     let model = sessionModel
     turns.forEach((turn, i) => {
       const first = turn.first || (i === 0 ? sessionStart : '')
       if (!first) return
       if (turn.model) model = turn.model
-      const isLast = i === turns.length - 1
       const key = derivedTraceKey('copilot', sessionId, turn.opening || first)
-      const u = turn.usage
+      const u = turn.usage, s = turn.shutdown
       const card = _buildCard(key, 'copilot', model || 'copilot', first, turn.last || first, {
-        totalInput: sawUsageRecord ? u.input : isLast ? totalInputFromShutdown : 0,
-        totalOutput: sawUsageRecord ? u.output : turn.totalOutput,
-        totalCacheRead: sawUsageRecord ? u.cacheRead : isLast ? totalCacheRead : 0,
-        totalCacheCreate: sawUsageRecord ? u.cacheCreate : isLast ? totalCacheCreate : 0,
+        totalInput: u.input + s.input,
+        // assistant.message stopped carrying outputTokens when usage records began; a turn with
+        // records takes its output from them alone.
+        totalOutput: u.output + s.output + (u.calls > 0 ? 0 : turn.totalOutput),
+        totalCacheRead: u.cacheRead + s.cacheRead,
+        totalCacheCreate: u.cacheCreate + s.cacheCreate,
         peakContextPerTurn: 0,
-        turns: sawUsageRecord ? u.calls : turn.turns,
+        turns: u.calls > 0 ? u.calls : turn.turns,
         totalToolCalls: turn.totalToolCalls,
         toolCounts: turn.toolCounts,
         filesRead: new Set(),
@@ -1496,7 +1517,7 @@ export class LogReader {
       }, workspace)
       card.conversationId = sessionId
       card.derived = true
-      card.sourceRank = turn.totalOutput > 0 || u.calls > 0 || (isLast && sawShutdown) ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
+      card.sourceRank = turn.totalOutput > 0 || u.calls > 0 || s.seen ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
       results.push({ workspace, card })
     })
     return results
@@ -2826,6 +2847,17 @@ export function tokenUsage(raw: unknown): Record<string, number> | undefined {
  *  input it is given. This is the fresh part. */
 function copilotFreshInput(usage: Record<string, number>): number {
   return Math.max(0, (usage['inputTokens'] ?? 0) - (usage['cacheReadTokens'] ?? 0) - (usage['cacheWriteTokens'] ?? 0))
+}
+
+/** What one session.shutdown rollup adds over the previous one for the same model. Each holds the
+ *  session's totals so far, so a resumed session's later shutdowns repeat everything before them.
+ *  A total below the previous one means the CLI started counting again (a compaction resets
+ *  the rollup), so that shutdown's totals are all new. */
+export function copilotShutdownDelta(cur: Record<string, number>, prev: Record<string, number> | undefined): Record<string, number> {
+  if (!prev || (cur['inputTokens'] ?? 0) < (prev['inputTokens'] ?? 0)) return cur
+  const out: Record<string, number> = {}
+  for (const [k, v] of Object.entries(cur)) out[k] = Math.max(0, v - (prev[k] ?? 0))
+  return out
 }
 
 /** JSON.parse of one log line, or undefined when it doesn't parse (JSON never yields undefined). */
