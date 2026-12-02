@@ -2,7 +2,7 @@ import * as assert from 'assert'
 import * as path from 'path'
 import * as fs from 'fs'
 import * as os from 'os'
-import { LogReader } from '../logReader'
+import { LogReader, cursorPromptTimeMs } from '../logReader'
 import { derivedTraceKey } from '../traceIdentity'
 
 function writeJsonl(filePath: string, lines: Record<string, unknown>[]) {
@@ -174,6 +174,35 @@ suite('LogReader — Cursor CLI (cursor-agent)', () => {
     const reader = new LogReader()
     assert.strictEqual(reader.parseFile(filePath, 'cursor').length, 1)
     assert.strictEqual(reader.parseFile(filePath, 'cursor').length, 0)
+  })
+
+  test('cursorPromptTimeMs reads the prompt stamp: local minute and UTC offset (with minutes, or none)', () => {
+    const stamp = (s: string) => cursorPromptTimeMs(`<timestamp>${s}</timestamp>\n<user_query>x</user_query>`)
+    assert.strictEqual(stamp('Friday, Sep 18, 2026, 7:06 PM (UTC-7)'), Date.parse('2026-09-19T02:06:00Z'))
+    assert.strictEqual(stamp('Thursday, Jan 1, 2026, 12:05 AM (UTC)'), Date.parse('2026-01-01T00:05:00Z'))
+    assert.strictEqual(stamp('Monday, Mar 2, 2026, 12:30 PM (UTC+5:30)'), Date.parse('2026-03-02T07:00:00Z'))
+    assert.strictEqual(stamp('Tuesday, Sept 1, 2026, 9:00 AM (UTC+10)'), Date.parse('2026-08-31T23:00:00Z'))
+    assert.strictEqual(cursorPromptTimeMs('no stamp here'), undefined)
+    assert.strictEqual(stamp('Friday, Foo 18, 2026, 7:06 PM (UTC-7)'), undefined)
+  })
+
+  test('each turn starts at its prompt\'s stamp and ends where the next starts; a turn without one keeps the previous start', () => {
+    const filePath = path.join(tmpDir, 'e4444444-4444-4444-4444-444444444444.jsonl')
+    const prompt = (stamp: string | null, q: string) => ({ role: 'user', message: { content: [{ type: 'text', text: `${stamp ? `<timestamp>${stamp}</timestamp>\n` : ''}<user_query>\n${q}\n</user_query>` }] } })
+    writeJsonl(filePath, [
+      prompt('Friday, Sep 18, 2026, 7:05 PM (UTC-7)', 'first'),
+      { role: 'assistant', message: { content: [{ type: 'text', text: 'ok' }] } },
+      prompt('Friday, Sep 18, 2026, 7:40 PM (UTC-7)', 'second'),
+      { role: 'assistant', message: { content: [{ type: 'text', text: 'ok' }] } },
+      prompt(null, 'third'),
+      { role: 'assistant', message: { content: [{ type: 'text', text: 'ok' }] } },
+    ])
+    // The file was last written at 7:52 PM local.
+    const mtime = Date.parse('2026-09-19T02:52:00Z') / 1000
+    fs.utimesSync(filePath, mtime, mtime)
+    const cards = new LogReader().parseFile(filePath, 'cursor').map(r => r.card)
+    assert.deepStrictEqual(cards.map(c => c.startTime), ['2026-09-19T02:05:00.000Z', '2026-09-19T02:40:00.000Z', '2026-09-19T02:40:00.000Z'])
+    assert.deepStrictEqual(cards.map(c => c.durationMs), [35 * 60_000, 0, 12 * 60_000])
   })
 
   test('returns [] for a file with no recognizable user/assistant/turn_ended lines', () => {

@@ -219,19 +219,22 @@ A parallel, network-free ingestion path that reads session files written to disk
 
 ### Copilot Chat: delta log format (`.jsonl`)
 
-VS Code writes one JSONL per session where each line is an operation on the session state object:
+VS Code writes one JSONL per session where each line is an operation on the session state object, replayed in order:
 
 | `kind` | Meaning |
 | --- | --- |
-| `0` | Initial session snapshot (`creationDate`, `sessionId`, `inputState.selectedModel`) |
-| `1` | Set: `k` is key path, `v` is new value (e.g. `["requests", N, "completionTokens"]`) |
-| `2` | Push: `k` is key path, `v` is array of items to append |
+| `0` | The whole session object (`creationDate`, `sessionId`, `inputState.selectedModel`, and any `requests` already made). First, and written again whenever VS Code compacts the log |
+| `1` | Set: `k` is key path, `v` is new value (e.g. `["requests", N, "completionTokens"]`, or a whole request or the whole `requests` array) |
+| `2` | Push: `k` is key path, `v` is array of items to append; with `i`, the array is first cut to `i` items (a re-sent prompt replaces the requests after it) |
+| `3` | Delete the value at `k` |
 
-New turn: `kind=2` with `k=["requests"]` (exactly one element). Response parts arrive in the request push object and in later pushes to `k=["requests", N, "response"]`: a `toolInvocationSerialized` part is a tool call (written again as its state changes, so counted once per `toolCallId`), and a `textEditGroup` / `notebookEditGroup` part names a file the chat edited (`uri.fsPath`, `file:` URIs only). `completionTokens` arrives via kind=1 (streaming final) and optionally embedded in the kind=2 request push object (Format B); kind=1 always wins.
+New turn: a request pushed to `k=["requests"]` (or present in a `kind=0` object). A `kind=1` update names its request by its position in the array as replayed so far. Response parts arrive in the request object and in later pushes to `k=["requests", N, "response"]`: a `toolInvocationSerialized` part is a tool call (written again as its state changes, so counted once per `toolCallId`), and a `textEditGroup` / `notebookEditGroup` part names a file the chat edited (`uri.fsPath`, `file:` URIs only).
+
+Tokens per request: `completionTokens` is the request's output over all its model calls (set by `kind=1`, or in the pushed request; the later value wins). `promptTokens` is only the most recent call's prompt, so it is a lower bound on input. `modelTotals` (agent host sessions) sums input, cached and output tokens over every call, subagents included, and is used instead when present. `result.metadata.resolvedModel` names the model that served an `auto` request, and `result.metadata.toolCallRounds` its model calls. Chats in windows with no folder open are in `globalStorage/emptyWindowChatSessions/` (or `workspaceStorage/no-workspace/chatSessions/` in newer builds), read the same way.
 
 ### Copilot Chat: snapshot format (`.json`)
 
-Older VS Code Copilot Chat versions wrote the full session state as a single JSON object. The `requests` array contains all turns with `message.text`, `timestamp`, `modelId`, and tool call data. No token counts are stored. Only collected when no `.jsonl` sibling exists for the same session UUID.
+Older VS Code Copilot Chat versions (and newer ones with `chat.useLogSessionStorage` off) write the full session state as a single JSON object. The `requests` array contains all turns with `message.text`, `timestamp`, `modelId`, and tool call data, serialized as in the delta log, so a newer snapshot carries the same token fields; the oldest carry none. A request's own `modelId` wins over `inputState.selectedModel`, which names only what is selected now. Only collected when no `.jsonl` sibling exists for the same session UUID.
 
 ### OpenCode: SQLite database
 
@@ -239,15 +242,13 @@ OpenCode stores all session data in a local SQLite database (`opencode.db`) usin
 
 **WAL merge:** `opencode.db-wal` can be larger than the main database file when sessions are active. `_mergeWal()` parses the 32-byte WAL header (magic, page size, salt pair), iterates frames of size `24 + pageSize`, applies frames whose salt matches the database header, and returns a merged in-memory buffer for `sql.js` to open. The WAL mtime is checked alongside the database mtime so new sessions trigger a rescan.
 
-**Three-query parse:** `_parseOpenCodeDb()` executes three queries in one pass:
+**Two schemas** (`src/openCodeDb.ts`). OpenCode 1.x writes `session`, `message` (`data.role` user or assistant) and `part` (text, tool, step-finish, ...). OpenCode 2.0 and later (September 2026) write new sessions to `session_v2`, `session_message` (a `type` column: user, assistant, compaction, idle, ...) and, from 2.3, `session_part` (a message's tool calls; before 2.3 they are inline in its `data.content`). Upgrading keeps the v1 tables and copies each session into v2 with the same message ids, so both are read and a turn read from both keeps one key: the v1 reading stands unless the session went on in v2 after the copy (more model calls there).
 
-1. **Session query**: `session` table: `id, title, directory, model, time_created, tokens_input, tokens_output, tokens_cache_read, tokens_cache_write`. Filters: `parent_id` null/empty (skip sub-sessions), total tokens > 0. Model is stored as JSON (`{"id":"...", "providerID":"..."}`); the `id` field is extracted.
-2. **Message query**: `message` table joined on `session_id`: role, `parentID`, per-message timing (`time.created`, `time.completed` from the `data` JSON) and token counts (input, output, reasoning, cache read/write).
-3. **Part query**: `part` table joined with `message`: `type` (text / tool / step-start / step-finish / reasoning), `text`, `tool_name`, `callID`, `tool_input_json`, `tool_output`, `tool_status`, and timestamps. Results are grouped per session into `partsBySess` for card building.
+**Model calls:** each is one `llm` timeline entry, priced on its own model (`modelID` in v1, `model.id` in v2). A v1 assistant message's `tokens` is overwritten by each step it makes, so it holds only the last step; a message with several `step-finish` parts counts each part's tokens instead. A v2 assistant message is one step, and a v2 compaction is a call of its own. Input excludes the cache. Output excludes reasoning, so it is added, except in v1 records from before OpenCode's April 2026 fix, whose output already held it (their `tokens.total` shows it).
 
-**Turns:** each user message opens a trace; an assistant message belongs to the user message its `parentID` names (else the latest one before it), and so do its parts. The trace's `userRequest` is its user message's text (the session title when it has none), its tokens are its assistant messages' (a database that records only session totals puts them on the session's last turn), and its key is derived from the session id plus the user message's id.
+**Turns:** each user message opens a trace; a v1 assistant message belongs to the user message its `parentID` names (else the latest one before it). In v2 a prompt typed while its turn is still running (the last step stopped for tool calls, and no `idle` marker since) joins that turn. The trace's `userRequest` is its user message's text (the session title when it has none), and its key is derived from the session id plus the user message's id. A database that records only session totals puts them on the session's last turn. A child (subagent) session is not a trace: its model calls are folded into the root session's turn that was running when each was made (`subagentCount`).
 
-**Timeline:** `llmEvents` (one per assistant message, from the message query) and `toolEvents` (one per tool part, from the part query) are merged and sorted by timestamp into `TimelineEntry[]`.
+**Timeline:** model calls and tool calls are merged and sorted by timestamp into `TimelineEntry[]`.
 
 ### Cursor CLI: transcript log
 
@@ -257,7 +258,7 @@ Confirmed by direct inspection against a real install (`cursor-agent 2026.09.18-
 
 - **No token/usage, model name, or workspace path exist anywhere in this format.** These are left as an honest gap (0 tokens, `model: 'cursor-agent'` placeholder that matches no pricing entry, `workspace: ''`) rather than guessed.
 - **`turn_ended` does not persist per-turn.** Resuming a session (`cursor-agent --resume <id>`) removes the *previous* turn's `turn_ended` line and appends exactly one new one at the new end of file, confirmed with a real two-turn resumed session. A file with N real turns has only ever one `turn_ended` line on disk at read time. `_parseCursorFile` therefore counts real turns from `role: 'user'` lines (which do persist across a resume), not from `turn_ended` occurrences; `errors` reflects only the *most recently completed* turn's status, not a running total.
-- **No per-turn timestamps.** Session start/end bounds fall back to the transcript file's own `birthtimeMs`/`mtimeMs`.
+- **One clock: the prompt's `<timestamp>`.** Cursor adds `<timestamp>Friday, Sep 18, 2026, 7:06 PM (UTC-7)</timestamp>` (local wall-clock minute and its UTC offset) beside a prompt's `<user_query>`. A turn starts there (the first turn at the file's `birthtimeMs` when that is within two minutes after the stamp, being more precise: the file is written as the prompt is sent), a turn without one where the turn before it did, and ends where the next turn starts; the last ends at the file's `mtimeMs`.
 
 ### Antigravity CLI: transcript + conversation database (best effort)
 
@@ -299,11 +300,11 @@ flowchart TD
 | Field | OTLP | Claude / Codex logs | Copilot CLI log | Copilot Chat JSONL | Copilot Chat JSON | OpenCode SQLite | Cursor CLI log | Antigravity transcript + DB |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Session ID, workspace | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | session ID only; no workspace field exists | ✓ (workspace from `history.jsonl`) |
-| Model | ✓ | ✓ | ✓ | ✓ (initial model only) | ✓ (first request) | ✓ | ✗ not stored; `cursor-agent` placeholder | ✓ with the DB, else `agy` placeholder |
-| Timestamps, duration | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | file `birthtimeMs`/`mtimeMs` only; no per-turn timestamps | ✓ per step |
-| Input tokens | ✓ | ✓ | ✓ (from `session.shutdown`) | ✗ not stored | ✗ not stored | ✓ | ✗ not stored anywhere on disk | ✓ with the DB (uncached + cache read) |
-| Output tokens | ✓ | ✓ | ✓ | ✓ (`completionTokens` per turn) | ✗ not stored | ✓ | ✗ not stored anywhere on disk | ✓ with the DB (thinking included) |
-| Cache read / write tokens | ✓ | ✓ | ✓ (from `session.shutdown`) | ✗ not stored | ✗ not stored | ✓ | ✗ not stored anywhere on disk | read ✓ with the DB; write ✗ |
+| Model | ✓ | ✓ | ✓ | ✓ (per request; `resolvedModel` for `auto`) | ✓ (per request) | ✓ (per call) | ✗ not stored; `cursor-agent` placeholder | ✓ with the DB, else `agy` placeholder |
+| Timestamps, duration | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | per prompt, to the minute (`<timestamp>`); file `birthtimeMs`/`mtimeMs` otherwise | ✓ per step |
+| Input tokens | ✓ | ✓ | ✓ (per call from `session.usage_record`; before 1.0.107 from each `session.shutdown`'s increase) | last call's `promptTokens`; every call's with `modelTotals` | as JSONL in newer snapshots; ✗ in the oldest | ✓ | ✗ not stored anywhere on disk | ✓ with the DB (uncached + cache read) |
+| Output tokens | ✓ | ✓ | ✓ | ✓ (`completionTokens` per turn) | as JSONL in newer snapshots; ✗ in the oldest | ✓ | ✗ not stored anywhere on disk | ✓ with the DB (thinking included) |
+| Cache read / write tokens | ✓ | ✓ | ✓ (as input) | cache read with `modelTotals` only | as JSONL in newer snapshots | ✓ | ✗ not stored anywhere on disk | read ✓ with the DB; write ✗ |
 | User request text | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ (last user message) | ✓ | ✓ |
 | Tool calls (names) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Tool call inputs / outputs | ✓ | ✓ | ✗ | ✗ | ✗ | ✓ | ✓ (input only; no output/result recorded) | ✓ (input only) |
@@ -330,7 +331,7 @@ traceKey = toUuid(`${agent}:turn:${turnId}`)
 | Claude Code OTEL | one `claude_code.interaction` | no turn id on the wire; joined to its transcript turn (`src/claudeTurnJoin.ts`): `session.id` names the file, the interaction start picks the prompt line within ±2 s (OTEL leads by 1–67 ms; a line more than 250 ms *before* is a neighbouring turn and never taken), `user_prompt_length` (equal or +1) breaks a tie. Not joinable after a short hold (5 s, `TRACEROOST_CLAUDE_JOIN_HOLD_MS`) → derived `claude:interaction:<session.id>:<start ms>`, never merged by guesswork |
 | Codex rollout + OTEL | opens at a `user_message` (walked back over its bookkeeping lines); a `user_message` with the running turn's id opens nothing | `turn_id` (task_started / turn_context; OTEL `turn.id` / `turn_id`), exact. No turn id: derived (rollout id + prompt timestamp) |
 | Copilot Chat (`.jsonl` / `.json`) | one request | `requestId`, exact for the log. Copilot OTEL keeps its own exact key (the invoke_agent span id): log ↔ OTEL id equality is unverified, so no cross-source merge |
-| Copilot CLI, OpenCode, Cursor CLI, Antigravity CLI | one prompt (`user.message` / user message / `role: user` line / `USER_INPUT` step) | derived: conversation id + the opening record's own id, or its exact timestamp (Cursor: its position, since the format has neither; Antigravity: its step index) |
+| Copilot CLI, OpenCode, Cursor CLI, Antigravity CLI | one prompt (`user.message` / user message / `role: user` line / `USER_INPUT` step) | derived: conversation id + the opening record's own id, or its exact timestamp (Cursor: its position, since the format has no ids and only minute-precision prompt times; Antigravity: its step index) |
 
 Derived keys carry `derived: true`. Subagent transcripts (`<session>/subagents/agent-*.jsonl`) never get a key: their usage, tool calls and files fold into the parent turn (the turn whose promptId they carry, else the last one started before them), which records `subagentCount`, matching OTEL, which counts subagent calls under the parent interaction. So the `agent` initiator no longer comes from Claude subagents. The conversation marker groups a conversation's turns by `conversationId` (the transcript / rollout / chat id).
 

@@ -49,7 +49,8 @@ export const LOG_FILE_STATE_FILENAME = 'log-file-state.json'
  *    compacted log or a re-sent prompt put every later update on the wrong request, and the
  *    current format's prompt tokens and served model were never read. OpenCode: a multi-step
  *    message counted only its last step, older records counted reasoning twice, subagent sessions
- *    were left out, and OpenCode 2.x's own tables were never read. Those files are read again,
+ *    were left out, and OpenCode 2.x's own tables were never read. Cursor CLI: every turn started
+ *    at the file's creation, though each prompt is stamped with its time. Those files are read again,
  *    keeping their recorded keys, so a request a Copilot Chat log no longer holds is retired.
  */
 export const LOG_FILE_STATE_VERSION = 10
@@ -62,6 +63,8 @@ const CODEX_ROLLOUT = /[\\/]rollout-[^\\/]*\.jsonl$/
 const COPILOT_CHAT = /[\\/](?:chatSessions|emptyWindowChatSessions)[\\/][^\\/]+\.jsonl?$/
 /** OpenCode's database. */
 const OPENCODE_DB = /[\\/]opencode\.db$/
+/** A Cursor CLI transcript: `.../agent-transcripts/<id>/<id>.jsonl`. */
+const CURSOR_TRANSCRIPT = /[\\/]agent-transcripts[\\/][^\\/]+[\\/][^\\/]+\.jsonl$/
 
 export function readLogFileState(storageDir: string, log?: (msg: string) => void): { version: number; files: Record<string, FileState> } {
   const file = path.join(storageDir, LOG_FILE_STATE_FILENAME)
@@ -133,7 +136,7 @@ export function restoreLogFileState(lr: LogReader, storageDir: string, retention
       const roots = claudeProjectsRoots()
       forget(filePath => isClaudeTranscriptPath(filePath, roots))
     }
-    if (version < 10) reread(filePath => COPILOT_CLI_EVENTS.test(filePath) || COPILOT_CHAT.test(filePath) || OPENCODE_DB.test(filePath))
+    if (version < 10) reread(filePath => COPILOT_CLI_EVENTS.test(filePath) || COPILOT_CHAT.test(filePath) || OPENCODE_DB.test(filePath) || CURSOR_TRANSCRIPT.test(filePath))
   }
   lr.importFileState(files)
   return forgotten

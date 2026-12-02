@@ -2173,11 +2173,14 @@ export class LogReader {
   /** Reads a Cursor CLI transcript, one result per turn — see the doc comment at the top of this
    *  file and ARCHITECTURE.md's "Cursor CLI — transcript log" for exactly what this format does
    *  and doesn't contain. A turn opens at each `role: 'user'` line (those persist across a `--resume`, unlike
-   *  `turn_ended`). The format has no record ids and no timestamps, so a turn's derived key is the
-   *  session id plus the turn's position among the file's prompts (stable for this append-only
-   *  file), and every turn's times fall back to the file's birthtime — only the last turn ends at
-   *  its mtime. No token/usage data, model name, or tool-call success signal exists on disk; those
-   *  stay honest gaps (0 / unknown), never guessed. */
+   *  `turn_ended`). The format has no record ids, so a turn's derived key is the session id plus
+   *  the turn's position among the file's prompts (stable for this append-only file). Its only
+   *  clock is the `<timestamp>` Cursor adds to a prompt (local wall-clock minute and UTC offset,
+   *  see cursorPromptTimeMs): a turn starts there (the first at the file's birthtime when that is
+   *  within two minutes after it, being more precise), a turn without one where the turn before it did, and a turn
+   *  ends where the next starts; the last ends at the file's mtime. No token/usage data, model
+   *  name, or tool-call success signal exists on disk; those stay honest gaps (0 / unknown), never
+   *  guessed. */
   private _parseCursorFile(filePath: string): LogSessionResult[] {
     const rawLines = this._readNewLines(filePath)
     if (!rawLines) return []
@@ -2187,6 +2190,7 @@ export class LogReader {
     interface Turn {
       userRequest: string; totalToolCalls: number; toolCounts: Record<string, number>
       filesRead: Set<string>; filesChanged: Set<string>; filesWritten: Set<string>; timeline: TimelineEntry[]
+      promptMs?: number
     }
     const newTurn = (): Turn => ({ userRequest: '', totalToolCalls: 0, toolCounts: {}, filesRead: new Set(), filesChanged: new Set(), filesWritten: new Set(), timeline: [] })
     const turns: Turn[] = []
@@ -2216,9 +2220,9 @@ export class LogReader {
         const turn = turns.length === 0 && leading ? leading : newTurn()
         turns.push(turn)
         const text = _extractTextContent(content)
+        if (turn.promptMs === undefined) turn.promptMs = cursorPromptTimeMs(text)
         if (!turn.userRequest && text) {
-          // The first user turn wraps the actual prompt in <user_query> tags, alongside a
-          // human-prose <timestamp> block that isn't machine-parseable — strip both, keep the query.
+          // The prompt is wrapped in <user_query> tags, beside the <timestamp> block (read above).
           const match = text.match(/<user_query>\s*([\s\S]*?)\s*<\/user_query>/)
           turn.userRequest = (match ? match[1] : text).trim()
         }
@@ -2262,15 +2266,24 @@ export class LogReader {
 
     let stat: fs.Stats
     try { stat = fs.statSync(filePath) } catch { return [] }
-    // No per-line timestamps exist in this format at all — bounds fall back to file
-    // birthtime/mtime (birthtime can read as 0 on some filesystems, hence the fallback to mtime).
-    const startMs = stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.mtimeMs
-    const endMs = Math.max(startMs, stat.mtimeMs)
-    const firstTimestamp = new Date(startMs).toISOString()
+    // birthtime can read as 0 on some filesystems, hence the fallback to mtime.
+    const fileStartMs = stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.mtimeMs
+    const starts: number[] = []
+    turns.forEach((turn, i) => {
+      const prompt = turn.promptMs
+      // The stamp is the prompt's minute, and the file is written as the prompt is sent, so a
+      // birthtime just after the stamp (a prompt sent late in its minute lands in the next) is the
+      // more precise start.
+      if (prompt !== undefined) starts.push(i === 0 && fileStartMs >= prompt && fileStartMs < prompt + 120_000 ? fileStartMs : prompt)
+      else starts.push(i === 0 ? fileStartMs : starts[i - 1])
+    })
+    const fileEndMs = Math.max(starts[starts.length - 1], stat.mtimeMs)
 
     return turns.map((turn, i) => {
       const isLast = i === turns.length - 1
-      const card = _buildCard(derivedTraceKey('cursor', sessionId, `#${i}`), 'cursor', 'cursor-agent', firstTimestamp, isLast ? new Date(endMs).toISOString() : firstTimestamp, {
+      const startMs = starts[i]
+      const endMs = isLast ? fileEndMs : Math.max(startMs, starts[i + 1])
+      const card = _buildCard(derivedTraceKey('cursor', sessionId, `#${i}`), 'cursor', 'cursor-agent', new Date(startMs).toISOString(), new Date(endMs).toISOString(), {
         totalInput: 0, totalOutput: 0, totalCacheRead: 0, totalCacheCreate: 0,
         peakContextPerTurn: 0, turns: 1, totalToolCalls: turn.totalToolCalls, toolCounts: turn.toolCounts,
         filesRead: turn.filesRead, filesChanged: turn.filesChanged, filesWritten: turn.filesWritten,
@@ -3017,6 +3030,23 @@ export function codexTurnRanges(parsed: unknown[]): CodexTurnRange[] {
 
 /** Copilot Chat's workspace: the sibling workspace.json two levels up
  *  (workspaceStorage/<hash>/workspace.json), '' for a no-folder or untitled window. */
+const MONTH_INDEX: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 }
+
+/** The time in a Cursor prompt's `<timestamp>Friday, Sep 18, 2026, 7:06 PM (UTC-7)</timestamp>`
+ *  (local wall clock to the minute, and its UTC offset, which may carry minutes: `UTC+5:30`), as
+ *  epoch ms; undefined when the text has none. */
+export function cursorPromptTimeMs(text: string): number | undefined {
+  const m = /<timestamp>\s*[A-Za-z]+,\s+([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{1,2}),\s+(\d{4}),\s+(\d{1,2}):(\d{2})\s*([AaPp][Mm])\s*\(UTC(?:\s*([+-])(\d{1,2})(?::(\d{2}))?)?\)\s*<\/timestamp>/.exec(text)
+  if (!m) return undefined
+  const month = MONTH_INDEX[m[1].toLowerCase()]
+  const hour12 = Number(m[4])
+  if (month === undefined || hour12 < 1 || hour12 > 12) return undefined
+  const hour = (hour12 % 12) + (m[6].toLowerCase() === 'pm' ? 12 : 0)
+  const offsetMin = m[7] ? (m[7] === '-' ? -1 : 1) * (Number(m[8]) * 60 + Number(m[9] ?? 0)) : 0
+  const ms = Date.UTC(Number(m[3]), month, Number(m[2]), hour, Number(m[5])) - offsetMin * 60_000
+  return Number.isFinite(ms) ? ms : undefined
+}
+
 function _vscodeChatWorkspace(chatFilePath: string): string {
   try {
     const wj = JSON.parse(fs.readFileSync(path.join(path.dirname(chatFilePath), '..', 'workspace.json'), 'utf-8')) as Record<string, unknown>
