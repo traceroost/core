@@ -20,6 +20,7 @@ import { claudeUsageRows } from './claudeUsageLines'
  *   (VS Code-   %APPDATA%\<IDE>\User\workspaceStorage\<hash>\chatSessions\<uuid>.jsonl
  *   family IDE) ~/.config/<IDE>/User/workspaceStorage/<hash>/chatSessions/<uuid>.jsonl
  *               where <IDE> is any VS Code-family IDE (see VSCODE_FAMILY_IDE_NAMES)
+ *               and, for windows with no folder open, .../User/globalStorage/emptyWindowChatSessions/<uuid>.jsonl
  *
  *   Cursor CLI   ~/.cursor/projects/<sanitized-workspace>/agent-transcripts/<uuid>/<uuid>.jsonl
  *   (cursor-     %APPDATA%\Cursor\projects\...  (Windows, unconfirmed — mirrors Claude's convention)
@@ -325,6 +326,25 @@ function copilotSessionStateDir(): string | null {
   return candidates.find(d => { try { return fs.statSync(d).isDirectory() } catch { return false } }) ?? null
 }
 
+/** Every directory Copilot Chat writes chat logs to: each workspace's chatSessions, and the
+ *  chats of windows with no folder open (globalStorage/emptyWindowChatSessions; newer builds use
+ *  workspaceStorage/no-workspace/chatSessions, covered by the first). */
+function vscodeFamilyChatSessionDirs(): string[] {
+  const dirs: string[] = []
+  for (const root of vscodeFamilyWorkspaceStorageRoots()) {
+    try {
+      for (const hashDir of fs.readdirSync(root)) dirs.push(path.join(root, hashDir, 'chatSessions'))
+    } catch { /* root not accessible */ }
+  }
+  for (const root of vscodeFamilyGlobalStorageRoots()) dirs.push(path.join(root, 'emptyWindowChatSessions'))
+  return dirs
+}
+
+/** globalStorage beside each existing workspaceStorage root. */
+function vscodeFamilyGlobalStorageRoots(): string[] {
+  return vscodeFamilyWorkspaceStorageRoots().map(r => path.join(path.dirname(r), 'globalStorage'))
+}
+
 function vscodeFamilyWorkspaceStorageRoots(): string[] {
   // Returns all existing workspaceStorage directories across every known
   // VS Code-family IDE (see VSCODE_FAMILY_IDE_NAMES). Copilot Chat and other
@@ -616,24 +636,19 @@ export class LogReader {
     // Two file formats exist: <uuid>.jsonl (delta log, newer) and <uuid>.json (full snapshot, older).
     // Prefer .jsonl; skip a .json file when a .jsonl sibling exists for the same session UUID.
     // Build a Set from the directory listing to avoid per-file fs.existsSync calls.
-    for (const root of vscodeFamilyWorkspaceStorageRoots()) {
-      try {
-        for (const hashDir of fs.readdirSync(root)) {
-          const chatDir = path.join(root, hashDir, 'chatSessions')
-          let names: string[]
-          try { names = fs.readdirSync(chatDir) } catch { continue }
-          const jsonlIds = new Set(names.filter(n => n.endsWith('.jsonl')).map(n => n.slice(0, -6)))
-          for (const name of names) {
-            if (name.endsWith('.jsonl')) {
-              const f = path.join(chatDir, name)
-              try { entries.push({ filePath: f, mtimeMs: fs.statSync(f).mtimeMs, agentKey: 'copilot_vscode' }) } catch { /* skip */ }
-            } else if (name.endsWith('.json') && !jsonlIds.has(name.slice(0, -5))) {
-              const f = path.join(chatDir, name)
-              try { entries.push({ filePath: f, mtimeMs: fs.statSync(f).mtimeMs, agentKey: 'copilot_vscode_json' }) } catch { /* skip */ }
-            }
-          }
+    for (const chatDir of vscodeFamilyChatSessionDirs()) {
+      let names: string[]
+      try { names = fs.readdirSync(chatDir) } catch { continue }
+      const jsonlIds = new Set(names.filter(n => n.endsWith('.jsonl')).map(n => n.slice(0, -6)))
+      for (const name of names) {
+        if (name.endsWith('.jsonl')) {
+          const f = path.join(chatDir, name)
+          try { entries.push({ filePath: f, mtimeMs: fs.statSync(f).mtimeMs, agentKey: 'copilot_vscode' }) } catch { /* skip */ }
+        } else if (name.endsWith('.json') && !jsonlIds.has(name.slice(0, -5))) {
+          const f = path.join(chatDir, name)
+          try { entries.push({ filePath: f, mtimeMs: fs.statSync(f).mtimeMs, agentKey: 'copilot_vscode_json' }) } catch { /* skip */ }
         }
-      } catch { /* root not accessible */ }
+      }
     }
 
     // OpenCode — one entry per data dir (the DB file itself is the tracked unit)
@@ -700,6 +715,7 @@ export class LogReader {
       ...codexSessionsDirs(),
       ...((() => { const d = copilotSessionStateDir(); return d ? [d] : [] })()),
       ...vscodeFamilyWorkspaceStorageRoots(),
+      ...vscodeFamilyGlobalStorageRoots().map(r => path.join(r, 'emptyWindowChatSessions')).filter(d => { try { return fs.statSync(d).isDirectory() } catch { return false } }),
       ...openCodeDataDirs(),
       ...cursorAgentProjectsDirs(),
       ...antigravityCliRoots(),
@@ -1538,25 +1554,20 @@ export class LogReader {
 
   private _scanCopilotVSCode(): LogSessionResult[] {
     const results: LogSessionResult[] = []
-    for (const root of vscodeFamilyWorkspaceStorageRoots()) {
-      try {
-        for (const hashDir of fs.readdirSync(root)) {
-          const chatDir = path.join(root, hashDir, 'chatSessions')
-          let names: string[]
-          try { names = fs.readdirSync(chatDir) } catch { continue }
-          const jsonlIds = new Set(names.filter(n => n.endsWith('.jsonl')).map(n => n.slice(0, -6)))
-          for (const name of names) {
-            if (name.endsWith('.jsonl')) {
-              const filePath = path.join(chatDir, name)
-              results.push(...this._processFileMulti(filePath, () => this._parseCopilotVSCodeFile(filePath)))
-            } else if (name.endsWith('.json') && !jsonlIds.has(name.slice(0, -5))) {
-              const filePath = path.join(chatDir, name)
-              const sessionId = path.basename(filePath, '.json')
-              results.push(...this._processFileMulti(filePath, () => this._parseCopilotVSCodeJsonFile(filePath, sessionId)))
-            }
-          }
+    for (const chatDir of vscodeFamilyChatSessionDirs()) {
+      let names: string[]
+      try { names = fs.readdirSync(chatDir) } catch { continue }
+      const jsonlIds = new Set(names.filter(n => n.endsWith('.jsonl')).map(n => n.slice(0, -6)))
+      for (const name of names) {
+        if (name.endsWith('.jsonl')) {
+          const filePath = path.join(chatDir, name)
+          results.push(...this._processFileMulti(filePath, () => this._parseCopilotVSCodeFile(filePath)))
+        } else if (name.endsWith('.json') && !jsonlIds.has(name.slice(0, -5))) {
+          const filePath = path.join(chatDir, name)
+          const sessionId = path.basename(filePath, '.json')
+          results.push(...this._processFileMulti(filePath, () => this._parseCopilotVSCodeJsonFile(filePath, sessionId)))
         }
-      } catch { /* root not accessible */ }
+      }
     }
     return results
   }
@@ -1565,13 +1576,16 @@ export class LogReader {
    *  this format's turn, keyed by its own `requestId` (traceKey('copilot', requestId)); a request
    *  with none gets a derived key from the chat id plus its timestamp. A `kind: 1` update
    *  (e.g. `k: ["requests", N, "completionTokens"]`) addresses request N by its position in the
-   *  *whole session's* requests array, so requests are numbered in push order across the file.
-   *  completionTokens appears in three formats depending on VS Code / Copilot Chat version:
-   *    Format A (current):  kind=1, k=["requests", N, "completionTokens"], v=number
-   *    Format B (current):  embedded in the kind=2 push object as req.completionTokens
-   *    Format C (pre-mid-2026): kind=1, k=["requests", N, "result"], v.usage.completionTokens
-   *      (Format C also carries v.usage.promptTokens — per-turn input tokens.)
-   *  A later kind=1 value (the streaming-final one) wins over Format B. */
+   *  *whole session's* requests array, so requests are numbered as VS Code holds them (a push
+   *  with `i` first cuts the array to `i` requests; a kind=0 line restarts from its requests).
+   *  Tokens, per request:
+   *    completionTokens: the request's output over all its model calls (kind=1 set, or in the
+   *      pushed request; the later value wins). Format C (pre-mid-2026) had it, and
+   *      promptTokens, in result.usage.
+   *    promptTokens: the most recent model call's prompt only, so a lower bound on input.
+   *    modelTotals: input, cached and output summed over every model call (agent host
+   *      sessions only); used instead of the two above when present.
+   *  result.metadata.resolvedModel names the model that served an `auto` request. */
   private _parseCopilotVSCodeFile(filePath: string): LogSessionResult[] {
     const lines = this._readNewLines(filePath)
     if (!lines) return []
@@ -1579,13 +1593,19 @@ export class LogReader {
 
     interface Req {
       requestId: string; ts?: number; text: string; rendered: string; modelId: string
+      /** result.metadata.resolvedModel: the model that served an `auto` request. */
+      resolvedModel: string
       completion?: number; prompt?: number; elapsedMs?: number
+      /** Model calls the request made (result.metadata.toolCallRounds). */
+      rounds?: number
+      /** Whole-request totals over every model call (usage.modelTotals; agent host sessions). */
+      totals?: { input: number; cached: number; output: number }
       /** toolCallId → toolId. A call is written again each time its state changes, so it is
        *  counted by id, not by occurrence. */
       tools: Map<string, string>
       filesChanged: Set<string>
     }
-    const reqs: Req[] = []
+    let reqs: Req[] = []
     let sessionCreatedMs = 0
     let model = ''
     const parsed = lines.map(parseLogLine)
@@ -1608,14 +1628,73 @@ export class LogReader {
         }
       }
     }
+    // One property of a request, whether it came in the request object or a later kind=1 set.
+    const setReqField = (req: Req, key: unknown, v: unknown) => {
+      switch (key) {
+        case 'completionTokens': if (typeof v === 'number') req.completion = v; break
+        // The most recent model call's prompt only, not the request's total.
+        case 'promptTokens': if (typeof v === 'number') req.prompt = v; break
+        case 'modelTotals': req.totals = copilotChatModelTotals(v) ?? req.totals; break
+        case 'modelId': if (typeof v === 'string') req.modelId = v.replace(/^copilot\//, ''); break
+        case 'elapsedMs': if (typeof v === 'number' && req.elapsedMs === undefined) req.elapsedMs = v; break
+        case 'response': absorbResponse(req, v); break
+        case 'result': {
+          if (!v || typeof v !== 'object') break
+          const result = v as Record<string, unknown>
+          // Format C (before mid-2026): usage on the result.
+          const usage = result['usage'] as Record<string, number> | undefined
+          if (typeof usage?.['completionTokens'] === 'number') req.completion = usage['completionTokens']
+          if (typeof usage?.['promptTokens'] === 'number') req.prompt = usage['promptTokens']
+          const timings = result['timings'] as Record<string, unknown> | undefined
+          if (typeof timings?.['totalElapsed'] === 'number') req.elapsedMs = timings['totalElapsed']
+          const meta = result['metadata'] as Record<string, unknown> | undefined
+          if (typeof meta?.['resolvedModel'] === 'string' && meta['resolvedModel']) req.resolvedModel = meta['resolvedModel']
+          if (req.prompt === undefined && typeof meta?.['promptTokens'] === 'number') req.prompt = meta['promptTokens']
+          if (Array.isArray(meta?.['toolCallRounds']) && meta['toolCallRounds'].length > 0) req.rounds = meta['toolCallRounds'].length
+          // renderedUserMessage: fallback when message.text isn't available
+          const rendered = meta?.['renderedUserMessage'] as Array<Record<string, unknown>> | undefined
+          if (Array.isArray(rendered) && !req.rendered) {
+            for (const chunk of rendered) {
+              if (chunk?.['type'] === 1 && typeof chunk['text'] === 'string') {
+                req.rendered = _extractVSCodeCopilotUserText(chunk['text'])
+                if (req.rendered) break
+              }
+            }
+          }
+          break
+        }
+      }
+    }
+    const makeReq = (raw: unknown): Req => {
+      const r = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+      const msg = r['message'] as Record<string, unknown> | undefined
+      const req: Req = {
+        requestId: typeof r['requestId'] === 'string' ? r['requestId'] : '',
+        ts: typeof r['timestamp'] === 'number' ? r['timestamp'] : undefined,
+        // message.text is the raw user prompt — much cleaner than renderedUserMessage.
+        text: typeof msg?.['text'] === 'string' ? (msg['text'] as string).trim() : '',
+        rendered: '', modelId: '', resolvedModel: '',
+        tools: new Map(),
+        filesChanged: new Set(),
+      }
+      for (const key of ['modelId', 'completionTokens', 'promptTokens', 'modelTotals', 'result', 'elapsedMs', 'response']) {
+        if (key in r) setReqField(req, key, r[key])
+      }
+      return req
+    }
+    const makeReqs = (v: unknown): Req[] => Array.isArray(v) ? v.map(makeReq) : []
+
+    // The log replays VS Code's operations on the chat object: kind=0 the whole object (first, and
+    // again whenever VS Code compacts the log), kind=1 set the value at path k, kind=2 append v to
+    // the array at k after cutting it to `i` items when `i` is given, kind=3 delete k.
     parsed.forEach(e => {
-      if (e === undefined) return
+      if (e === undefined || e === null || typeof e !== 'object') return
       const entry = e as Record<string, unknown>
       const kind = entry['kind'] as number | undefined
-      const k = entry['k']
+      const k = Array.isArray(entry['k']) ? entry['k'] as unknown[] : undefined
       const v = entry['v']
+      const cut = typeof entry['i'] === 'number' && entry['i'] >= 0 ? entry['i'] : undefined
 
-      // kind=0: initial session snapshot
       if (kind === 0 && v && typeof v === 'object') {
         const sv = v as Record<string, unknown>
         if (typeof sv['creationDate'] === 'number') sessionCreatedMs = sv['creationDate']
@@ -1624,58 +1703,33 @@ export class LogReader {
         const meta = selModel?.['metadata'] as Record<string, unknown> | undefined
         if (typeof meta?.['family'] === 'string') model = meta['family']
         else if (typeof selModel?.['id'] === 'string') model = selModel['id']
+        reqs = makeReqs(sv['requests'])
+        return
       }
+      if (!k || k[0] !== 'requests') return
 
-      // kind=2 push to 'requests' — new request(s). k must be exactly ['requests'];
-      // k=['requests', N, 'response'] are sub-array pushes for a request's response entries.
-      if (kind === 2 && Array.isArray(k) && k.length === 1 && k[0] === 'requests' && Array.isArray(v)) {
-        for (const r of v as Array<Record<string, unknown>>) {
-          const msg = r?.['message'] as Record<string, unknown> | undefined
-          reqs.push({
-            requestId: typeof r?.['requestId'] === 'string' ? r['requestId'] : '',
-            ts: typeof r?.['timestamp'] === 'number' ? r['timestamp'] : undefined,
-            // message.text is the raw user prompt — much cleaner than renderedUserMessage.
-            text: typeof msg?.['text'] === 'string' ? (msg['text'] as string).trim() : '',
-            rendered: '',
-            modelId: typeof r?.['modelId'] === 'string' ? (r['modelId'] as string).replace(/^copilot\//, '') : '',
-            completion: typeof r?.['completionTokens'] === 'number' ? r['completionTokens'] : undefined,
-            tools: new Map(),
-            filesChanged: new Set(),
-          })
-          absorbResponse(reqs[reqs.length - 1], r?.['response'])
-        }
+      if (k.length === 1) {
+        if (kind === 2) {
+          if (cut !== undefined) reqs.length = Math.min(reqs.length, cut)
+          reqs.push(...makeReqs(v))
+        } else if (kind === 1) reqs = makeReqs(v)
+        else if (kind === 3) reqs = []
+        return
       }
-
-      if (kind === 2 && Array.isArray(k) && k.length === 3 && k[0] === 'requests' && typeof k[1] === 'number' && k[2] === 'response') {
-        const req = reqs[k[1]]
-        if (req) absorbResponse(req, v)
+      if (typeof k[1] !== 'number') return
+      const idx = k[1]
+      if (k.length === 2) {
+        // The whole request replaced (kind=1) or deleted (kind=3).
+        if (kind === 1 && idx >= 0 && idx <= reqs.length) reqs[idx] = makeReq(v)
+        return
       }
-
-      // kind=1 sets on a specific request key (Format A/C, or late-arriving streaming final value)
-      if (kind === 1 && Array.isArray(k) && k[0] === 'requests' && typeof k[1] === 'number') {
-        const req = reqs[k[1] as number]
-        if (!req) return
-        if (k[2] === 'completionTokens' && typeof v === 'number') req.completion = v
-        if (k[2] === 'result' && v && typeof v === 'object') {
-          const result = v as Record<string, unknown>
-          const usage = result['usage'] as Record<string, number> | undefined
-          if (typeof usage?.['completionTokens'] === 'number') req.completion = usage['completionTokens']
-          if (typeof usage?.['promptTokens'] === 'number') req.prompt = usage['promptTokens']
-          const timings = result['timings'] as Record<string, unknown> | undefined
-          if (typeof timings?.['totalElapsed'] === 'number') req.elapsedMs = timings['totalElapsed']
-          // renderedUserMessage: fallback when message.text isn't available
-          const meta = result['metadata'] as Record<string, unknown> | undefined
-          const rendered = meta?.['renderedUserMessage'] as Array<Record<string, unknown>> | undefined
-          if (rendered && !req.rendered) {
-            for (const chunk of rendered) {
-              if (chunk['type'] === 1 && typeof chunk['text'] === 'string') {
-                req.rendered = _extractVSCodeCopilotUserText(chunk['text'])
-                if (req.rendered) break
-              }
-            }
-          }
-        }
-      }
+      const req = reqs[idx]
+      if (!req) return
+      if (k.length === 3 && k[2] === 'response' && kind === 2) {
+        // A cut response is rewritten from `i` with the parts' newer states; tools are counted by
+        // call id and files as a set, so nothing is counted twice.
+        absorbResponse(req, v)
+      } else if (k.length === 3 && kind === 1) setReqField(req, k[2], v)
     })
 
     const baseSessionId = path.basename(filePath, '.jsonl')
@@ -1690,13 +1744,17 @@ export class LogReader {
       const endTs = new Date(startMs + Math.max(0, req.elapsedMs ?? 0)).toISOString()
       const toolCounts: Record<string, number> = {}
       for (const toolId of req.tools.values()) toolCounts[toolId] = (toolCounts[toolId] ?? 0) + 1
-      const card = _buildCard(key, 'copilot', req.modelId || model || 'copilot', startTs, endTs, {
-        totalInput: req.prompt ?? 0,
-        totalOutput: req.completion ?? 0,
-        totalCacheRead: 0,
+      const reqModel = (req.modelId && req.modelId !== 'auto' ? req.modelId : req.resolvedModel || req.modelId) || model || 'copilot'
+      // modelTotals sums every model call; without it, the last call's prompt is all there is.
+      const t = req.totals
+      const answered = req.completion !== undefined || t !== undefined
+      const card = _buildCard(key, 'copilot', reqModel, startTs, endTs, {
+        totalInput: t ? t.input : req.prompt ?? 0,
+        totalOutput: t ? t.output : req.completion ?? 0,
+        totalCacheRead: t ? t.cached : 0,
         totalCacheCreate: 0,
         peakContextPerTurn: 0,
-        turns: req.completion !== undefined ? 1 : 0,
+        turns: answered ? req.rounds ?? 1 : 0,
         totalToolCalls: req.tools.size,
         toolCounts,
         filesRead: new Set(),
@@ -1709,7 +1767,7 @@ export class LogReader {
       }, workspace)
       card.conversationId = baseSessionId
       if (!req.requestId) card.derived = true
-      card.sourceRank = req.completion !== undefined ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
+      card.sourceRank = answered ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
       results.push({ workspace, card })
     })
     return results
@@ -2847,6 +2905,26 @@ export function tokenUsage(raw: unknown): Record<string, number> | undefined {
  *  input it is given. This is the fresh part. */
 function copilotFreshInput(usage: Record<string, number>): number {
   return Math.max(0, (usage['inputTokens'] ?? 0) - (usage['cacheReadTokens'] ?? 0) - (usage['cacheWriteTokens'] ?? 0))
+}
+
+/** A Copilot Chat request's `modelTotals` (every model call it made, subagents included) summed
+ *  over models: `input` is the uncached part. The Copilot engine counts the cached part inside
+ *  inputTokens and the Claude agent SDK outside it; an input below its cached count can only be
+ *  the latter. */
+export function copilotChatModelTotals(raw: unknown): { input: number; cached: number; output: number } | undefined {
+  if (!Array.isArray(raw)) return undefined
+  let input = 0, cached = 0, output = 0, found = false
+  for (const m of raw) {
+    if (!m || typeof m !== 'object') continue
+    const r = m as Record<string, unknown>
+    const num = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x > 0 ? x : 0
+    const inp = num(r['inputTokens']), cr = num(r['cachedTokens'])
+    input += inp >= cr ? inp - cr : inp
+    cached += cr
+    output += num(r['outputTokens'])
+    found = true
+  }
+  return found ? { input, cached, output } : undefined
 }
 
 /** What one session.shutdown rollup adds over the previous one for the same model. Each holds the
