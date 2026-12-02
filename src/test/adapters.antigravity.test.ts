@@ -9,7 +9,7 @@ import { classifyRecord, observeAntigravity, observeRecords } from '../adapters/
 import { adapterForLogKey, agentKeyLabel } from '../adapters/registry'
 import { lookupRates, normalizeCostKey } from '../pricing'
 
-// SYNTHETIC: every blob here is encoded in the test from the field numbers agentsview recorded
+// SYNTHETIC: every blob here is encoded in the test from the third-party field numbers
 // (src/adapters/antigravity/proto.ts). No real agy capture exists.
 
 suite('Antigravity protobuf walker', () => {
@@ -69,7 +69,7 @@ suite('Antigravity gen_metadata / executor_metadata', () => {
   const genBlob = (usage: EncodeField[], extra: EncodeField[] = [], steps = [1, 2]) =>
     encodeProto([[1, [[4, usage], ...extra]], [2, { packed: steps }]])
 
-  test('the minimal row agentsview builds: tokens, display name, step indices', () => {
+  test('a minimal generation row: tokens, display name, step indices', () => {
     const g = decodeGeneration(genBlob([[1, 1020], [2, 2400], [3, 180]], [[21, 'Test Gemini 3.5']]))!
     assert.deepStrictEqual(g, { usage: { input: 2400, output: 180, cacheRead: 0 }, model: 'Test Gemini 3.5', displayName: true, stepIndices: [1, 2] })
   })
@@ -120,7 +120,7 @@ suite('Antigravity gen_metadata / executor_metadata', () => {
     assert.strictEqual(executorModelFor(ex, 11), null)
   })
 
-  test('resolveModel follows agentsview: display name wins, only -exp-b is stripped, effort must agree', () => {
+  test('resolveModel: display name wins, only -exp-b is stripped, effort must agree', () => {
     assert.strictEqual(resolveModel('gemini-3.7-flash', false, 'gemini-3.7-flash-high'), 'gemini-3.7-flash-high')
     assert.strictEqual(resolveModel('gemini-3.7-flash-exp-b', false, 'gemini-3.7-flash-high'), 'gemini-3.7-flash-high')
     assert.strictEqual(resolveModel('claude-sonnet-4-6', false, 'gemini-3.7-flash-high'), 'claude-sonnet-4-6')

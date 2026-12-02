@@ -200,7 +200,7 @@ function collectCursorTranscriptFiles(): string[] {
 
 /** Antigravity CLI (`agy`) roots: `~/.gemini/antigravity-cli/` on every OS (agy resolves it from
  *  the home directory, `%USERPROFILE%` on Windows). Override: ANTIGRAVITY_CLI_DIR (comma-separated
- *  roots — the name agentsview uses; agy itself has no relocation variable on record). Only the
+ *  roots, a name other tools already use; agy itself has no relocation variable on record). Only the
  *  CLI's tree: the Antigravity app/IDE trees (`~/.gemini/antigravity`, `antigravity-ide`) and the
  *  `antigravity-backup` copy are never read. */
 function antigravityCliRoots(): string[] {
@@ -3151,8 +3151,7 @@ const AGY_ENVELOPE_RE = /^<USER_REQUEST>([\s\S]*)<\/USER_REQUEST>\s*<ADDITIONAL_
 
 /** A `USER_INPUT` step's prompt without agy's injected envelope — `<USER_REQUEST>…</USER_REQUEST>`
  *  then `<ADDITIONAL_METADATA>…</ADDITIONAL_METADATA>` and an optional
- *  `<USER_SETTINGS_CHANGE>…</USER_SETTINGS_CHANGE>`, the whole string and nothing else (agentsview's
- *  antigravityCLIUserRequestRegex). Only the envelope's framing newlines are removed. An incomplete
+ *  `<USER_SETTINGS_CHANGE>…</USER_SETTINGS_CHANGE>`, the whole string and nothing else. Only the envelope's framing newlines are removed. An incomplete
  *  envelope, literal tags inside a prompt, or an empty request keep the original text. */
 export function stripAntigravityEnvelope(s: string): string {
   const m = AGY_ENVELOPE_RE.exec(s.trim())
@@ -3179,8 +3178,8 @@ function antigravityArgPath(args: Record<string, unknown>, keys: readonly string
   return undefined
 }
 
-/** Files one Antigravity tool call names, by tool and argument key — agentsview's observed names
- *  (best-effort: not confirmed for every agy version; README lists them to verify). `list_dir`
+/** Files one Antigravity tool call names, by tool and argument key, as third-party evidence
+ *  observed them (best-effort: not confirmed for every agy version; README lists them to verify). `list_dir`
  *  names a directory, not a file, so it records nothing. */
 export function antigravityToolFiles(name: string, args: Record<string, unknown>): { read?: string; changed?: string; written?: string; searched?: string } {
   switch (name) {

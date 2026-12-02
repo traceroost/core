@@ -164,8 +164,8 @@ export function observeOpenCodeDb(db: SqlExec): FileObservation {
 
 /** The Antigravity conversation database's schema fingerprint: sha256 over every
  *  `sqlite_master.sql` row (ordered by type, name), each followed by a newline, then
- *  `PRAGMA user_version` and a newline — agentsview's antigravity_version.go recipe, so the known
- *  fingerprints it published apply. Null when the schema can't be read. */
+ *  `PRAGMA user_version` and a newline, the same recipe the third-party record of agy versions
+ *  used, so its known fingerprints apply. Null when the schema can't be read. */
 export function antigravitySchemaFingerprint(db: SqlExec): string | null {
   try {
     const rows = db.exec(`SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type, name`)[0]?.values ?? []

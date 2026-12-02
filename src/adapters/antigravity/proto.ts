@@ -4,12 +4,12 @@
  * `gen_metadata.data` (token usage and model per generation) and `executor_metadata.data` (the
  * effort-qualified model the user picked).
  *
- * There is no published .proto. The field numbers below are third-party evidence: agentsview read
- * them from the FileDescriptorProto records embedded in official agy 1.1.16 / 1.1.24 binaries and
+ * There is no published .proto. The field numbers below are third-party evidence, read
+ * from the FileDescriptorProto records embedded in official agy 1.1.16 / 1.1.24 binaries and
  * cross-checked them against real databases. TraceRoost has no real capture yet (README →
  * Antigravity is best-effort), so every decoder here is defensive: a malformed or unexpected blob
  * yields nothing rather than a wrong number, and token counts pass the same plausibility caps
- * agentsview uses before they are believed.
+ * before they are believed.
  *
  *   CortexStepGeneratorMetadata (gen_metadata.data)
  *     1  chat_model : ChatModelMetadata
@@ -111,7 +111,7 @@ export function nested(field: ProtoField | undefined): ProtoField[] | null {
 }
 
 /** A length-delimited field read as a model name: valid UTF-8, printable, at least one letter and
- *  at most 64 characters (agentsview's isPlausibleModelName — an older record can hold a nested
+ *  at most 64 characters (an older record can hold a nested
  *  message whose bytes happen to decode as text). Null otherwise. */
 export function modelString(field: ProtoField | undefined): string | null {
   if (!field || field.wire !== WIRE_BYTES || !field.bytes || field.bytes.length === 0 || field.bytes.length > 256) return null
@@ -143,7 +143,7 @@ export function repeatedVarints(fields: readonly ProtoField[], num: number): num
 
 // ── gen_metadata ─────────────────────────────────────────────────────────────
 
-/** Largest single token count (and input + output) believed — agentsview's maxPlausibleTokens: no
+/** Largest single token count (and input + output) believed: no
  *  real generation is millions of tokens, and a decoy submessage (a nanosecond latency, e.g.)
  *  can carry a large integer in the right field number. */
 export const MAX_PLAUSIBLE_TOKENS = 2_000_000
@@ -266,7 +266,7 @@ export function executorModelFor(executors: readonly AntigravityExecutor[], step
   return sorted.find(e => e.lastStepIdx >= stepIdx)?.modelName ?? null
 }
 
-/** A generation's model as the user chose it (agentsview's resolveAntigravityModelName): a display
+/** A generation's model as the user chose it: a display
  *  name stays as it is; otherwise the response model, with only `-exp-b` stripped, is matched
  *  against the covering executor's effort-qualified name and replaced by it when the bases agree.
  *  A response model that disagrees with the executor (another base, a different effort) is kept. */
