@@ -45,13 +45,23 @@ export const LOG_FILE_STATE_FILENAME = 'log-file-state.json'
  *    TTL split was never stored. Claude transcripts within retention are read again; keys are
  *    unchanged, so rows are rewritten in place (an OTEL row keeps its rank and takes the split
  *    from the re-read transcript, see DatabaseWriter._backfillFrom).
+ * 10: Copilot CLI: a resumed session's shutdown totals were added once per run. Copilot Chat: a
+ *    compacted log or a re-sent prompt put every later update on the wrong request, and the
+ *    current format's prompt tokens and served model were never read. OpenCode: a multi-step
+ *    message counted only its last step, older records counted reasoning twice, subagent sessions
+ *    were left out, and OpenCode 2.x's own tables were never read. Those files are read again,
+ *    keeping their recorded keys, so a request a Copilot Chat log no longer holds is retired.
  */
-export const LOG_FILE_STATE_VERSION = 9
+export const LOG_FILE_STATE_VERSION = 10
 
 /** A Copilot CLI session log: `<session-state>/<session id>/events.jsonl`. */
 const COPILOT_CLI_EVENTS = /[\\/]session-state[\\/][^\\/]+[\\/]events\.jsonl$/
 /** A Codex rollout: `<sessions>/YYYY/MM/DD/rollout-*.jsonl`. */
 const CODEX_ROLLOUT = /[\\/]rollout-[^\\/]*\.jsonl$/
+/** A Copilot Chat log or snapshot: `.../chatSessions/<id>.jsonl|.json` (or emptyWindowChatSessions). */
+const COPILOT_CHAT = /[\\/](?:chatSessions|emptyWindowChatSessions)[\\/][^\\/]+\.jsonl?$/
+/** OpenCode's database. */
+const OPENCODE_DB = /[\\/]opencode\.db$/
 
 export function readLogFileState(storageDir: string, log?: (msg: string) => void): { version: number; files: Record<string, FileState> } {
   const file = path.join(storageDir, LOG_FILE_STATE_FILENAME)
@@ -105,6 +115,16 @@ export function restoreLogFileState(lr: LogReader, storageDir: string, retention
       }
     }
   }
+  // Read again on the next pass, but keep the keys the last read produced, so a key the re-read no
+  // longer yields is retired (LogReader.takeRetiredKeys).
+  const reread = (match: (filePath: string) => boolean) => {
+    for (const [filePath, state] of Object.entries(files)) {
+      if (state.mtimeMs >= cutoffMs && match(filePath)) {
+        files[filePath] = { bytesRead: -1, mtimeMs: -1, ...(state.keys ? { keys: state.keys } : {}) }
+        forgotten++
+      }
+    }
+  }
   if (version < 6) forget(() => true)
   else {
     if (version < 7) forget(filePath => COPILOT_CLI_EVENTS.test(filePath))
@@ -113,6 +133,7 @@ export function restoreLogFileState(lr: LogReader, storageDir: string, retention
       const roots = claudeProjectsRoots()
       forget(filePath => isClaudeTranscriptPath(filePath, roots))
     }
+    if (version < 10) reread(filePath => COPILOT_CLI_EVENTS.test(filePath) || COPILOT_CHAT.test(filePath) || OPENCODE_DB.test(filePath))
   }
   lr.importFileState(files)
   return forgotten

@@ -204,7 +204,7 @@ suite('LogReader — OpenCode', () => {
     }
   })
 
-  test('excludes subagent sessions (parent_id set)', async () => {
+  test('a subagent session (parent_id set) is not a trace of its own', async () => {
     const db = createDb()
     db.run(OPENCODE_SCHEMA)
 

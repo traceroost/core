@@ -74,6 +74,8 @@ suite('adapters — observeOpenCodeDb', () => {
       if (pragma) return tables[pragma[1]] ? [{ columns: ['cid', 'name'], values: tables[pragma[1]].map((c, i) => [i, c]) }] : []
       if (sql.includes('FROM message GROUP BY')) return [{ columns: ['r', 'n'], values: groups['message'] ?? [] }]
       if (sql.includes('FROM part GROUP BY')) return [{ columns: ['t', 'n'], values: groups['part'] ?? [] }]
+      if (sql.includes('FROM session_message GROUP BY')) return [{ columns: ['t', 'n'], values: groups['session_message'] ?? [] }]
+      if (sql.includes('FROM session_part GROUP BY')) return [{ columns: ['t', 'n'], values: groups['session_part'] ?? [] }]
       if (sql.includes('SELECT version')) return version ? [{ columns: ['version'], values: [[version]] }] : []
       throw new Error(`unexpected ${sql}`)
     },
@@ -88,6 +90,16 @@ suite('adapters — observeOpenCodeDb', () => {
     assert.deepStrictEqual([obs.known, obs.ignored, obs.unknown], [11, 3, 1])
     assert.deepStrictEqual(obs.unknownNames, { 'part:hologram': 1 })
     assert.strictEqual(obs.version, '1.4.2')
+  })
+
+  test('an OpenCode 2.x database (v2 tables only) is whole; its message types and part types are classified', () => {
+    const obs = observeOpenCodeDb(fakeDb(
+      { session_v2: [...fullSession, 'version'], session_message: ['id', 'session_id', 'type', 'seq', 'time_created', 'data'], session_part: ['message_id', 'session_id', 'ordinal', 'type', 'data'] },
+      { session_message: [['user', 2], ['assistant', 6], ['idle', 2], ['compaction', 1], ['model-switched', 1], ['teleport', 1]], session_part: [['tool', 4]] },
+      '2.4.3'))
+    assert.deepStrictEqual(obs.unknownNames, { 'message:teleport': 1 })
+    assert.deepStrictEqual([obs.known, obs.ignored, obs.unknown], [15, 1, 1])
+    assert.strictEqual(obs.version, '2.4.3')
   })
 
   test('a missing table or column the reader needs is unknown', () => {

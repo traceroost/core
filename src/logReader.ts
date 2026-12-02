@@ -70,6 +70,7 @@ import { traceKey, derivedTraceKey, SOURCE_RANK_FULL_TRANSCRIPT, SOURCE_RANK_PAR
 import { observeAntigravity, observeOpenCodeDb, observeRecords, type FileObservation } from './adapters/classify'
 import { decodeExecutor, decodeGeneration, executorModelFor, resolveModel, type AntigravityExecutor, type AntigravityUsage } from './adapters/antigravity/proto'
 import { ANTIGRAVITY_STEP_USER_INPUT } from './adapters/antigravity/known'
+import { readOpenCodeDb, type OpenCodeCall, type OpenCodeMessage, type OpenCodeSession } from './openCodeDb'
 
 // ── Cross-platform home resolution ────────────────────────────────────────────
 
@@ -459,11 +460,6 @@ interface ClaudeSubagent {
 /** Claude Code subagent transcripts: subagents/agent-*.jsonl (or agent-*.jsonl in older layouts). */
 function isClaudeSubagentFile(filePath: string): boolean {
   return path.basename(filePath).startsWith('agent-')
-}
-
-/** SQL NULL (and an absent column) → null; anything else → its string form. */
-function strOrNull(v: unknown): string | null {
-  return v === null || v === undefined ? null : String(v)
 }
 
 export class LogReader {
@@ -1882,12 +1878,13 @@ export class LogReader {
   }
 
   // ── OpenCode ──────────────────────────────────────────────────────────────────
-  // Primary data source: ~/.local/share/opencode/opencode.db (SQLite)
-  //   Tables: session (id, parent_id, title, cwd, time), message (id, session_id, data JSON)
+  // Primary data source: ~/.local/share/opencode/opencode.db (SQLite), both its v1 tables
+  //   (session, message, part) and its v2 ones (session_v2, session_message, session_part); see
+  //   openCodeDb.ts.
   // Override: OPENCODE_DATA_DIR (comma-separated list of data dirs)
   //
-  // Only root sessions (parent_id IS NULL / '') are included in this pass.
-  // Subagent session attribution is left for a follow-up.
+  // Root sessions (no parent_id) are traces; a child (subagent) session's model calls are folded
+  // into the root turn they ran in.
 
   /** Public entry point for the initial batch load in extension.ts. */
   scanOpenCode(): LogSessionResult[] {
@@ -1951,277 +1948,182 @@ export class LogReader {
       try { this.observe(dbPath, observeOpenCodeDb(db), this.fileState.get(dbPath)?.mtimeMs ?? Date.now()) } catch (err) { this.log(`[LogReader] adapter health error ${dbPath}: ${err}`) }
     }
     try {
-      // ── Session rows ───────────────────────────────────────────────────────
-      const sessRows = db.exec(`
-        SELECT s.id, s.directory, s.title, s.time_created,
-               json_extract(s.model, '$.id') AS model_id,
-               s.tokens_input, s.tokens_output, s.tokens_reasoning,
-               s.tokens_cache_read, s.tokens_cache_write
-        FROM session s
-        WHERE (s.parent_id IS NULL OR s.parent_id = '')
-          AND (s.tokens_input + s.tokens_output + s.tokens_cache_read + s.tokens_cache_write) > 0
-        ORDER BY s.time_created DESC
-      `)
-      if (!sessRows[0]) return []
-      const sc = (n: string) => sessRows[0].columns.indexOf(n)
-      const sessionIds = sessRows[0].values.map(r => String(r[sc('id')]))
-      if (sessionIds.length === 0) return []
-
-      // ── Message rows (per-turn timing & token breakdown) ──────────────────
-      // db.exec() doesn't accept bind parameters — inline quoted IDs (trusted, same-DB source).
-      const inList = sessionIds.map(id => `'${id.replace(/'/g, "''")}'`).join(',')
-      const msgRows = db.exec(
-        `SELECT session_id, id AS msg_id,
-                json_extract(data,'$.role')           AS role,
-                json_extract(data,'$.time.created')   AS t_created,
-                json_extract(data,'$.time.completed') AS t_completed,
-                json_extract(data,'$.tokens.input')   AS tok_in,
-                json_extract(data,'$.tokens.output')  AS tok_out,
-                json_extract(data,'$.tokens.reasoning')   AS tok_reason,
-                json_extract(data,'$.tokens.cache.read')  AS tok_cr,
-                json_extract(data,'$.tokens.cache.write') AS tok_cw,
-                json_extract(data,'$.parentID')       AS parent_id,
-                time_created                          AS row_created
-         FROM message WHERE session_id IN (${inList})
-         ORDER BY time_created ASC`,
-      )
-
-      // ── Part rows (user text, tool names, files, tool I/O for timeline) ──────
-      // part table may be absent in older DB versions — gracefully skip if so.
-      let partRows: Array<{ columns: string[]; values: unknown[][] }> = []
-      try {
-        partRows = db.exec(
-          `SELECT p.session_id, p.message_id AS message_id, p.time_created AS part_ts,
-                  json_extract(m.data,'$.role')                 AS msg_role,
-                  json_extract(p.data,'$.type')                 AS type,
-                  json_extract(p.data,'$.text')                 AS text,
-                  json_extract(p.data,'$.tool')                 AS tool_name,
-                  json_extract(p.data,'$.callID')               AS call_id,
-                  json_extract(p.data,'$.state.input.filePath') AS file_path,
-                  json_extract(p.data,'$.state.input')          AS tool_input_json,
-                  substr(json_extract(p.data,'$.state.output'),1,2000) AS tool_output,
-                  json_extract(p.data,'$.state.status')         AS tool_status
-           FROM part p JOIN message m ON m.id = p.message_id
-           WHERE p.session_id IN (${inList})
-           ORDER BY p.time_created ASC`,
-        )
-      } catch { /* part table absent in this DB version */ }
-
-      // Index by session
-      interface MsgInfo {
-        msgId: string; role: string; parentId: string; tCreated: number; tCompleted: number
-        tokIn: number; tokOut: number; tokReason: number; tokCR: number; tokCW: number; hasTokens: boolean
-      }
-      interface PartInfo {
-        messageId: string; partTs: number; msgRole: string; type: string
-        text: string | null; toolName: string | null; callId: string | null
-        filePath: string | null; toolInputJson: string | null
-        toolOutput: string | null; toolStatus: string | null
-      }
-      const msgsBySess  = new Map<string, MsgInfo[]>()
-      const partsBySess = new Map<string, PartInfo[]>()
-
-      if (msgRows[0]) {
-        const mc = (n: string) => msgRows[0].columns.indexOf(n)
-        const num = (r: unknown[], n: string) => Number(r[mc(n)] ?? 0) || 0
-        for (const r of msgRows[0].values) {
-          const sid = String(r[mc('session_id')])
-          if (!msgsBySess.has(sid)) msgsBySess.set(sid, [])
-          const role = String(r[mc('role')] ?? '')
-          if (role !== 'assistant' && role !== 'user') continue
-          msgsBySess.get(sid)!.push({
-            msgId: String(r[mc('msg_id')]),
-            role,
-            parentId: String(r[mc('parent_id')] ?? ''),
-            tCreated:   num(r, 't_created') || num(r, 'row_created'),
-            tCompleted: num(r, 't_completed'),
-            tokIn: num(r, 'tok_in'), tokOut: num(r, 'tok_out'), tokReason: num(r, 'tok_reason'),
-            tokCR: num(r, 'tok_cr'), tokCW: num(r, 'tok_cw'),
-            hasTokens: ['tok_in', 'tok_out', 'tok_reason', 'tok_cr', 'tok_cw'].some(n => r[mc(n)] !== null && r[mc(n)] !== undefined),
-          })
+      const { v1, v2 } = readOpenCodeDb(db)
+      // A session copied to v2 keeps its message ids, so a turn read from both schemas has one key:
+      // the v1 reading (which can split a message into its steps) stands unless the session went on
+      // in v2 after the copy (more model calls there).
+      const chosen = new Map<string, { result: LogSessionResult; calls: number; order: number }>()
+      let order = 0
+      for (const sessions of [v1, v2]) {
+        for (const built of this._openCodeCards(sessions)) {
+          const prev = chosen.get(built.result.card.sessionId)
+          if (!prev || built.calls > prev.calls) chosen.set(built.result.card.sessionId, { ...built, order: prev?.order ?? order++ })
         }
       }
-      if (partRows[0]) {
-        const pc = (n: string) => partRows[0].columns.indexOf(n)
-        for (const r of partRows[0].values) {
-          const sid = String(r[pc('session_id')])
-          if (!partsBySess.has(sid)) partsBySess.set(sid, [])
-          partsBySess.get(sid)!.push({
-            messageId:    String(r[pc('message_id')]      ?? ''),
-            partTs:       Number(r[pc('part_ts')]         ?? 0),
-            msgRole:      String(r[pc('msg_role')]        ?? ''),
-            type:         String(r[pc('type')]            ?? ''),
-            text:          strOrNull(r[pc('text')]),
-            toolName:      strOrNull(r[pc('tool_name')]),
-            callId:        strOrNull(r[pc('call_id')]),
-            filePath:      strOrNull(r[pc('file_path')]),
-            toolInputJson: strOrNull(r[pc('tool_input_json')]),
-            toolOutput:    strOrNull(r[pc('tool_output')]),
-            toolStatus:    strOrNull(r[pc('tool_status')]),
-          })
-        }
-      }
-
-      // ── Build cards: one per turn ──────────────────────────────────────────
-      // A turn opens at each user message; an assistant message belongs to the user message its
-      // parentID names, else to the latest user message created before it. Keys are derived
-      // (OpenCode has no turn id of its own): the session id plus the user message's own id.
-      const results: LogSessionResult[] = []
-      for (const row of sessRows[0].values) {
-        const sessionId = String(row[sc('id')] ?? '')
-        if (!sessionId) continue
-
-        const timeMs    = Number(row[sc('time_created')]      ?? 0)
-        const modelId   = String(row[sc('model_id')]          ?? '')
-        const workspace = String(row[sc('directory')]         ?? '')
-        const title     = String(row[sc('title')] ?? '')
-        const session = {
-          tokIn:  Number(row[sc('tokens_input')]      ?? 0),
-          tokOut: Number(row[sc('tokens_output')]     ?? 0) + Number(row[sc('tokens_reasoning')] ?? 0),
-          tokCR:  Number(row[sc('tokens_cache_read')] ?? 0),
-          tokCW:  Number(row[sc('tokens_cache_write')]?? 0),
-        }
-
-        const msgs  = msgsBySess.get(sessionId)  ?? []
-        const parts = partsBySess.get(sessionId) ?? []
-        interface OcTurn { opening: string; startMs: number; assistants: MsgInfo[]; messageIds: Set<string> }
-        const turns: OcTurn[] = []
-        const turnOfUser = new Map<string, OcTurn>()
-        for (const m of msgs) {
-          if (m.role === 'user') {
-            const t: OcTurn = { opening: m.msgId, startMs: m.tCreated, assistants: [], messageIds: new Set([m.msgId]) }
-            turns.push(t)
-            turnOfUser.set(m.msgId, t)
-            continue
-          }
-          let t = turnOfUser.get(m.parentId) ?? turns[turns.length - 1]
-          if (!t) {
-            // No user message recorded (an older database): the session's one turn.
-            t = { opening: `session@${timeMs}`, startMs: timeMs, assistants: [], messageIds: new Set() }
-            turns.push(t)
-          }
-          t.assistants.push(m)
-          t.messageIds.add(m.msgId)
-        }
-        if (turns.length === 0) turns.push({ opening: `session@${timeMs}`, startMs: timeMs, assistants: [], messageIds: new Set() })
-        const turnOfMessage = new Map<string, OcTurn>()
-        for (const t of turns) for (const id of t.messageIds) turnOfMessage.set(id, t)
-        // Per-message token counts when the database records them; an older one only has the
-        // session's totals — those go on the session's last turn so they're counted once.
-        const perMessageTokens = msgs.some(m => m.hasTokens)
-
-        turns.forEach((turn, ti) => {
-          const turnParts = parts.filter(p => (turnOfMessage.get(p.messageId) ?? (turns.length === 1 ? turn : undefined)) === turn)
-          const startMs = turn.startMs || timeMs
-          const startTs = startMs > 0 ? new Date(startMs).toISOString() : ''
-
-          // User request: the turn's own first user-typed text; the AI-generated session title
-          // stands in when there is none.
-          let userRequest = ''
-          for (const p of turnParts) {
-            if (p.msgRole === 'user' && p.type === 'text' && p.text) { userRequest = p.text.slice(0, 500); break }
-          }
-          if (!userRequest) userRequest = title.slice(0, 500)
-
-          // Tools, files, and timeline events built in a single pass (parts are ASC by time).
-          // LLM entries come from messages; tool entries come from tool parts.
-          // We merge them by timestamp so the Flow tab shows real interleaved activity.
-          const toolCounts: Record<string, number> = {}
-          const filesRead    = new Set<string>()
-          const filesWritten = new Set<string>()
-          const filesChanged = new Set<string>()
-          let totalToolCalls = 0
-          type Pending = { ts: number; entry: TimelineEntry }
-          const llmEvents:  Pending[] = []
-          const toolEvents: Pending[] = []
-
-          let llmIdx = 0
-          let lastCompleted = 0
-          let tokIn = 0, tokOut = 0, tokCR = 0, tokCW = 0
-          for (const m of turn.assistants) {
-            const durationMs = m.tCompleted > m.tCreated ? m.tCompleted - m.tCreated : 0
-            llmEvents.push({
-              ts: m.tCreated,
-              entry: {
-                type: 'llm', spanId: `oc-${m.msgId}`,
-                label: `Turn ${++llmIdx}`,
-                durationMs,
-                // The same tokens the turn's totals add up below: the whole prompt (OpenCode keeps
-                // the cache reads and writes apart from its input), and output with reasoning.
-                inputTokens: m.tokIn + m.tokCR + m.tokCW, outputTokens: m.tokOut + m.tokReason,
-                cacheReadTokens: m.tokCR || undefined, cacheCreateTokens: m.tokCW || undefined,
-                isError: false,
-                timestamp: m.tCreated > 0 ? new Date(m.tCreated).toISOString() : startTs,
-                model: modelId || undefined,
-              },
-            })
-            if (m.tCompleted > lastCompleted) lastCompleted = m.tCompleted
-            tokIn += m.tokIn; tokOut += m.tokOut + m.tokReason; tokCR += m.tokCR; tokCW += m.tokCW
-          }
-          if (!perMessageTokens && ti === turns.length - 1) {
-            tokIn = session.tokIn; tokOut = session.tokOut; tokCR = session.tokCR; tokCW = session.tokCW
-          }
-
-          for (const p of turnParts) {
-            if (p.type !== 'tool' || !p.toolName) continue
-            toolCounts[p.toolName] = (toolCounts[p.toolName] ?? 0) + 1
-            totalToolCalls++
-            if (p.filePath) {
-              const t = p.toolName.toLowerCase()
-              if (t === 'read' || t === 'glob' || t === 'grep') {
-                filesRead.add(p.filePath)
-              } else if (t === 'write' || t === 'edit' || t === 'patch') {
-                filesWritten.add(p.filePath)
-                filesChanged.add(p.filePath)
-              }
-            }
-            const isError = p.toolStatus === 'error'
-            const label = p.filePath
-              ? `${p.toolName}: ${p.filePath.split('/').pop()}`
-              : p.toolName
-            toolEvents.push({
-              ts: p.partTs,
-              entry: {
-                type: 'tool', spanId: `oc-tool-${p.callId ?? p.partTs}`,
-                label,
-                action: p.toolName,
-                toolInput: p.toolInputJson ?? undefined,
-                resultSummary: p.toolOutput ? p.toolOutput.slice(0, 200) : undefined,
-                fullResult: p.toolOutput ?? undefined,
-                durationMs: 0,
-                isError,
-                errorMessage: isError ? (p.toolOutput ?? undefined) : undefined,
-                timestamp: p.partTs > 0 ? new Date(p.partTs).toISOString() : startTs,
-              },
-            })
-          }
-
-          // Merge LLM and tool events in chronological order
-          const timeline: TimelineEntry[] = [...llmEvents, ...toolEvents].sort((a, b) => a.ts - b.ts).map(e => e.entry)
-          const endTs = lastCompleted > 0 ? new Date(lastCompleted).toISOString() : startTs
-
-          const card = _buildCard(
-            derivedTraceKey('opencode', sessionId, turn.opening), 'opencode', modelId || 'opencode',
-            startTs, endTs,
-            {
-              totalInput: tokIn, totalOutput: tokOut,
-              totalCacheRead: tokCR, totalCacheCreate: tokCW, peakContextPerTurn: 0,
-              turns: turn.assistants.length, totalToolCalls, toolCounts,
-              filesRead, filesChanged, filesWritten, filesSearched: new Set(),
-              userRequest, timeline, initiator: 'user',
-            },
-            workspace,
-          )
-          card.conversationId = sessionId
-          card.derived = true
-          card.sourceRank = tokIn + tokOut > 0 ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
-          results.push({ card, workspace })
-        })
-      }
+      const results = [...chosen.values()].sort((a, b) => a.order - b.order).map(c => c.result)
       return this._onlyChanged(dbPath, results)
     } finally {
       db.close()
     }
+  }
+
+  /** One card per turn of each root session in one schema's reading (see openCodeDb.ts). A turn
+   *  opens at each user message (a prompt steered into a running v2 turn joins it); a v1 reply
+   *  belongs to the user message its parentID names. Every model call is a timeline entry, and a
+   *  child (subagent) session's calls are folded into the root turn running when each was made.
+   *  Keys are derived: the session id plus the opening user message's id. */
+  private _openCodeCards(sessions: OpenCodeSession[]): Array<{ result: LogSessionResult; calls: number }> {
+    const byId = new Map(sessions.map(x => [x.id, x]))
+    const rootOf = (x: OpenCodeSession): OpenCodeSession => {
+      let cur = x
+      for (let hops = 0; cur.parentId && hops < 32; hops++) {
+        const parent = byId.get(cur.parentId)
+        if (!parent) break
+        cur = parent
+      }
+      return cur
+    }
+    const children = new Map<string, OpenCodeSession[]>()
+    for (const x of sessions) {
+      if (!x.parentId) continue
+      const root = rootOf(x)
+      if (root === x) continue  // its parent isn't in this reading: it stands as its own session
+      children.set(root.id, [...(children.get(root.id) ?? []), x])
+    }
+    const out: Array<{ result: LogSessionResult; calls: number }> = []
+    const roots = sessions.filter(x => !x.parentId || rootOf(x) === x).sort((a, b) => b.timeCreated - a.timeCreated)
+    for (const session of roots) {
+      const subs = children.get(session.id) ?? []
+      const t0 = Number.isFinite(session.timeCreated) ? session.timeCreated : 0
+      if (session.messages.length === 0 && subs.length === 0 && session.totals.input + session.totals.output + session.totals.cacheRead + session.totals.cacheWrite === 0) continue
+
+      interface OcTurn { opening: string; startMs: number; messages: OpenCodeMessage[]; subCalls: Array<{ call: OpenCodeCall; title: string }>; subSessions: Set<string> }
+      const turns: OcTurn[] = []
+      const turnOfUser = new Map<string, OcTurn>()
+      const newTurn = (opening: string, startMs: number): OcTurn => {
+        const t: OcTurn = { opening, startMs, messages: [], subCalls: [], subSessions: new Set() }
+        turns.push(t)
+        return t
+      }
+      for (const m of session.messages) {
+        if (m.role === 'user' && !(m.steered && turns.length > 0)) {
+          const t = newTurn(m.id, m.created)
+          t.messages.push(m)
+          turnOfUser.set(m.id, t)
+          continue
+        }
+        // No user message recorded (an older database): the session's one turn.
+        const t = (m.parentId ? turnOfUser.get(m.parentId) : undefined) ?? turns[turns.length - 1] ?? newTurn(`session@${t0}`, t0)
+        t.messages.push(m)
+      }
+      if (turns.length === 0) newTurn(`session@${t0}`, t0)
+      for (const sub of subs) {
+        for (const m of sub.messages) for (const call of m.calls) {
+          let t = turns[0]
+          for (const cand of turns) if (cand.startMs <= call.ts) t = cand
+          t.subCalls.push({ call, title: sub.title })
+          t.subSessions.add(sub.id)
+        }
+      }
+      // Per-message token counts when the database records them; an older one only has the
+      // session's totals, which go on the session's last turn so they're counted once.
+      const perMessageTokens = session.messages.some(m => m.hasTokens) || subs.some(x => x.messages.some(m => m.hasTokens))
+
+      turns.forEach((turn, ti) => {
+        const startMs = turn.startMs || t0
+        const startTs = startMs > 0 ? new Date(startMs).toISOString() : ''
+        // User request: the turn's own first prompt; the AI-generated session title stands in.
+        const userRequest = (turn.messages.find(m => m.role === 'user' && m.text)?.text ?? session.title).slice(0, 500)
+
+        const toolCounts: Record<string, number> = {}
+        const filesRead = new Set<string>(), filesWritten = new Set<string>(), filesChanged = new Set<string>()
+        let totalToolCalls = 0
+        type Pending = { ts: number; entry: TimelineEntry }
+        const events: Pending[] = []
+        const modelTokens = new Map<string, number>()
+        let llmIdx = 0, lastCompleted = 0, calls = 0
+        let tokIn = 0, tokOut = 0, tokCR = 0, tokCW = 0
+        const addCall = (c: OpenCodeCall, label: string) => {
+          const model = c.model || session.model
+          events.push({
+            ts: c.ts,
+            entry: {
+              type: 'llm', spanId: `oc-${c.id}`, label,
+              durationMs: c.endTs > c.ts ? c.endTs - c.ts : 0,
+              // The whole prompt (OpenCode keeps the cache reads and writes apart from its input).
+              inputTokens: c.input + c.cacheRead + c.cacheWrite, outputTokens: c.output,
+              cacheReadTokens: c.cacheRead || undefined, cacheCreateTokens: c.cacheWrite || undefined,
+              isError: false,
+              timestamp: c.ts > 0 ? new Date(c.ts).toISOString() : startTs,
+              model: model || undefined,
+            },
+          })
+          if (c.endTs > lastCompleted) lastCompleted = c.endTs
+          tokIn += c.input; tokOut += c.output; tokCR += c.cacheRead; tokCW += c.cacheWrite
+          if (model) modelTokens.set(model, (modelTokens.get(model) ?? 0) + c.input + c.output + c.cacheRead + c.cacheWrite)
+          calls++
+        }
+        for (const m of turn.messages) {
+          if (m.role !== 'assistant') continue
+          if (m.completed > lastCompleted) lastCompleted = m.completed
+          for (const c of m.calls) addCall(c, c.label ?? `Turn ${++llmIdx}`)
+          for (const p of m.tools) {
+            toolCounts[p.name] = (toolCounts[p.name] ?? 0) + 1
+            totalToolCalls++
+            if (p.filePath) {
+              const t = p.name.toLowerCase()
+              if (t === 'read' || t === 'glob' || t === 'grep') filesRead.add(p.filePath)
+              else if (t === 'write' || t === 'edit' || t === 'patch') { filesWritten.add(p.filePath); filesChanged.add(p.filePath) }
+            }
+            const isError = p.status === 'error'
+            events.push({
+              ts: p.ts,
+              entry: {
+                type: 'tool', spanId: `oc-tool-${p.id}`,
+                label: p.filePath ? `${p.name}: ${p.filePath.split('/').pop()}` : p.name,
+                action: p.name,
+                toolInput: p.inputJson ?? undefined,
+                resultSummary: p.output ? p.output.slice(0, 200) : undefined,
+                fullResult: p.output ?? undefined,
+                durationMs: 0,
+                isError,
+                errorMessage: isError ? (p.output ?? undefined) : undefined,
+                timestamp: p.ts > 0 ? new Date(p.ts).toISOString() : startTs,
+              },
+            })
+          }
+        }
+        for (const { call, title } of turn.subCalls) addCall(call, `Subagent: ${title || 'task'}`)
+        if (!perMessageTokens && ti === turns.length - 1) {
+          tokIn = session.totals.input; tokOut = session.totals.output; tokCR = session.totals.cacheRead; tokCW = session.totals.cacheWrite
+        }
+
+        const timeline: TimelineEntry[] = events.map((e, i) => ({ e, i })).sort((a, b) => (a.e.ts - b.e.ts) || (a.i - b.i)).map(x => x.e.entry)
+        const endTs = lastCompleted > 0 ? new Date(lastCompleted).toISOString() : startTs
+        const ranked = rankModelsByWeight(modelTokens)
+        const model = ranked[0] || session.model || 'opencode'
+        const assistantMessages = turn.messages.filter(m => m.role === 'assistant').length
+        const card = _buildCard(
+          derivedTraceKey('opencode', session.id, turn.opening), 'opencode', model,
+          startTs, endTs,
+          {
+            totalInput: tokIn, totalOutput: tokOut,
+            totalCacheRead: tokCR, totalCacheCreate: tokCW, peakContextPerTurn: 0,
+            turns: Math.max(calls, assistantMessages), totalToolCalls, toolCounts,
+            filesRead, filesChanged, filesWritten, filesSearched: new Set(),
+            userRequest, timeline, initiator: 'user',
+          },
+          session.directory,
+          ranked.length > 0 ? ranked : undefined,
+        )
+        card.conversationId = session.id
+        card.derived = true
+        if (turn.subSessions.size > 0) card.subagentCount = turn.subSessions.size
+        card.sourceRank = tokIn + tokOut > 0 ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
+        out.push({ result: { card, workspace: session.directory }, calls })
+      })
+    }
+    return out
   }
 
   // ── Shared helpers ────────────────────────────────────────────────────────────

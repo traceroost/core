@@ -213,11 +213,40 @@ suite('logFileState — one-time Codex reasoning-token correction', () => {
     assert.strictEqual(restoreLogFileState(new LogReader(), storageDir, 90), 0, 'and only once')
   })
 
-  test('a version-7 state file re-reads only Codex rollouts within retention (0.167 prompts)', () => {
+  test('a version-7 state file re-reads Codex rollouts (0.167 prompts), and the Copilot CLI file for version 10', () => {
     const { copilot, oldCopilot, claude } = olderState(7)
     const restored = new LogReader()
-    assert.strictEqual(restoreLogFileState(restored, storageDir, 90), 1)
+    assert.strictEqual(restoreLogFileState(restored, storageDir, 90), 2)
+    // Version 10 keeps a re-read file's keys under a state that never matches, instead of dropping it.
     assert.deepStrictEqual(Object.keys(restored.exportFileState()).sort(), [copilot, oldCopilot, claude].sort())
+    assert.strictEqual(restored.exportFileState()[copilot].mtimeMs, -1)
+  })
+
+  test('a version-9 state file re-reads Copilot CLI, Copilot Chat and OpenCode files within retention, once, keeping their keys', () => {
+    const now = Date.now()
+    const copilot = path.join(tmpDir, '.copilot', 'session-state', 'abc', 'events.jsonl')
+    const chat = path.join(tmpDir, 'Code', 'User', 'workspaceStorage', 'h1', 'chatSessions', 'c1.jsonl')
+    const emptyWindow = path.join(tmpDir, 'Code', 'User', 'globalStorage', 'emptyWindowChatSessions', 'c2.json')
+    const opencode = path.join(tmpDir, 'opencode', 'opencode.db')
+    const oldChat = path.join(tmpDir, 'Code', 'User', 'workspaceStorage', 'h1', 'chatSessions', 'old.jsonl')
+    const claude = '/h/.claude/projects/p/s.jsonl'
+    fs.writeFileSync(path.join(storageDir, LOG_FILE_STATE_FILENAME), JSON.stringify({ version: 9, files: {
+      [copilot]: { bytesRead: 10, mtimeMs: now, keys: ['k-copilot'] },
+      [chat]: { bytesRead: 10, mtimeMs: now, keys: ['k-chat-a', 'k-chat-stale'] },
+      [emptyWindow]: { bytesRead: 10, mtimeMs: now },
+      [opencode]: { bytesRead: 10, mtimeMs: now, keys: ['k-oc'] },
+      [oldChat]: { bytesRead: 10, mtimeMs: now - 200 * 86_400_000 },
+      [codexFile]: { bytesRead: 10, mtimeMs: now },
+      [claude]: { bytesRead: 10, mtimeMs: now },
+    } }))
+    const restored = new LogReader()
+    assert.strictEqual(restoreLogFileState(restored, storageDir, 90), 4)
+    const state = restored.exportFileState()
+    for (const f of [copilot, chat, emptyWindow, opencode]) assert.strictEqual(state[f].mtimeMs, -1, f)
+    for (const f of [oldChat, codexFile, claude]) assert.notStrictEqual(state[f].mtimeMs, -1, f)
+    assert.deepStrictEqual(state[chat].keys, ['k-chat-a', 'k-chat-stale'])
+    writeLogFileState(storageDir, restored.exportFileState())
+    assert.strictEqual(restoreLogFileState(new LogReader(), storageDir, 90), 0, 'and only once')
   })
 
   test('a version-8 state file re-reads only Claude transcripts within retention (tool-call and 1-hour cache costs), once', () => {
