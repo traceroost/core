@@ -93,6 +93,22 @@ suite('LogReader: Copilot Chat delta log replay', () => {
     assert.strictEqual(c.outputTokens, 900)
   })
 
+  test('a whole-file .json snapshot reads the same request token fields; one without them stays partial', () => {
+    const f = path.join(tmp, 'snap.json')
+    fs.writeFileSync(f, JSON.stringify({
+      version: 3, creationDate: T0, lastMessageDate: T0 + 5000, sessionId: 'snap',
+      requests: [
+        req('r1', T0, { completionTokens: 120, promptTokens: 9000, result: { metadata: { resolvedModel: 'gpt-5.3-codex', toolCallRounds: [{}, {}] } } }),
+        req('r2', T0 + 1000, { modelId: 'copilot/gpt-4o' }),
+      ],
+    }))
+    const cards = new LogReader().parseFile(f, 'copilot_vscode_json').map(r => r.card)
+    assert.deepStrictEqual(cards.map(c => [c.model, c.inputTokens, c.outputTokens, c.turns, c.sourceRank]), [
+      ['gpt-5.3-codex', 9000, 120, 2, 2],
+      ['gpt-4o', 0, 0, 1, 1],
+    ])
+  })
+
   test('copilotChatModelTotals: cache inside input (Copilot engine) or beside it (Claude agent SDK)', () => {
     assert.deepStrictEqual(copilotChatModelTotals([{ inputTokens: 1000, cachedTokens: 800, outputTokens: 5 }]), { input: 200, cached: 800, output: 5 })
     assert.deepStrictEqual(copilotChatModelTotals([{ inputTokens: 50, cachedTokens: 800, outputTokens: 5 }]), { input: 50, cached: 800, output: 5 })

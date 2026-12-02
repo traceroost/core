@@ -1800,7 +1800,7 @@ export class LogReader {
 
     const workspace = _vscodeChatWorkspace(filePath)
 
-    // Model: inputState's selected model; a request's own modelId when there is none
+    // inputState's selected model: the fallback for a request that names none
     let sessionModel = ''
     const inputState = data['inputState'] as Record<string, unknown> | undefined
     if (inputState) {
@@ -1846,7 +1846,12 @@ export class LogReader {
           }
         }
       }
-      const model = sessionModel || (typeof req['modelId'] === 'string' ? (req['modelId'] as string).replace(/^copilot\//, '') : '')
+      // Requests are serialized as in the delta log: newer snapshots (chat.useLogSessionStorage
+      // off) carry the same token fields; the oldest carry none.
+      const u = copilotChatRequestUsage(req)
+      const ownModel = typeof req['modelId'] === 'string' ? (req['modelId'] as string).replace(/^copilot\//, '') : ''
+      // The request's own model; inputState names only what is selected now.
+      const model = (ownModel === 'auto' ? u.resolvedModel : ownModel) || sessionModel || ownModel
       // A request with no timestamp of its own (the oldest snapshots) starts where the one before
       // it did — the chat's creation time for the first.
       const ownTs = typeof req['timestamp'] === 'number' ? req['timestamp'] : 0
@@ -1856,9 +1861,12 @@ export class LogReader {
       const requestId = typeof req['requestId'] === 'string' ? req['requestId'] : ''
       const key = requestId ? traceKey('copilot', requestId) : derivedTraceKey('copilot', sid, ownTs ? String(ownTs) : `#${i}`)
       const card = _buildCard(key, 'copilot', model || 'copilot', new Date(startMs).toISOString(), new Date(endMs).toISOString(), {
-        totalInput: 0, totalOutput: 0, totalCacheRead: 0, totalCacheCreate: 0,
+        totalInput: u.totals ? u.totals.input : u.prompt ?? 0,
+        totalOutput: u.totals ? u.totals.output : u.completion ?? 0,
+        totalCacheRead: u.totals ? u.totals.cached : 0,
+        totalCacheCreate: 0,
         peakContextPerTurn: 0,
-        turns: 1,
+        turns: u.rounds ?? 1,
         totalToolCalls,
         toolCounts,
         filesRead: new Set(), filesChanged, filesWritten: new Set(), filesSearched: new Set(),
@@ -1867,8 +1875,7 @@ export class LogReader {
       }, workspace)
       card.conversationId = sid
       if (!requestId) card.derived = true
-      // This format stores no token counts at all.
-      card.sourceRank = SOURCE_RANK_PARTIAL
+      card.sourceRank = u.completion !== undefined || u.totals ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
       results.push({ workspace, card })
     })
     return results
@@ -2905,6 +2912,24 @@ export function tokenUsage(raw: unknown): Record<string, number> | undefined {
  *  input it is given. This is the fresh part. */
 function copilotFreshInput(usage: Record<string, number>): number {
   return Math.max(0, (usage['inputTokens'] ?? 0) - (usage['cacheReadTokens'] ?? 0) - (usage['cacheWriteTokens'] ?? 0))
+}
+
+/** The token fields of one whole Copilot Chat request object (see _parseCopilotVSCodeFile). */
+export function copilotChatRequestUsage(r: Record<string, unknown>): {
+  completion?: number; prompt?: number; totals?: { input: number; cached: number; output: number }; resolvedModel: string; rounds?: number
+} {
+  const num = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : undefined
+  const result = r['result'] && typeof r['result'] === 'object' ? r['result'] as Record<string, unknown> : undefined
+  const usage = result?.['usage'] && typeof result['usage'] === 'object' ? result['usage'] as Record<string, unknown> : undefined
+  const meta = result?.['metadata'] && typeof result['metadata'] === 'object' ? result['metadata'] as Record<string, unknown> : undefined
+  const rounds = Array.isArray(meta?.['toolCallRounds']) && meta['toolCallRounds'].length > 0 ? meta['toolCallRounds'].length : undefined
+  return {
+    completion: num(r['completionTokens']) ?? num(usage?.['completionTokens']),
+    prompt: num(r['promptTokens']) ?? num(usage?.['promptTokens']) ?? num(meta?.['promptTokens']),
+    totals: copilotChatModelTotals(r['modelTotals']),
+    resolvedModel: typeof meta?.['resolvedModel'] === 'string' ? meta['resolvedModel'] : '',
+    rounds,
+  }
 }
 
 /** A Copilot Chat request's `modelTotals` (every model call it made, subagents included) summed
