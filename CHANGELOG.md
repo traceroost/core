@@ -6,12 +6,12 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ### Fixed
 
-- **OpenCode 2.x sessions show up again.** OpenCode 2.0 (September 2026) keeps its sessions in new tables, which TraceRoost didn't read, so no OpenCode session started since then became a trace. Both layouts are read now, and a session OpenCode copied over during its upgrade still appears once
-- **OpenCode costs count every model call.** A reply that took several steps recorded only its last step's tokens, and sessions from before OpenCode's April 2026 fix had reasoning counted twice. A subagent's model calls, left out entirely before, now count in the trace that started it, and each call is priced on the model that made it
-- **Copilot Chat tokens landed on the wrong request** when VS Code had tidied a chat's log or a prompt was sent again: every later count moved to the request after it, or was lost. The log is now replayed the way VS Code writes it. Requests also show their input tokens and, for Auto, the model that actually answered, and chats in windows with no folder open are read too
-- **A resumed Copilot CLI session counted its earlier runs again.** Older Copilot CLI versions (before 1.0.107) write one running total each time a session is closed, and they were added together. Each now counts only what it adds
-- **Cursor CLI traces start at the time of their prompt**, not all at the moment the session's file was created
-- Traces you already have from these agents (within your retention period) are read again once after the update, so they are corrected too
+- **OpenCode 2.x sessions show up again.** OpenCode 2.0 (September 2026) keeps its sessions in new tables, which TraceRoost didn't read, so no OpenCode session started since then became a trace. Both layouts are read now, and a session OpenCode copied over during its upgrade still appears once (#488)
+- **OpenCode costs count every model call.** A reply that took several steps recorded only its last step's tokens, and sessions from before OpenCode's April 2026 fix had reasoning counted twice. A subagent's model calls, left out entirely before, now count in the trace that started it, and each call is priced on the model that made it (#488)
+- **Copilot Chat tokens landed on the wrong request** when VS Code had tidied a chat's log or a prompt was sent again: every later count moved to the request after it, or was lost. The log is now replayed the way VS Code writes it. Requests also show their input tokens and, for Auto, the model that actually answered, and chats in windows with no folder open are read too (#488)
+- **A resumed Copilot CLI session counted its earlier runs again.** Older Copilot CLI versions (before 1.0.107) write one running total each time a session is closed, and they were added together. Each now counts only what it adds (#488)
+- **Cursor CLI traces start at the time of their prompt**, not all at the moment the session's file was created (#488)
+- Traces you already have from these agents (within your retention period) are read again once after the update, so they are corrected too (#488)
 
 ## [1.3.1] (2026-11-29)
 
