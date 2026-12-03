@@ -61,6 +61,20 @@ suite('LogReader: Copilot Chat delta log replay', () => {
     assert.strictEqual(cards.length, 0)
   })
 
+  test('deleting one request leaves its slot (later updates keep their positions) and drops its trace', () => {
+    const cards = parse([
+      initial(), push([req('r1', T0), req('r2', T0 + 1), req('r3', T0 + 2)]),
+      { kind: 3, k: ['requests', 1] },
+      set(['requests', 2, 'completionTokens'], 33),
+    ])
+    assert.deepStrictEqual(cards.map(c => [c.sessionId, c.outputTokens]), [[traceKey('copilot', 'r1'), 0], [traceKey('copilot', 'r3'), 33]])
+  })
+
+  test('an auto request with no resolvedModel takes the chat\'s model', () => {
+    const [c] = parse([{ kind: 0, v: { version: 3, creationDate: T0, sessionId: 'chat', requests: [], inputState: { selectedModel: { id: 'copilot/gpt-5.3', metadata: { family: 'gpt-5.3' } } } } }, push([req('r1', T0)]), set(['requests', 0, 'completionTokens'], 1)])
+    assert.strictEqual(c.model, 'gpt-5.3')
+  })
+
   test('promptTokens (the last call\'s prompt) is the input; resolvedModel names an auto request\'s model; tool rounds are its calls', () => {
     const cards = parse([
       initial(), push([req('r1', T0)]),
@@ -112,6 +126,10 @@ suite('LogReader: Copilot Chat delta log replay', () => {
   test('copilotChatModelTotals: cache inside input (Copilot engine) or beside it (Claude agent SDK)', () => {
     assert.deepStrictEqual(copilotChatModelTotals([{ inputTokens: 1000, cachedTokens: 800, outputTokens: 5 }]), { input: 200, cached: 800, output: 5 })
     assert.deepStrictEqual(copilotChatModelTotals([{ inputTokens: 50, cachedTokens: 800, outputTokens: 5 }]), { input: 50, cached: 800, output: 5 })
+    // The Claude agent host reports Anthropic's input_tokens (cache apart), keyed by the SDK's model id.
+    assert.deepStrictEqual(copilotChatModelTotals([{ model: 'claude-sonnet-4-5-20250929', inputTokens: 8000, cachedTokens: 3000, outputTokens: 5 }]), { input: 8000, cached: 3000, output: 5 })
+    // Copilot's own Claude ids are dotted, and its input includes the cache.
+    assert.deepStrictEqual(copilotChatModelTotals([{ model: 'claude-sonnet-4.5', inputTokens: 8000, cachedTokens: 3000, outputTokens: 5 }]), { input: 5000, cached: 3000, output: 5 })
     assert.strictEqual(copilotChatModelTotals(undefined), undefined)
     assert.strictEqual(copilotChatModelTotals([]), undefined)
   })

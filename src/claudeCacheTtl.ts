@@ -43,6 +43,10 @@ const lastScan = new Map<string, number>()
  *  call is one it never logs). After a scan it is recorded as found with no 1-hour writes, the rate
  *  it already had, so a summary pass stops listing the transcripts for it every TTL_RESCAN_MS. */
 export const TTL_GIVE_UP_MS = 10 * 60_000
+/** ...and only after this many scans missed it, so one scan that ran before the transcript was
+ *  reachable (a projects root not mounted yet) doesn't settle it. */
+export const TTL_GIVE_UP_SCANS = 3
+const misses = new Map<string, number>()
 
 /** Reads the 1-hour writes of every response in `filePath`, keyed by requestId. Transcripts only
  *  grow, so a file that grew is read from where the last read stopped; one that shrank (or was
@@ -137,8 +141,16 @@ export function applyClaudeCacheTtl(
     for (const e of missing) {
       const id = e.requestId as string
       const found = maps.find(m => m.has(id))
-      if (found) remember(id, found.get(id) as number)
-      else if (nowMs - (Date.parse(e.timestamp) || nowMs) > TTL_GIVE_UP_MS) remember(id, 0)
+      if (found) { remember(id, found.get(id) as number); misses.delete(id); continue }
+      const n = (misses.get(id) ?? 0) + 1
+      if (n >= TTL_GIVE_UP_SCANS && nowMs - (Date.parse(e.timestamp) || nowMs) > TTL_GIVE_UP_MS) {
+        remember(id, 0)
+        misses.delete(id)
+      } else {
+        misses.delete(id)
+        misses.set(id, n)
+        while (misses.size > MAX_RESOLVED) misses.delete(misses.keys().next().value as string)
+      }
     }
   }
   for (const e of calls) {
@@ -152,4 +164,4 @@ export function applyClaudeCacheTtl(
 }
 
 /** For tests: forget every file read. */
-export function clearClaudeCacheTtl(): void { cache.clear(); resolved.clear(); lastScan.clear() }
+export function clearClaudeCacheTtl(): void { cache.clear(); resolved.clear(); lastScan.clear(); misses.clear() }
