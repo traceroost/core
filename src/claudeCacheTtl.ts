@@ -38,6 +38,11 @@ const resolved = new Map<string, number>()
  *  often while some of its calls are still missing from them. */
 export const TTL_RESCAN_MS = 5_000
 const lastScan = new Map<string, number>()
+/** A call still missing from its session's transcripts this long after it was made never will be
+ *  found (Claude Code writes a response as it streams; the transcript may have been deleted, or the
+ *  call is one it never logs). After a scan it is recorded as found with no 1-hour writes, the rate
+ *  it already had, so a summary pass stops listing the transcripts for it every TTL_RESCAN_MS. */
+export const TTL_GIVE_UP_MS = 10 * 60_000
 
 /** Reads the 1-hour writes of every response in `filePath`, keyed by requestId. Transcripts only
  *  grow, so a file that grew is read from where the last read stopped; one that shrank (or was
@@ -133,6 +138,7 @@ export function applyClaudeCacheTtl(
       const id = e.requestId as string
       const found = maps.find(m => m.has(id))
       if (found) remember(id, found.get(id) as number)
+      else if (nowMs - (Date.parse(e.timestamp) || nowMs) > TTL_GIVE_UP_MS) remember(id, 0)
     }
   }
   for (const e of calls) {
