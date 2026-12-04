@@ -49,7 +49,7 @@ throwaway prompt. The capture is redacted, but read it before committing anyway:
    e-mail address or token-shaped string survives redaction.
 
 **Antigravity CLI (`agy`)** has no CI capture and no committed real fixture yet (*Best effort*, built
-from agentsview's third-party evidence; README → Antigravity CLI lists what a first capture must
+from third-party reverse engineering of agy's binaries and databases; README → Antigravity CLI lists what a first capture must
 confirm). `captures-to-fixtures.mjs` doesn't know its layout: copy one conversation's
 `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`,
 `conversations/<id>.db` (after the agent exits, so the WAL is checkpointed), `history.jsonl` and

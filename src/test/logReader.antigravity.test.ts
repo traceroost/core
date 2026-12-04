@@ -12,8 +12,8 @@ import { sessionRollupPayload, type SessionRollupInput } from '../cloud/forward/
 import { validateRollupPayload } from '../cloud/forward/validate'
 import type { RepoKeyContext } from '../repoKey'
 
-// SYNTHETIC throughout: no real agy capture exists. Shapes follow agentsview's Antigravity CLI
-// parser and tests (third-party evidence) — see src/adapters/antigravity/known.ts.
+// SYNTHETIC throughout: no real agy capture exists. Shapes follow third-party evidence
+// from real agy sessions; see src/adapters/antigravity/known.ts.
 
 type SqlDb = { run(sql: string, params?: unknown[]): void; exec(sql: string): Array<{ columns: string[]; values: unknown[][] }>; export(): Uint8Array; close(): void }
 type SqlJs = { Database: new (data?: Uint8Array) => SqlDb }
@@ -24,7 +24,7 @@ async function loadSqlJs(): Promise<SqlJs> {
   return init({ locateFile: (f: string) => path.join(dir, f) })
 }
 
-/** agy 1.0.7–1.0.10's DDL, byte-for-byte as agentsview recorded it from a real database. */
+/** agy 1.0.7–1.0.10's DDL, byte-for-byte as recorded from a real database (third-party evidence). */
 const AGY_DDL = [
   'CREATE TABLE `trajectory_meta` (`trajectory_id` text,`cascade_id` text,`trajectory_type` integer,`source` integer,PRIMARY KEY (`trajectory_id`))',
   'CREATE TABLE `steps` (`idx` integer,`step_type` integer NOT NULL DEFAULT 0,`status` integer NOT NULL DEFAULT 0,`has_subtrajectory` numeric NOT NULL DEFAULT false,`metadata` blob,`error_details` blob,`permissions` blob,`task_details` blob,`render_info` blob,`step_payload` blob,`step_format` integer NOT NULL DEFAULT 0,PRIMARY KEY (`idx`))',

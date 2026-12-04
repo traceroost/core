@@ -20,6 +20,7 @@ import { claudeUsageRows } from './claudeUsageLines'
  *   (VS Code-   %APPDATA%\<IDE>\User\workspaceStorage\<hash>\chatSessions\<uuid>.jsonl
  *   family IDE) ~/.config/<IDE>/User/workspaceStorage/<hash>/chatSessions/<uuid>.jsonl
  *               where <IDE> is any VS Code-family IDE (see VSCODE_FAMILY_IDE_NAMES)
+ *               and, for windows with no folder open, .../User/globalStorage/emptyWindowChatSessions/<uuid>.jsonl
  *
  *   Cursor CLI   ~/.cursor/projects/<sanitized-workspace>/agent-transcripts/<uuid>/<uuid>.jsonl
  *   (cursor-     %APPDATA%\Cursor\projects\...  (Windows, unconfirmed — mirrors Claude's convention)
@@ -69,6 +70,7 @@ import { traceKey, derivedTraceKey, SOURCE_RANK_FULL_TRANSCRIPT, SOURCE_RANK_PAR
 import { observeAntigravity, observeOpenCodeDb, observeRecords, type FileObservation } from './adapters/classify'
 import { decodeExecutor, decodeGeneration, executorModelFor, resolveModel, type AntigravityExecutor, type AntigravityUsage } from './adapters/antigravity/proto'
 import { ANTIGRAVITY_STEP_USER_INPUT } from './adapters/antigravity/known'
+import { readOpenCodeDb, type OpenCodeCall, type OpenCodeMessage, type OpenCodeSession } from './openCodeDb'
 
 // ── Cross-platform home resolution ────────────────────────────────────────────
 
@@ -198,7 +200,7 @@ function collectCursorTranscriptFiles(): string[] {
 
 /** Antigravity CLI (`agy`) roots: `~/.gemini/antigravity-cli/` on every OS (agy resolves it from
  *  the home directory, `%USERPROFILE%` on Windows). Override: ANTIGRAVITY_CLI_DIR (comma-separated
- *  roots — the name agentsview uses; agy itself has no relocation variable on record). Only the
+ *  roots, a name other tools already use; agy itself has no relocation variable on record). Only the
  *  CLI's tree: the Antigravity app/IDE trees (`~/.gemini/antigravity`, `antigravity-ide`) and the
  *  `antigravity-backup` copy are never read. */
 function antigravityCliRoots(): string[] {
@@ -325,6 +327,25 @@ function copilotSessionStateDir(): string | null {
   return candidates.find(d => { try { return fs.statSync(d).isDirectory() } catch { return false } }) ?? null
 }
 
+/** Every directory Copilot Chat writes chat logs to: each workspace's chatSessions, and the
+ *  chats of windows with no folder open (globalStorage/emptyWindowChatSessions; newer builds use
+ *  workspaceStorage/no-workspace/chatSessions, covered by the first). */
+function vscodeFamilyChatSessionDirs(): string[] {
+  const dirs: string[] = []
+  for (const root of vscodeFamilyWorkspaceStorageRoots()) {
+    try {
+      for (const hashDir of fs.readdirSync(root)) dirs.push(path.join(root, hashDir, 'chatSessions'))
+    } catch { /* root not accessible */ }
+  }
+  for (const root of vscodeFamilyGlobalStorageRoots()) dirs.push(path.join(root, 'emptyWindowChatSessions'))
+  return dirs
+}
+
+/** globalStorage beside each existing workspaceStorage root. */
+function vscodeFamilyGlobalStorageRoots(): string[] {
+  return vscodeFamilyWorkspaceStorageRoots().map(r => path.join(path.dirname(r), 'globalStorage'))
+}
+
 function vscodeFamilyWorkspaceStorageRoots(): string[] {
   // Returns all existing workspaceStorage directories across every known
   // VS Code-family IDE (see VSCODE_FAMILY_IDE_NAMES). Copilot Chat and other
@@ -439,11 +460,6 @@ interface ClaudeSubagent {
 /** Claude Code subagent transcripts: subagents/agent-*.jsonl (or agent-*.jsonl in older layouts). */
 function isClaudeSubagentFile(filePath: string): boolean {
   return path.basename(filePath).startsWith('agent-')
-}
-
-/** SQL NULL (and an absent column) → null; anything else → its string form. */
-function strOrNull(v: unknown): string | null {
-  return v === null || v === undefined ? null : String(v)
 }
 
 export class LogReader {
@@ -616,24 +632,19 @@ export class LogReader {
     // Two file formats exist: <uuid>.jsonl (delta log, newer) and <uuid>.json (full snapshot, older).
     // Prefer .jsonl; skip a .json file when a .jsonl sibling exists for the same session UUID.
     // Build a Set from the directory listing to avoid per-file fs.existsSync calls.
-    for (const root of vscodeFamilyWorkspaceStorageRoots()) {
-      try {
-        for (const hashDir of fs.readdirSync(root)) {
-          const chatDir = path.join(root, hashDir, 'chatSessions')
-          let names: string[]
-          try { names = fs.readdirSync(chatDir) } catch { continue }
-          const jsonlIds = new Set(names.filter(n => n.endsWith('.jsonl')).map(n => n.slice(0, -6)))
-          for (const name of names) {
-            if (name.endsWith('.jsonl')) {
-              const f = path.join(chatDir, name)
-              try { entries.push({ filePath: f, mtimeMs: fs.statSync(f).mtimeMs, agentKey: 'copilot_vscode' }) } catch { /* skip */ }
-            } else if (name.endsWith('.json') && !jsonlIds.has(name.slice(0, -5))) {
-              const f = path.join(chatDir, name)
-              try { entries.push({ filePath: f, mtimeMs: fs.statSync(f).mtimeMs, agentKey: 'copilot_vscode_json' }) } catch { /* skip */ }
-            }
-          }
+    for (const chatDir of vscodeFamilyChatSessionDirs()) {
+      let names: string[]
+      try { names = fs.readdirSync(chatDir) } catch { continue }
+      const jsonlIds = new Set(names.filter(n => n.endsWith('.jsonl')).map(n => n.slice(0, -6)))
+      for (const name of names) {
+        if (name.endsWith('.jsonl')) {
+          const f = path.join(chatDir, name)
+          try { entries.push({ filePath: f, mtimeMs: fs.statSync(f).mtimeMs, agentKey: 'copilot_vscode' }) } catch { /* skip */ }
+        } else if (name.endsWith('.json') && !jsonlIds.has(name.slice(0, -5))) {
+          const f = path.join(chatDir, name)
+          try { entries.push({ filePath: f, mtimeMs: fs.statSync(f).mtimeMs, agentKey: 'copilot_vscode_json' }) } catch { /* skip */ }
         }
-      } catch { /* root not accessible */ }
+      }
     }
 
     // OpenCode — one entry per data dir (the DB file itself is the tracked unit)
@@ -700,6 +711,7 @@ export class LogReader {
       ...codexSessionsDirs(),
       ...((() => { const d = copilotSessionStateDir(); return d ? [d] : [] })()),
       ...vscodeFamilyWorkspaceStorageRoots(),
+      ...vscodeFamilyGlobalStorageRoots().map(r => path.join(r, 'emptyWindowChatSessions')).filter(d => { try { return fs.statSync(d).isDirectory() } catch { return false } }),
       ...openCodeDataDirs(),
       ...cursorAgentProjectsDirs(),
       ...antigravityCliRoots(),
@@ -1335,9 +1347,9 @@ export class LogReader {
    *  `id` (or its timestamp). From 1.0.107 every model call writes a `session.usage_record` with
    *  its own tokens, so each turn gets exactly its own; `assistant.message` stopped carrying
    *  outputTokens then. Before that, `session.shutdown` reports input and cache tokens for the
-   *  whole session only — they land on the last turn so the session's totals stay right, and
-   *  per-turn input is unknown. A file with usage records never uses the shutdown totals (they
-   *  are the same tokens again). */
+   *  session so far only: each shutdown's increase lands on the turn it was written in (the last
+   *  turn of that run), and per-turn input is unknown. Shutdowns written after usage records
+   *  start are never used (they are the same tokens again). */
   private _parseCopilotFile(filePath: string, sessionId: string): LogSessionResult[] {
     const lines = this._readNewLines(filePath)
     if (!lines) return []
@@ -1346,10 +1358,6 @@ export class LogReader {
     let workspace = ''
     let sessionModel = ''
     let sessionStart = ''
-    let totalInputFromShutdown = 0
-    let totalCacheRead = 0
-    let totalCacheCreate = 0
-    let sawShutdown = false
     let sawUsageRecord = false
     interface Turn {
       opening: string; first: string; last: string; model: string; userRequest: string
@@ -1357,13 +1365,21 @@ export class LogReader {
       toolCounts: Record<string, number>; filesChanged: Set<string>
       /** From session.usage_record (1.0.107+). */
       usage: { input: number; output: number; cacheRead: number; cacheCreate: number; calls: number }
+      /** What the session.shutdown rollups add over the previous one, for a shutdown written
+       *  during this turn (see copilotShutdownDelta). */
+      shutdown: { input: number; output: number; cacheRead: number; cacheCreate: number; seen: boolean }
     }
     const turns: Turn[] = []
     const newTurn = (opening: string): Turn => ({
       opening, first: '', last: '', model: '', userRequest: '', totalOutput: 0, turns: 0, totalToolCalls: 0, toolCounts: {}, filesChanged: new Set(),
       usage: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, calls: 0 },
+      shutdown: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, seen: false },
     })
     let leading: Turn | undefined
+    // Each model's totals as of the previous session.shutdown, and the output assistant.message
+    // reported since then (a leg whose messages carry no outputTokens leaves output to the rollup).
+    const prevShutdown = new Map<string, Record<string, number>>()
+    let legOutput = 0
 
     for (const line of lines) {
       let event: Record<string, unknown>
@@ -1419,7 +1435,7 @@ export class LogReader {
 
       if (type === 'assistant.message') {
         const outTok = data['outputTokens'] as number | undefined
-        if (outTok) { cur.totalOutput += outTok; cur.turns++ }
+        if (outTok) { cur.totalOutput += outTok; cur.turns++; legOutput += outTok }
         const toolReqs = data['toolRequests'] as Array<Record<string, unknown>> | undefined
         if (toolReqs) {
           for (const req of toolReqs) {
@@ -1445,19 +1461,27 @@ export class LogReader {
         if (data['model']) cur.model = String(data['model'])
       }
 
-      if (type === 'session.shutdown') {
-        // modelMetrics[model].usage has the real cumulative token counts.
-        // data['currentTokens'] is only the context window size at shutdown — do not use it.
+      // modelMetrics[model].usage has the session's token counts so far (data['currentTokens'] is
+      // only the context window size at shutdown; do not use it). A resumed session writes one
+      // shutdown per run, each holding the running totals, so each counts only what it adds over
+      // the previous one. Once usage records start they describe the same calls, so only the
+      // shutdowns before the first record (an older session resumed in a newer CLI) count.
+      if (type === 'session.shutdown' && !sawUsageRecord) {
         const metrics = data['modelMetrics'] as Record<string, Record<string, unknown>> | undefined
-        if (metrics) {
-          sawShutdown = true
-          for (const entry of Object.values(metrics)) {
+        if (metrics && typeof metrics === 'object') {
+          const s = cur.shutdown
+          for (const [model, entry] of Object.entries(metrics)) {
             const usage = tokenUsage((entry as Record<string, unknown> | null)?.['usage'])
             if (!usage) continue
-            totalInputFromShutdown += copilotFreshInput(usage)
-            totalCacheRead          += usage['cacheReadTokens']  ?? 0
-            totalCacheCreate        += usage['cacheWriteTokens'] ?? 0
+            const d = copilotShutdownDelta(usage, prevShutdown.get(model))
+            prevShutdown.set(model, usage)
+            s.seen = true
+            s.input       += copilotFreshInput(d)
+            s.cacheRead   += d['cacheReadTokens']  ?? 0
+            s.cacheCreate += d['cacheWriteTokens'] ?? 0
+            if (legOutput === 0) s.output += d['outputTokens'] ?? 0
           }
+          legOutput = 0
         }
       }
     }
@@ -1467,23 +1491,32 @@ export class LogReader {
     // user can sit at the prompt for minutes) would otherwise get a turn keyed off session.start
     // that the first prompt then replaces with its own key: the early key reaches the cloud, and
     // no store holds it.
-    if (turns.length === 0 && leading && (leading.turns > 0 || leading.totalOutput > 0 || leading.totalToolCalls > 0 || leading.usage.calls > 0)) turns.push(leading)
+    if (leading && (leading.turns > 0 || leading.totalOutput > 0 || leading.totalToolCalls > 0 || leading.usage.calls > 0 || leading.shutdown.seen)) {
+      // A shutdown before any prompt (a resumed run quit at once) still holds tokens: they go to
+      // the first turn, or make the session's one prompt-less turn.
+      if (turns.length === 0) turns.push(leading)
+      else if (leading.shutdown.seen) {
+        const s = turns[0].shutdown, l = leading.shutdown
+        s.input += l.input; s.output += l.output; s.cacheRead += l.cacheRead; s.cacheCreate += l.cacheCreate; s.seen = true
+      }
+    }
     const results: LogSessionResult[] = []
     let model = sessionModel
     turns.forEach((turn, i) => {
       const first = turn.first || (i === 0 ? sessionStart : '')
       if (!first) return
       if (turn.model) model = turn.model
-      const isLast = i === turns.length - 1
       const key = derivedTraceKey('copilot', sessionId, turn.opening || first)
-      const u = turn.usage
+      const u = turn.usage, s = turn.shutdown
       const card = _buildCard(key, 'copilot', model || 'copilot', first, turn.last || first, {
-        totalInput: sawUsageRecord ? u.input : isLast ? totalInputFromShutdown : 0,
-        totalOutput: sawUsageRecord ? u.output : turn.totalOutput,
-        totalCacheRead: sawUsageRecord ? u.cacheRead : isLast ? totalCacheRead : 0,
-        totalCacheCreate: sawUsageRecord ? u.cacheCreate : isLast ? totalCacheCreate : 0,
+        totalInput: u.input + s.input,
+        // assistant.message stopped carrying outputTokens when usage records began; a turn with
+        // records takes its output from them alone.
+        totalOutput: u.output + s.output + (u.calls > 0 ? 0 : turn.totalOutput),
+        totalCacheRead: u.cacheRead + s.cacheRead,
+        totalCacheCreate: u.cacheCreate + s.cacheCreate,
         peakContextPerTurn: 0,
-        turns: sawUsageRecord ? u.calls : turn.turns,
+        turns: u.calls > 0 ? u.calls : turn.turns,
         totalToolCalls: turn.totalToolCalls,
         toolCounts: turn.toolCounts,
         filesRead: new Set(),
@@ -1496,7 +1529,7 @@ export class LogReader {
       }, workspace)
       card.conversationId = sessionId
       card.derived = true
-      card.sourceRank = turn.totalOutput > 0 || u.calls > 0 || (isLast && sawShutdown) ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
+      card.sourceRank = turn.totalOutput > 0 || u.calls > 0 || s.seen ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
       results.push({ workspace, card })
     })
     return results
@@ -1517,25 +1550,20 @@ export class LogReader {
 
   private _scanCopilotVSCode(): LogSessionResult[] {
     const results: LogSessionResult[] = []
-    for (const root of vscodeFamilyWorkspaceStorageRoots()) {
-      try {
-        for (const hashDir of fs.readdirSync(root)) {
-          const chatDir = path.join(root, hashDir, 'chatSessions')
-          let names: string[]
-          try { names = fs.readdirSync(chatDir) } catch { continue }
-          const jsonlIds = new Set(names.filter(n => n.endsWith('.jsonl')).map(n => n.slice(0, -6)))
-          for (const name of names) {
-            if (name.endsWith('.jsonl')) {
-              const filePath = path.join(chatDir, name)
-              results.push(...this._processFileMulti(filePath, () => this._parseCopilotVSCodeFile(filePath)))
-            } else if (name.endsWith('.json') && !jsonlIds.has(name.slice(0, -5))) {
-              const filePath = path.join(chatDir, name)
-              const sessionId = path.basename(filePath, '.json')
-              results.push(...this._processFileMulti(filePath, () => this._parseCopilotVSCodeJsonFile(filePath, sessionId)))
-            }
-          }
+    for (const chatDir of vscodeFamilyChatSessionDirs()) {
+      let names: string[]
+      try { names = fs.readdirSync(chatDir) } catch { continue }
+      const jsonlIds = new Set(names.filter(n => n.endsWith('.jsonl')).map(n => n.slice(0, -6)))
+      for (const name of names) {
+        if (name.endsWith('.jsonl')) {
+          const filePath = path.join(chatDir, name)
+          results.push(...this._processFileMulti(filePath, () => this._parseCopilotVSCodeFile(filePath)))
+        } else if (name.endsWith('.json') && !jsonlIds.has(name.slice(0, -5))) {
+          const filePath = path.join(chatDir, name)
+          const sessionId = path.basename(filePath, '.json')
+          results.push(...this._processFileMulti(filePath, () => this._parseCopilotVSCodeJsonFile(filePath, sessionId)))
         }
-      } catch { /* root not accessible */ }
+      }
     }
     return results
   }
@@ -1544,13 +1572,16 @@ export class LogReader {
    *  this format's turn, keyed by its own `requestId` (traceKey('copilot', requestId)); a request
    *  with none gets a derived key from the chat id plus its timestamp. A `kind: 1` update
    *  (e.g. `k: ["requests", N, "completionTokens"]`) addresses request N by its position in the
-   *  *whole session's* requests array, so requests are numbered in push order across the file.
-   *  completionTokens appears in three formats depending on VS Code / Copilot Chat version:
-   *    Format A (current):  kind=1, k=["requests", N, "completionTokens"], v=number
-   *    Format B (current):  embedded in the kind=2 push object as req.completionTokens
-   *    Format C (pre-mid-2026): kind=1, k=["requests", N, "result"], v.usage.completionTokens
-   *      (Format C also carries v.usage.promptTokens — per-turn input tokens.)
-   *  A later kind=1 value (the streaming-final one) wins over Format B. */
+   *  *whole session's* requests array, so requests are numbered as VS Code holds them (a push
+   *  with `i` first cuts the array to `i` requests; a kind=0 line restarts from its requests).
+   *  Tokens, per request:
+   *    completionTokens: the request's output over all its model calls (kind=1 set, or in the
+   *      pushed request; the later value wins). Format C (pre-mid-2026) had it, and
+   *      promptTokens, in result.usage.
+   *    promptTokens: the most recent model call's prompt only, so a lower bound on input.
+   *    modelTotals: input, cached and output summed over every model call (agent host
+   *      sessions only); used instead of the two above when present.
+   *  result.metadata.resolvedModel names the model that served an `auto` request. */
   private _parseCopilotVSCodeFile(filePath: string): LogSessionResult[] {
     const lines = this._readNewLines(filePath)
     if (!lines) return []
@@ -1558,13 +1589,19 @@ export class LogReader {
 
     interface Req {
       requestId: string; ts?: number; text: string; rendered: string; modelId: string
+      /** result.metadata.resolvedModel: the model that served an `auto` request. */
+      resolvedModel: string
       completion?: number; prompt?: number; elapsedMs?: number
+      /** Model calls the request made (result.metadata.toolCallRounds). */
+      rounds?: number
+      /** Whole-request totals over every model call (usage.modelTotals; agent host sessions). */
+      totals?: { input: number; cached: number; output: number }
       /** toolCallId → toolId. A call is written again each time its state changes, so it is
        *  counted by id, not by occurrence. */
       tools: Map<string, string>
       filesChanged: Set<string>
     }
-    const reqs: Req[] = []
+    let reqs: Req[] = []
     let sessionCreatedMs = 0
     let model = ''
     const parsed = lines.map(parseLogLine)
@@ -1587,14 +1624,73 @@ export class LogReader {
         }
       }
     }
+    // One property of a request, whether it came in the request object or a later kind=1 set.
+    const setReqField = (req: Req, key: unknown, v: unknown) => {
+      switch (key) {
+        case 'completionTokens': if (typeof v === 'number') req.completion = v; break
+        // The most recent model call's prompt only, not the request's total.
+        case 'promptTokens': if (typeof v === 'number') req.prompt = v; break
+        case 'modelTotals': req.totals = copilotChatModelTotals(v) ?? req.totals; break
+        case 'modelId': if (typeof v === 'string') req.modelId = v.replace(/^copilot\//, ''); break
+        case 'elapsedMs': if (typeof v === 'number' && req.elapsedMs === undefined) req.elapsedMs = v; break
+        case 'response': absorbResponse(req, v); break
+        case 'result': {
+          if (!v || typeof v !== 'object') break
+          const result = v as Record<string, unknown>
+          // Format C (before mid-2026): usage on the result.
+          const usage = result['usage'] as Record<string, number> | undefined
+          if (typeof usage?.['completionTokens'] === 'number') req.completion = usage['completionTokens']
+          if (typeof usage?.['promptTokens'] === 'number') req.prompt = usage['promptTokens']
+          const timings = result['timings'] as Record<string, unknown> | undefined
+          if (typeof timings?.['totalElapsed'] === 'number') req.elapsedMs = timings['totalElapsed']
+          const meta = result['metadata'] as Record<string, unknown> | undefined
+          if (typeof meta?.['resolvedModel'] === 'string' && meta['resolvedModel']) req.resolvedModel = meta['resolvedModel']
+          if (req.prompt === undefined && typeof meta?.['promptTokens'] === 'number') req.prompt = meta['promptTokens']
+          if (Array.isArray(meta?.['toolCallRounds']) && meta['toolCallRounds'].length > 0) req.rounds = meta['toolCallRounds'].length
+          // renderedUserMessage: fallback when message.text isn't available
+          const rendered = meta?.['renderedUserMessage'] as Array<Record<string, unknown>> | undefined
+          if (Array.isArray(rendered) && !req.rendered) {
+            for (const chunk of rendered) {
+              if (chunk?.['type'] === 1 && typeof chunk['text'] === 'string') {
+                req.rendered = _extractVSCodeCopilotUserText(chunk['text'])
+                if (req.rendered) break
+              }
+            }
+          }
+          break
+        }
+      }
+    }
+    const makeReq = (raw: unknown): Req => {
+      const r = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+      const msg = r['message'] as Record<string, unknown> | undefined
+      const req: Req = {
+        requestId: typeof r['requestId'] === 'string' ? r['requestId'] : '',
+        ts: typeof r['timestamp'] === 'number' ? r['timestamp'] : undefined,
+        // message.text is the raw user prompt — much cleaner than renderedUserMessage.
+        text: typeof msg?.['text'] === 'string' ? (msg['text'] as string).trim() : '',
+        rendered: '', modelId: '', resolvedModel: '',
+        tools: new Map(),
+        filesChanged: new Set(),
+      }
+      for (const key of ['modelId', 'completionTokens', 'promptTokens', 'modelTotals', 'result', 'elapsedMs', 'response']) {
+        if (key in r) setReqField(req, key, r[key])
+      }
+      return req
+    }
+    const makeReqs = (v: unknown): Req[] => Array.isArray(v) ? v.map(makeReq) : []
+
+    // The log replays VS Code's operations on the chat object: kind=0 the whole object (first, and
+    // again whenever VS Code compacts the log), kind=1 set the value at path k, kind=2 append v to
+    // the array at k after cutting it to `i` items when `i` is given, kind=3 delete k.
     parsed.forEach(e => {
-      if (e === undefined) return
+      if (e === undefined || e === null || typeof e !== 'object') return
       const entry = e as Record<string, unknown>
       const kind = entry['kind'] as number | undefined
-      const k = entry['k']
+      const k = Array.isArray(entry['k']) ? entry['k'] as unknown[] : undefined
       const v = entry['v']
+      const cut = typeof entry['i'] === 'number' && entry['i'] >= 0 ? entry['i'] : undefined
 
-      // kind=0: initial session snapshot
       if (kind === 0 && v && typeof v === 'object') {
         const sv = v as Record<string, unknown>
         if (typeof sv['creationDate'] === 'number') sessionCreatedMs = sv['creationDate']
@@ -1603,58 +1699,33 @@ export class LogReader {
         const meta = selModel?.['metadata'] as Record<string, unknown> | undefined
         if (typeof meta?.['family'] === 'string') model = meta['family']
         else if (typeof selModel?.['id'] === 'string') model = selModel['id']
+        reqs = makeReqs(sv['requests'])
+        return
       }
+      if (!k || k[0] !== 'requests') return
 
-      // kind=2 push to 'requests' — new request(s). k must be exactly ['requests'];
-      // k=['requests', N, 'response'] are sub-array pushes for a request's response entries.
-      if (kind === 2 && Array.isArray(k) && k.length === 1 && k[0] === 'requests' && Array.isArray(v)) {
-        for (const r of v as Array<Record<string, unknown>>) {
-          const msg = r?.['message'] as Record<string, unknown> | undefined
-          reqs.push({
-            requestId: typeof r?.['requestId'] === 'string' ? r['requestId'] : '',
-            ts: typeof r?.['timestamp'] === 'number' ? r['timestamp'] : undefined,
-            // message.text is the raw user prompt — much cleaner than renderedUserMessage.
-            text: typeof msg?.['text'] === 'string' ? (msg['text'] as string).trim() : '',
-            rendered: '',
-            modelId: typeof r?.['modelId'] === 'string' ? (r['modelId'] as string).replace(/^copilot\//, '') : '',
-            completion: typeof r?.['completionTokens'] === 'number' ? r['completionTokens'] : undefined,
-            tools: new Map(),
-            filesChanged: new Set(),
-          })
-          absorbResponse(reqs[reqs.length - 1], r?.['response'])
-        }
+      if (k.length === 1) {
+        if (kind === 2) {
+          if (cut !== undefined) reqs.length = Math.min(reqs.length, cut)
+          reqs.push(...makeReqs(v))
+        } else if (kind === 1) reqs = makeReqs(v)
+        else if (kind === 3) reqs = []
+        return
       }
-
-      if (kind === 2 && Array.isArray(k) && k.length === 3 && k[0] === 'requests' && typeof k[1] === 'number' && k[2] === 'response') {
-        const req = reqs[k[1]]
-        if (req) absorbResponse(req, v)
+      if (typeof k[1] !== 'number') return
+      const idx = k[1]
+      if (k.length === 2) {
+        // The whole request replaced (kind=1) or deleted (kind=3).
+        if (kind === 1 && idx >= 0 && idx <= reqs.length) reqs[idx] = makeReq(v)
+        return
       }
-
-      // kind=1 sets on a specific request key (Format A/C, or late-arriving streaming final value)
-      if (kind === 1 && Array.isArray(k) && k[0] === 'requests' && typeof k[1] === 'number') {
-        const req = reqs[k[1] as number]
-        if (!req) return
-        if (k[2] === 'completionTokens' && typeof v === 'number') req.completion = v
-        if (k[2] === 'result' && v && typeof v === 'object') {
-          const result = v as Record<string, unknown>
-          const usage = result['usage'] as Record<string, number> | undefined
-          if (typeof usage?.['completionTokens'] === 'number') req.completion = usage['completionTokens']
-          if (typeof usage?.['promptTokens'] === 'number') req.prompt = usage['promptTokens']
-          const timings = result['timings'] as Record<string, unknown> | undefined
-          if (typeof timings?.['totalElapsed'] === 'number') req.elapsedMs = timings['totalElapsed']
-          // renderedUserMessage: fallback when message.text isn't available
-          const meta = result['metadata'] as Record<string, unknown> | undefined
-          const rendered = meta?.['renderedUserMessage'] as Array<Record<string, unknown>> | undefined
-          if (rendered && !req.rendered) {
-            for (const chunk of rendered) {
-              if (chunk['type'] === 1 && typeof chunk['text'] === 'string') {
-                req.rendered = _extractVSCodeCopilotUserText(chunk['text'])
-                if (req.rendered) break
-              }
-            }
-          }
-        }
-      }
+      const req = reqs[idx]
+      if (!req) return
+      if (k.length === 3 && k[2] === 'response' && kind === 2) {
+        // A cut response is rewritten from `i` with the parts' newer states; tools are counted by
+        // call id and files as a set, so nothing is counted twice.
+        absorbResponse(req, v)
+      } else if (k.length === 3 && kind === 1) setReqField(req, k[2], v)
     })
 
     const baseSessionId = path.basename(filePath, '.jsonl')
@@ -1669,13 +1740,17 @@ export class LogReader {
       const endTs = new Date(startMs + Math.max(0, req.elapsedMs ?? 0)).toISOString()
       const toolCounts: Record<string, number> = {}
       for (const toolId of req.tools.values()) toolCounts[toolId] = (toolCounts[toolId] ?? 0) + 1
-      const card = _buildCard(key, 'copilot', req.modelId || model || 'copilot', startTs, endTs, {
-        totalInput: req.prompt ?? 0,
-        totalOutput: req.completion ?? 0,
-        totalCacheRead: 0,
+      const reqModel = (req.modelId && req.modelId !== 'auto' ? req.modelId : req.resolvedModel || req.modelId) || model || 'copilot'
+      // modelTotals sums every model call; without it, the last call's prompt is all there is.
+      const t = req.totals
+      const answered = req.completion !== undefined || t !== undefined
+      const card = _buildCard(key, 'copilot', reqModel, startTs, endTs, {
+        totalInput: t ? t.input : req.prompt ?? 0,
+        totalOutput: t ? t.output : req.completion ?? 0,
+        totalCacheRead: t ? t.cached : 0,
         totalCacheCreate: 0,
         peakContextPerTurn: 0,
-        turns: req.completion !== undefined ? 1 : 0,
+        turns: answered ? req.rounds ?? 1 : 0,
         totalToolCalls: req.tools.size,
         toolCounts,
         filesRead: new Set(),
@@ -1688,7 +1763,7 @@ export class LogReader {
       }, workspace)
       card.conversationId = baseSessionId
       if (!req.requestId) card.derived = true
-      card.sourceRank = req.completion !== undefined ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
+      card.sourceRank = answered ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
       results.push({ workspace, card })
     })
     return results
@@ -1721,7 +1796,7 @@ export class LogReader {
 
     const workspace = _vscodeChatWorkspace(filePath)
 
-    // Model: inputState's selected model; a request's own modelId when there is none
+    // inputState's selected model: the fallback for a request that names none
     let sessionModel = ''
     const inputState = data['inputState'] as Record<string, unknown> | undefined
     if (inputState) {
@@ -1767,7 +1842,12 @@ export class LogReader {
           }
         }
       }
-      const model = sessionModel || (typeof req['modelId'] === 'string' ? (req['modelId'] as string).replace(/^copilot\//, '') : '')
+      // Requests are serialized as in the delta log: newer snapshots (chat.useLogSessionStorage
+      // off) carry the same token fields; the oldest carry none.
+      const u = copilotChatRequestUsage(req)
+      const ownModel = typeof req['modelId'] === 'string' ? (req['modelId'] as string).replace(/^copilot\//, '') : ''
+      // The request's own model; inputState names only what is selected now.
+      const model = (ownModel === 'auto' ? u.resolvedModel : ownModel) || sessionModel || ownModel
       // A request with no timestamp of its own (the oldest snapshots) starts where the one before
       // it did — the chat's creation time for the first.
       const ownTs = typeof req['timestamp'] === 'number' ? req['timestamp'] : 0
@@ -1777,9 +1857,12 @@ export class LogReader {
       const requestId = typeof req['requestId'] === 'string' ? req['requestId'] : ''
       const key = requestId ? traceKey('copilot', requestId) : derivedTraceKey('copilot', sid, ownTs ? String(ownTs) : `#${i}`)
       const card = _buildCard(key, 'copilot', model || 'copilot', new Date(startMs).toISOString(), new Date(endMs).toISOString(), {
-        totalInput: 0, totalOutput: 0, totalCacheRead: 0, totalCacheCreate: 0,
+        totalInput: u.totals ? u.totals.input : u.prompt ?? 0,
+        totalOutput: u.totals ? u.totals.output : u.completion ?? 0,
+        totalCacheRead: u.totals ? u.totals.cached : 0,
+        totalCacheCreate: 0,
         peakContextPerTurn: 0,
-        turns: 1,
+        turns: u.rounds ?? 1,
         totalToolCalls,
         toolCounts,
         filesRead: new Set(), filesChanged, filesWritten: new Set(), filesSearched: new Set(),
@@ -1788,20 +1871,20 @@ export class LogReader {
       }, workspace)
       card.conversationId = sid
       if (!requestId) card.derived = true
-      // This format stores no token counts at all.
-      card.sourceRank = SOURCE_RANK_PARTIAL
+      card.sourceRank = u.completion !== undefined || u.totals ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
       results.push({ workspace, card })
     })
     return results
   }
 
   // ── OpenCode ──────────────────────────────────────────────────────────────────
-  // Primary data source: ~/.local/share/opencode/opencode.db (SQLite)
-  //   Tables: session (id, parent_id, title, cwd, time), message (id, session_id, data JSON)
+  // Primary data source: ~/.local/share/opencode/opencode.db (SQLite), both its v1 tables
+  //   (session, message, part) and its v2 ones (session_v2, session_message, session_part); see
+  //   openCodeDb.ts.
   // Override: OPENCODE_DATA_DIR (comma-separated list of data dirs)
   //
-  // Only root sessions (parent_id IS NULL / '') are included in this pass.
-  // Subagent session attribution is left for a follow-up.
+  // Root sessions (no parent_id) are traces; a child (subagent) session's model calls are folded
+  // into the root turn they ran in.
 
   /** Public entry point for the initial batch load in extension.ts. */
   scanOpenCode(): LogSessionResult[] {
@@ -1865,277 +1948,182 @@ export class LogReader {
       try { this.observe(dbPath, observeOpenCodeDb(db), this.fileState.get(dbPath)?.mtimeMs ?? Date.now()) } catch (err) { this.log(`[LogReader] adapter health error ${dbPath}: ${err}`) }
     }
     try {
-      // ── Session rows ───────────────────────────────────────────────────────
-      const sessRows = db.exec(`
-        SELECT s.id, s.directory, s.title, s.time_created,
-               json_extract(s.model, '$.id') AS model_id,
-               s.tokens_input, s.tokens_output, s.tokens_reasoning,
-               s.tokens_cache_read, s.tokens_cache_write
-        FROM session s
-        WHERE (s.parent_id IS NULL OR s.parent_id = '')
-          AND (s.tokens_input + s.tokens_output + s.tokens_cache_read + s.tokens_cache_write) > 0
-        ORDER BY s.time_created DESC
-      `)
-      if (!sessRows[0]) return []
-      const sc = (n: string) => sessRows[0].columns.indexOf(n)
-      const sessionIds = sessRows[0].values.map(r => String(r[sc('id')]))
-      if (sessionIds.length === 0) return []
-
-      // ── Message rows (per-turn timing & token breakdown) ──────────────────
-      // db.exec() doesn't accept bind parameters — inline quoted IDs (trusted, same-DB source).
-      const inList = sessionIds.map(id => `'${id.replace(/'/g, "''")}'`).join(',')
-      const msgRows = db.exec(
-        `SELECT session_id, id AS msg_id,
-                json_extract(data,'$.role')           AS role,
-                json_extract(data,'$.time.created')   AS t_created,
-                json_extract(data,'$.time.completed') AS t_completed,
-                json_extract(data,'$.tokens.input')   AS tok_in,
-                json_extract(data,'$.tokens.output')  AS tok_out,
-                json_extract(data,'$.tokens.reasoning')   AS tok_reason,
-                json_extract(data,'$.tokens.cache.read')  AS tok_cr,
-                json_extract(data,'$.tokens.cache.write') AS tok_cw,
-                json_extract(data,'$.parentID')       AS parent_id,
-                time_created                          AS row_created
-         FROM message WHERE session_id IN (${inList})
-         ORDER BY time_created ASC`,
-      )
-
-      // ── Part rows (user text, tool names, files, tool I/O for timeline) ──────
-      // part table may be absent in older DB versions — gracefully skip if so.
-      let partRows: Array<{ columns: string[]; values: unknown[][] }> = []
-      try {
-        partRows = db.exec(
-          `SELECT p.session_id, p.message_id AS message_id, p.time_created AS part_ts,
-                  json_extract(m.data,'$.role')                 AS msg_role,
-                  json_extract(p.data,'$.type')                 AS type,
-                  json_extract(p.data,'$.text')                 AS text,
-                  json_extract(p.data,'$.tool')                 AS tool_name,
-                  json_extract(p.data,'$.callID')               AS call_id,
-                  json_extract(p.data,'$.state.input.filePath') AS file_path,
-                  json_extract(p.data,'$.state.input')          AS tool_input_json,
-                  substr(json_extract(p.data,'$.state.output'),1,2000) AS tool_output,
-                  json_extract(p.data,'$.state.status')         AS tool_status
-           FROM part p JOIN message m ON m.id = p.message_id
-           WHERE p.session_id IN (${inList})
-           ORDER BY p.time_created ASC`,
-        )
-      } catch { /* part table absent in this DB version */ }
-
-      // Index by session
-      interface MsgInfo {
-        msgId: string; role: string; parentId: string; tCreated: number; tCompleted: number
-        tokIn: number; tokOut: number; tokReason: number; tokCR: number; tokCW: number; hasTokens: boolean
-      }
-      interface PartInfo {
-        messageId: string; partTs: number; msgRole: string; type: string
-        text: string | null; toolName: string | null; callId: string | null
-        filePath: string | null; toolInputJson: string | null
-        toolOutput: string | null; toolStatus: string | null
-      }
-      const msgsBySess  = new Map<string, MsgInfo[]>()
-      const partsBySess = new Map<string, PartInfo[]>()
-
-      if (msgRows[0]) {
-        const mc = (n: string) => msgRows[0].columns.indexOf(n)
-        const num = (r: unknown[], n: string) => Number(r[mc(n)] ?? 0) || 0
-        for (const r of msgRows[0].values) {
-          const sid = String(r[mc('session_id')])
-          if (!msgsBySess.has(sid)) msgsBySess.set(sid, [])
-          const role = String(r[mc('role')] ?? '')
-          if (role !== 'assistant' && role !== 'user') continue
-          msgsBySess.get(sid)!.push({
-            msgId: String(r[mc('msg_id')]),
-            role,
-            parentId: String(r[mc('parent_id')] ?? ''),
-            tCreated:   num(r, 't_created') || num(r, 'row_created'),
-            tCompleted: num(r, 't_completed'),
-            tokIn: num(r, 'tok_in'), tokOut: num(r, 'tok_out'), tokReason: num(r, 'tok_reason'),
-            tokCR: num(r, 'tok_cr'), tokCW: num(r, 'tok_cw'),
-            hasTokens: ['tok_in', 'tok_out', 'tok_reason', 'tok_cr', 'tok_cw'].some(n => r[mc(n)] !== null && r[mc(n)] !== undefined),
-          })
+      const { v1, v2 } = readOpenCodeDb(db)
+      // A session copied to v2 keeps its message ids, so a turn read from both schemas has one key:
+      // the v1 reading (which can split a message into its steps) stands unless the session went on
+      // in v2 after the copy (more model calls there).
+      const chosen = new Map<string, { result: LogSessionResult; calls: number; order: number }>()
+      let order = 0
+      for (const sessions of [v1, v2]) {
+        for (const built of this._openCodeCards(sessions)) {
+          const prev = chosen.get(built.result.card.sessionId)
+          if (!prev || built.calls > prev.calls) chosen.set(built.result.card.sessionId, { ...built, order: prev?.order ?? order++ })
         }
       }
-      if (partRows[0]) {
-        const pc = (n: string) => partRows[0].columns.indexOf(n)
-        for (const r of partRows[0].values) {
-          const sid = String(r[pc('session_id')])
-          if (!partsBySess.has(sid)) partsBySess.set(sid, [])
-          partsBySess.get(sid)!.push({
-            messageId:    String(r[pc('message_id')]      ?? ''),
-            partTs:       Number(r[pc('part_ts')]         ?? 0),
-            msgRole:      String(r[pc('msg_role')]        ?? ''),
-            type:         String(r[pc('type')]            ?? ''),
-            text:          strOrNull(r[pc('text')]),
-            toolName:      strOrNull(r[pc('tool_name')]),
-            callId:        strOrNull(r[pc('call_id')]),
-            filePath:      strOrNull(r[pc('file_path')]),
-            toolInputJson: strOrNull(r[pc('tool_input_json')]),
-            toolOutput:    strOrNull(r[pc('tool_output')]),
-            toolStatus:    strOrNull(r[pc('tool_status')]),
-          })
-        }
-      }
-
-      // ── Build cards: one per turn ──────────────────────────────────────────
-      // A turn opens at each user message; an assistant message belongs to the user message its
-      // parentID names, else to the latest user message created before it. Keys are derived
-      // (OpenCode has no turn id of its own): the session id plus the user message's own id.
-      const results: LogSessionResult[] = []
-      for (const row of sessRows[0].values) {
-        const sessionId = String(row[sc('id')] ?? '')
-        if (!sessionId) continue
-
-        const timeMs    = Number(row[sc('time_created')]      ?? 0)
-        const modelId   = String(row[sc('model_id')]          ?? '')
-        const workspace = String(row[sc('directory')]         ?? '')
-        const title     = String(row[sc('title')] ?? '')
-        const session = {
-          tokIn:  Number(row[sc('tokens_input')]      ?? 0),
-          tokOut: Number(row[sc('tokens_output')]     ?? 0) + Number(row[sc('tokens_reasoning')] ?? 0),
-          tokCR:  Number(row[sc('tokens_cache_read')] ?? 0),
-          tokCW:  Number(row[sc('tokens_cache_write')]?? 0),
-        }
-
-        const msgs  = msgsBySess.get(sessionId)  ?? []
-        const parts = partsBySess.get(sessionId) ?? []
-        interface OcTurn { opening: string; startMs: number; assistants: MsgInfo[]; messageIds: Set<string> }
-        const turns: OcTurn[] = []
-        const turnOfUser = new Map<string, OcTurn>()
-        for (const m of msgs) {
-          if (m.role === 'user') {
-            const t: OcTurn = { opening: m.msgId, startMs: m.tCreated, assistants: [], messageIds: new Set([m.msgId]) }
-            turns.push(t)
-            turnOfUser.set(m.msgId, t)
-            continue
-          }
-          let t = turnOfUser.get(m.parentId) ?? turns[turns.length - 1]
-          if (!t) {
-            // No user message recorded (an older database): the session's one turn.
-            t = { opening: `session@${timeMs}`, startMs: timeMs, assistants: [], messageIds: new Set() }
-            turns.push(t)
-          }
-          t.assistants.push(m)
-          t.messageIds.add(m.msgId)
-        }
-        if (turns.length === 0) turns.push({ opening: `session@${timeMs}`, startMs: timeMs, assistants: [], messageIds: new Set() })
-        const turnOfMessage = new Map<string, OcTurn>()
-        for (const t of turns) for (const id of t.messageIds) turnOfMessage.set(id, t)
-        // Per-message token counts when the database records them; an older one only has the
-        // session's totals — those go on the session's last turn so they're counted once.
-        const perMessageTokens = msgs.some(m => m.hasTokens)
-
-        turns.forEach((turn, ti) => {
-          const turnParts = parts.filter(p => (turnOfMessage.get(p.messageId) ?? (turns.length === 1 ? turn : undefined)) === turn)
-          const startMs = turn.startMs || timeMs
-          const startTs = startMs > 0 ? new Date(startMs).toISOString() : ''
-
-          // User request: the turn's own first user-typed text; the AI-generated session title
-          // stands in when there is none.
-          let userRequest = ''
-          for (const p of turnParts) {
-            if (p.msgRole === 'user' && p.type === 'text' && p.text) { userRequest = p.text.slice(0, 500); break }
-          }
-          if (!userRequest) userRequest = title.slice(0, 500)
-
-          // Tools, files, and timeline events built in a single pass (parts are ASC by time).
-          // LLM entries come from messages; tool entries come from tool parts.
-          // We merge them by timestamp so the Flow tab shows real interleaved activity.
-          const toolCounts: Record<string, number> = {}
-          const filesRead    = new Set<string>()
-          const filesWritten = new Set<string>()
-          const filesChanged = new Set<string>()
-          let totalToolCalls = 0
-          type Pending = { ts: number; entry: TimelineEntry }
-          const llmEvents:  Pending[] = []
-          const toolEvents: Pending[] = []
-
-          let llmIdx = 0
-          let lastCompleted = 0
-          let tokIn = 0, tokOut = 0, tokCR = 0, tokCW = 0
-          for (const m of turn.assistants) {
-            const durationMs = m.tCompleted > m.tCreated ? m.tCompleted - m.tCreated : 0
-            llmEvents.push({
-              ts: m.tCreated,
-              entry: {
-                type: 'llm', spanId: `oc-${m.msgId}`,
-                label: `Turn ${++llmIdx}`,
-                durationMs,
-                // The same tokens the turn's totals add up below: the whole prompt (OpenCode keeps
-                // the cache reads and writes apart from its input), and output with reasoning.
-                inputTokens: m.tokIn + m.tokCR + m.tokCW, outputTokens: m.tokOut + m.tokReason,
-                cacheReadTokens: m.tokCR || undefined, cacheCreateTokens: m.tokCW || undefined,
-                isError: false,
-                timestamp: m.tCreated > 0 ? new Date(m.tCreated).toISOString() : startTs,
-                model: modelId || undefined,
-              },
-            })
-            if (m.tCompleted > lastCompleted) lastCompleted = m.tCompleted
-            tokIn += m.tokIn; tokOut += m.tokOut + m.tokReason; tokCR += m.tokCR; tokCW += m.tokCW
-          }
-          if (!perMessageTokens && ti === turns.length - 1) {
-            tokIn = session.tokIn; tokOut = session.tokOut; tokCR = session.tokCR; tokCW = session.tokCW
-          }
-
-          for (const p of turnParts) {
-            if (p.type !== 'tool' || !p.toolName) continue
-            toolCounts[p.toolName] = (toolCounts[p.toolName] ?? 0) + 1
-            totalToolCalls++
-            if (p.filePath) {
-              const t = p.toolName.toLowerCase()
-              if (t === 'read' || t === 'glob' || t === 'grep') {
-                filesRead.add(p.filePath)
-              } else if (t === 'write' || t === 'edit' || t === 'patch') {
-                filesWritten.add(p.filePath)
-                filesChanged.add(p.filePath)
-              }
-            }
-            const isError = p.toolStatus === 'error'
-            const label = p.filePath
-              ? `${p.toolName}: ${p.filePath.split('/').pop()}`
-              : p.toolName
-            toolEvents.push({
-              ts: p.partTs,
-              entry: {
-                type: 'tool', spanId: `oc-tool-${p.callId ?? p.partTs}`,
-                label,
-                action: p.toolName,
-                toolInput: p.toolInputJson ?? undefined,
-                resultSummary: p.toolOutput ? p.toolOutput.slice(0, 200) : undefined,
-                fullResult: p.toolOutput ?? undefined,
-                durationMs: 0,
-                isError,
-                errorMessage: isError ? (p.toolOutput ?? undefined) : undefined,
-                timestamp: p.partTs > 0 ? new Date(p.partTs).toISOString() : startTs,
-              },
-            })
-          }
-
-          // Merge LLM and tool events in chronological order
-          const timeline: TimelineEntry[] = [...llmEvents, ...toolEvents].sort((a, b) => a.ts - b.ts).map(e => e.entry)
-          const endTs = lastCompleted > 0 ? new Date(lastCompleted).toISOString() : startTs
-
-          const card = _buildCard(
-            derivedTraceKey('opencode', sessionId, turn.opening), 'opencode', modelId || 'opencode',
-            startTs, endTs,
-            {
-              totalInput: tokIn, totalOutput: tokOut,
-              totalCacheRead: tokCR, totalCacheCreate: tokCW, peakContextPerTurn: 0,
-              turns: turn.assistants.length, totalToolCalls, toolCounts,
-              filesRead, filesChanged, filesWritten, filesSearched: new Set(),
-              userRequest, timeline, initiator: 'user',
-            },
-            workspace,
-          )
-          card.conversationId = sessionId
-          card.derived = true
-          card.sourceRank = tokIn + tokOut > 0 ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
-          results.push({ card, workspace })
-        })
-      }
+      const results = [...chosen.values()].sort((a, b) => a.order - b.order).map(c => c.result)
       return this._onlyChanged(dbPath, results)
     } finally {
       db.close()
     }
+  }
+
+  /** One card per turn of each root session in one schema's reading (see openCodeDb.ts). A turn
+   *  opens at each user message (a prompt steered into a running v2 turn joins it); a v1 reply
+   *  belongs to the user message its parentID names. Every model call is a timeline entry, and a
+   *  child (subagent) session's calls are folded into the root turn running when each was made.
+   *  Keys are derived: the session id plus the opening user message's id. */
+  private _openCodeCards(sessions: OpenCodeSession[]): Array<{ result: LogSessionResult; calls: number }> {
+    const byId = new Map(sessions.map(x => [x.id, x]))
+    const rootOf = (x: OpenCodeSession): OpenCodeSession => {
+      let cur = x
+      for (let hops = 0; cur.parentId && hops < 32; hops++) {
+        const parent = byId.get(cur.parentId)
+        if (!parent) break
+        cur = parent
+      }
+      return cur
+    }
+    const children = new Map<string, OpenCodeSession[]>()
+    for (const x of sessions) {
+      if (!x.parentId) continue
+      const root = rootOf(x)
+      if (root === x) continue  // its parent isn't in this reading: it stands as its own session
+      children.set(root.id, [...(children.get(root.id) ?? []), x])
+    }
+    const out: Array<{ result: LogSessionResult; calls: number }> = []
+    const roots = sessions.filter(x => !x.parentId || rootOf(x) === x).sort((a, b) => b.timeCreated - a.timeCreated)
+    for (const session of roots) {
+      const subs = children.get(session.id) ?? []
+      const t0 = Number.isFinite(session.timeCreated) ? session.timeCreated : 0
+      if (session.messages.length === 0 && subs.length === 0 && session.totals.input + session.totals.output + session.totals.cacheRead + session.totals.cacheWrite === 0) continue
+
+      interface OcTurn { opening: string; startMs: number; messages: OpenCodeMessage[]; subCalls: Array<{ call: OpenCodeCall; title: string }>; subSessions: Set<string> }
+      const turns: OcTurn[] = []
+      const turnOfUser = new Map<string, OcTurn>()
+      const newTurn = (opening: string, startMs: number): OcTurn => {
+        const t: OcTurn = { opening, startMs, messages: [], subCalls: [], subSessions: new Set() }
+        turns.push(t)
+        return t
+      }
+      for (const m of session.messages) {
+        if (m.role === 'user' && !(m.steered && turns.length > 0)) {
+          const t = newTurn(m.id, m.created)
+          t.messages.push(m)
+          turnOfUser.set(m.id, t)
+          continue
+        }
+        // No user message recorded (an older database): the session's one turn.
+        const t = (m.parentId ? turnOfUser.get(m.parentId) : undefined) ?? turns[turns.length - 1] ?? newTurn(`session@${t0}`, t0)
+        t.messages.push(m)
+      }
+      if (turns.length === 0) newTurn(`session@${t0}`, t0)
+      for (const sub of subs) {
+        for (const m of sub.messages) for (const call of m.calls) {
+          let t = turns[0]
+          for (const cand of turns) if (cand.startMs <= call.ts) t = cand
+          t.subCalls.push({ call, title: sub.title })
+          t.subSessions.add(sub.id)
+        }
+      }
+      // Per-message token counts when the database records them; an older one only has the
+      // session's totals, which go on the session's last turn so they're counted once.
+      const perMessageTokens = session.messages.some(m => m.hasTokens) || subs.some(x => x.messages.some(m => m.hasTokens))
+
+      turns.forEach((turn, ti) => {
+        const startMs = turn.startMs || t0
+        const startTs = startMs > 0 ? new Date(startMs).toISOString() : ''
+        // User request: the turn's own first prompt; the AI-generated session title stands in.
+        const userRequest = (turn.messages.find(m => m.role === 'user' && m.text)?.text ?? session.title).slice(0, 500)
+
+        const toolCounts: Record<string, number> = {}
+        const filesRead = new Set<string>(), filesWritten = new Set<string>(), filesChanged = new Set<string>()
+        let totalToolCalls = 0
+        type Pending = { ts: number; entry: TimelineEntry }
+        const events: Pending[] = []
+        const modelTokens = new Map<string, number>()
+        let llmIdx = 0, lastCompleted = 0, calls = 0
+        let tokIn = 0, tokOut = 0, tokCR = 0, tokCW = 0
+        const addCall = (c: OpenCodeCall, label: string) => {
+          const model = c.model || session.model
+          events.push({
+            ts: c.ts,
+            entry: {
+              type: 'llm', spanId: `oc-${c.id}`, label,
+              durationMs: c.endTs > c.ts ? c.endTs - c.ts : 0,
+              // The whole prompt (OpenCode keeps the cache reads and writes apart from its input).
+              inputTokens: c.input + c.cacheRead + c.cacheWrite, outputTokens: c.output,
+              cacheReadTokens: c.cacheRead || undefined, cacheCreateTokens: c.cacheWrite || undefined,
+              isError: false,
+              timestamp: c.ts > 0 ? new Date(c.ts).toISOString() : startTs,
+              model: model || undefined,
+            },
+          })
+          if (c.endTs > lastCompleted) lastCompleted = c.endTs
+          tokIn += c.input; tokOut += c.output; tokCR += c.cacheRead; tokCW += c.cacheWrite
+          if (model) modelTokens.set(model, (modelTokens.get(model) ?? 0) + c.input + c.output + c.cacheRead + c.cacheWrite)
+          calls++
+        }
+        for (const m of turn.messages) {
+          if (m.role !== 'assistant') continue
+          if (m.completed > lastCompleted) lastCompleted = m.completed
+          for (const c of m.calls) addCall(c, c.label ?? `Turn ${++llmIdx}`)
+          for (const p of m.tools) {
+            toolCounts[p.name] = (toolCounts[p.name] ?? 0) + 1
+            totalToolCalls++
+            if (p.filePath) {
+              const t = p.name.toLowerCase()
+              if (t === 'read' || t === 'glob' || t === 'grep') filesRead.add(p.filePath)
+              else if (t === 'write' || t === 'edit' || t === 'patch') { filesWritten.add(p.filePath); filesChanged.add(p.filePath) }
+            }
+            const isError = p.status === 'error'
+            events.push({
+              ts: p.ts,
+              entry: {
+                type: 'tool', spanId: `oc-tool-${p.id}`,
+                label: p.filePath ? `${p.name}: ${p.filePath.split('/').pop()}` : p.name,
+                action: p.name,
+                toolInput: p.inputJson ?? undefined,
+                resultSummary: p.output ? p.output.slice(0, 200) : undefined,
+                fullResult: p.output ?? undefined,
+                durationMs: 0,
+                isError,
+                errorMessage: isError ? (p.output ?? undefined) : undefined,
+                timestamp: p.ts > 0 ? new Date(p.ts).toISOString() : startTs,
+              },
+            })
+          }
+        }
+        for (const { call, title } of turn.subCalls) addCall(call, `Subagent: ${title || 'task'}`)
+        if (!perMessageTokens && ti === turns.length - 1) {
+          tokIn = session.totals.input; tokOut = session.totals.output; tokCR = session.totals.cacheRead; tokCW = session.totals.cacheWrite
+        }
+
+        const timeline: TimelineEntry[] = events.map((e, i) => ({ e, i })).sort((a, b) => (a.e.ts - b.e.ts) || (a.i - b.i)).map(x => x.e.entry)
+        const endTs = lastCompleted > 0 ? new Date(lastCompleted).toISOString() : startTs
+        const ranked = rankModelsByWeight(modelTokens)
+        const model = ranked[0] || session.model || 'opencode'
+        const assistantMessages = turn.messages.filter(m => m.role === 'assistant').length
+        const card = _buildCard(
+          derivedTraceKey('opencode', session.id, turn.opening), 'opencode', model,
+          startTs, endTs,
+          {
+            totalInput: tokIn, totalOutput: tokOut,
+            totalCacheRead: tokCR, totalCacheCreate: tokCW, peakContextPerTurn: 0,
+            turns: Math.max(calls, assistantMessages), totalToolCalls, toolCounts,
+            filesRead, filesChanged, filesWritten, filesSearched: new Set(),
+            userRequest, timeline, initiator: 'user',
+          },
+          session.directory,
+          ranked.length > 0 ? ranked : undefined,
+        )
+        card.conversationId = session.id
+        card.derived = true
+        if (turn.subSessions.size > 0) card.subagentCount = turn.subSessions.size
+        card.sourceRank = tokIn + tokOut > 0 ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
+        out.push({ result: { card, workspace: session.directory }, calls })
+      })
+    }
+    return out
   }
 
   // ── Shared helpers ────────────────────────────────────────────────────────────
@@ -2185,11 +2173,14 @@ export class LogReader {
   /** Reads a Cursor CLI transcript, one result per turn — see the doc comment at the top of this
    *  file and ARCHITECTURE.md's "Cursor CLI — transcript log" for exactly what this format does
    *  and doesn't contain. A turn opens at each `role: 'user'` line (those persist across a `--resume`, unlike
-   *  `turn_ended`). The format has no record ids and no timestamps, so a turn's derived key is the
-   *  session id plus the turn's position among the file's prompts (stable for this append-only
-   *  file), and every turn's times fall back to the file's birthtime — only the last turn ends at
-   *  its mtime. No token/usage data, model name, or tool-call success signal exists on disk; those
-   *  stay honest gaps (0 / unknown), never guessed. */
+   *  `turn_ended`). The format has no record ids, so a turn's derived key is the session id plus
+   *  the turn's position among the file's prompts (stable for this append-only file). Its only
+   *  clock is the `<timestamp>` Cursor adds to a prompt (local wall-clock minute and UTC offset,
+   *  see cursorPromptTimeMs): a turn starts there (the first at the file's birthtime when that is
+   *  within two minutes after it, being more precise), a turn without one where the turn before it did, and a turn
+   *  ends where the next starts; the last ends at the file's mtime. No token/usage data, model
+   *  name, or tool-call success signal exists on disk; those stay honest gaps (0 / unknown), never
+   *  guessed. */
   private _parseCursorFile(filePath: string): LogSessionResult[] {
     const rawLines = this._readNewLines(filePath)
     if (!rawLines) return []
@@ -2199,6 +2190,7 @@ export class LogReader {
     interface Turn {
       userRequest: string; totalToolCalls: number; toolCounts: Record<string, number>
       filesRead: Set<string>; filesChanged: Set<string>; filesWritten: Set<string>; timeline: TimelineEntry[]
+      promptMs?: number
     }
     const newTurn = (): Turn => ({ userRequest: '', totalToolCalls: 0, toolCounts: {}, filesRead: new Set(), filesChanged: new Set(), filesWritten: new Set(), timeline: [] })
     const turns: Turn[] = []
@@ -2228,9 +2220,9 @@ export class LogReader {
         const turn = turns.length === 0 && leading ? leading : newTurn()
         turns.push(turn)
         const text = _extractTextContent(content)
+        if (turn.promptMs === undefined) turn.promptMs = cursorPromptTimeMs(text)
         if (!turn.userRequest && text) {
-          // The first user turn wraps the actual prompt in <user_query> tags, alongside a
-          // human-prose <timestamp> block that isn't machine-parseable — strip both, keep the query.
+          // The prompt is wrapped in <user_query> tags, beside the <timestamp> block (read above).
           const match = text.match(/<user_query>\s*([\s\S]*?)\s*<\/user_query>/)
           turn.userRequest = (match ? match[1] : text).trim()
         }
@@ -2274,15 +2266,24 @@ export class LogReader {
 
     let stat: fs.Stats
     try { stat = fs.statSync(filePath) } catch { return [] }
-    // No per-line timestamps exist in this format at all — bounds fall back to file
-    // birthtime/mtime (birthtime can read as 0 on some filesystems, hence the fallback to mtime).
-    const startMs = stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.mtimeMs
-    const endMs = Math.max(startMs, stat.mtimeMs)
-    const firstTimestamp = new Date(startMs).toISOString()
+    // birthtime can read as 0 on some filesystems, hence the fallback to mtime.
+    const fileStartMs = stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.mtimeMs
+    const starts: number[] = []
+    turns.forEach((turn, i) => {
+      const prompt = turn.promptMs
+      // The stamp is the prompt's minute, and the file is written as the prompt is sent, so a
+      // birthtime just after the stamp (a prompt sent late in its minute lands in the next) is the
+      // more precise start.
+      if (prompt !== undefined) starts.push(i === 0 && fileStartMs >= prompt && fileStartMs < prompt + 120_000 ? fileStartMs : prompt)
+      else starts.push(i === 0 ? fileStartMs : starts[i - 1])
+    })
+    const fileEndMs = Math.max(starts[starts.length - 1], stat.mtimeMs)
 
     return turns.map((turn, i) => {
       const isLast = i === turns.length - 1
-      const card = _buildCard(derivedTraceKey('cursor', sessionId, `#${i}`), 'cursor', 'cursor-agent', firstTimestamp, isLast ? new Date(endMs).toISOString() : firstTimestamp, {
+      const startMs = starts[i]
+      const endMs = isLast ? fileEndMs : Math.max(startMs, starts[i + 1])
+      const card = _buildCard(derivedTraceKey('cursor', sessionId, `#${i}`), 'cursor', 'cursor-agent', new Date(startMs).toISOString(), new Date(endMs).toISOString(), {
         totalInput: 0, totalOutput: 0, totalCacheRead: 0, totalCacheCreate: 0,
         peakContextPerTurn: 0, turns: 1, totalToolCalls: turn.totalToolCalls, toolCounts: turn.toolCounts,
         filesRead: turn.filesRead, filesChanged: turn.filesChanged, filesWritten: turn.filesWritten,
@@ -2828,6 +2829,55 @@ function copilotFreshInput(usage: Record<string, number>): number {
   return Math.max(0, (usage['inputTokens'] ?? 0) - (usage['cacheReadTokens'] ?? 0) - (usage['cacheWriteTokens'] ?? 0))
 }
 
+/** The token fields of one whole Copilot Chat request object (see _parseCopilotVSCodeFile). */
+export function copilotChatRequestUsage(r: Record<string, unknown>): {
+  completion?: number; prompt?: number; totals?: { input: number; cached: number; output: number }; resolvedModel: string; rounds?: number
+} {
+  const num = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : undefined
+  const result = r['result'] && typeof r['result'] === 'object' ? r['result'] as Record<string, unknown> : undefined
+  const usage = result?.['usage'] && typeof result['usage'] === 'object' ? result['usage'] as Record<string, unknown> : undefined
+  const meta = result?.['metadata'] && typeof result['metadata'] === 'object' ? result['metadata'] as Record<string, unknown> : undefined
+  const rounds = Array.isArray(meta?.['toolCallRounds']) && meta['toolCallRounds'].length > 0 ? meta['toolCallRounds'].length : undefined
+  return {
+    completion: num(r['completionTokens']) ?? num(usage?.['completionTokens']),
+    prompt: num(r['promptTokens']) ?? num(usage?.['promptTokens']) ?? num(meta?.['promptTokens']),
+    totals: copilotChatModelTotals(r['modelTotals']),
+    resolvedModel: typeof meta?.['resolvedModel'] === 'string' ? meta['resolvedModel'] : '',
+    rounds,
+  }
+}
+
+/** A Copilot Chat request's `modelTotals` (every model call it made, subagents included) summed
+ *  over models: `input` is the uncached part. The Copilot engine counts the cached part inside
+ *  inputTokens and the Claude agent SDK outside it; an input below its cached count can only be
+ *  the latter. */
+export function copilotChatModelTotals(raw: unknown): { input: number; cached: number; output: number } | undefined {
+  if (!Array.isArray(raw)) return undefined
+  let input = 0, cached = 0, output = 0, found = false
+  for (const m of raw) {
+    if (!m || typeof m !== 'object') continue
+    const r = m as Record<string, unknown>
+    const num = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x > 0 ? x : 0
+    const inp = num(r['inputTokens']), cr = num(r['cachedTokens'])
+    input += inp >= cr ? inp - cr : inp
+    cached += cr
+    output += num(r['outputTokens'])
+    found = true
+  }
+  return found ? { input, cached, output } : undefined
+}
+
+/** What one session.shutdown rollup adds over the previous one for the same model. Each holds the
+ *  session's totals so far, so a resumed session's later shutdowns repeat everything before them.
+ *  A total below the previous one means the CLI started counting again (a compaction resets
+ *  the rollup), so that shutdown's totals are all new. */
+export function copilotShutdownDelta(cur: Record<string, number>, prev: Record<string, number> | undefined): Record<string, number> {
+  if (!prev || (cur['inputTokens'] ?? 0) < (prev['inputTokens'] ?? 0)) return cur
+  const out: Record<string, number> = {}
+  for (const [k, v] of Object.entries(cur)) out[k] = Math.max(0, v - (prev[k] ?? 0))
+  return out
+}
+
 /** JSON.parse of one log line, or undefined when it doesn't parse (JSON never yields undefined). */
 function parseLogLine(line: string): unknown {
   try { return JSON.parse(line) as unknown } catch { return undefined }
@@ -2980,6 +3030,23 @@ export function codexTurnRanges(parsed: unknown[]): CodexTurnRange[] {
 
 /** Copilot Chat's workspace: the sibling workspace.json two levels up
  *  (workspaceStorage/<hash>/workspace.json), '' for a no-folder or untitled window. */
+const MONTH_INDEX: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 }
+
+/** The time in a Cursor prompt's `<timestamp>Friday, Sep 18, 2026, 7:06 PM (UTC-7)</timestamp>`
+ *  (local wall clock to the minute, and its UTC offset, which may carry minutes: `UTC+5:30`), as
+ *  epoch ms; undefined when the text has none. */
+export function cursorPromptTimeMs(text: string): number | undefined {
+  const m = /<timestamp>\s*[A-Za-z]+,\s+([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{1,2}),\s+(\d{4}),\s+(\d{1,2}):(\d{2})\s*([AaPp][Mm])\s*\(UTC(?:\s*([+-])(\d{1,2})(?::(\d{2}))?)?\)\s*<\/timestamp>/.exec(text)
+  if (!m) return undefined
+  const month = MONTH_INDEX[m[1].toLowerCase()]
+  const hour12 = Number(m[4])
+  if (month === undefined || hour12 < 1 || hour12 > 12) return undefined
+  const hour = (hour12 % 12) + (m[6].toLowerCase() === 'pm' ? 12 : 0)
+  const offsetMin = m[7] ? (m[7] === '-' ? -1 : 1) * (Number(m[8]) * 60 + Number(m[9] ?? 0)) : 0
+  const ms = Date.UTC(Number(m[3]), month, Number(m[2]), hour, Number(m[5])) - offsetMin * 60_000
+  return Number.isFinite(ms) ? ms : undefined
+}
+
 function _vscodeChatWorkspace(chatFilePath: string): string {
   try {
     const wj = JSON.parse(fs.readFileSync(path.join(path.dirname(chatFilePath), '..', 'workspace.json'), 'utf-8')) as Record<string, unknown>
@@ -3084,8 +3151,7 @@ const AGY_ENVELOPE_RE = /^<USER_REQUEST>([\s\S]*)<\/USER_REQUEST>\s*<ADDITIONAL_
 
 /** A `USER_INPUT` step's prompt without agy's injected envelope — `<USER_REQUEST>…</USER_REQUEST>`
  *  then `<ADDITIONAL_METADATA>…</ADDITIONAL_METADATA>` and an optional
- *  `<USER_SETTINGS_CHANGE>…</USER_SETTINGS_CHANGE>`, the whole string and nothing else (agentsview's
- *  antigravityCLIUserRequestRegex). Only the envelope's framing newlines are removed. An incomplete
+ *  `<USER_SETTINGS_CHANGE>…</USER_SETTINGS_CHANGE>`, the whole string and nothing else. Only the envelope's framing newlines are removed. An incomplete
  *  envelope, literal tags inside a prompt, or an empty request keep the original text. */
 export function stripAntigravityEnvelope(s: string): string {
   const m = AGY_ENVELOPE_RE.exec(s.trim())
@@ -3112,8 +3178,8 @@ function antigravityArgPath(args: Record<string, unknown>, keys: readonly string
   return undefined
 }
 
-/** Files one Antigravity tool call names, by tool and argument key — agentsview's observed names
- *  (best-effort: not confirmed for every agy version; README lists them to verify). `list_dir`
+/** Files one Antigravity tool call names, by tool and argument key, as third-party evidence
+ *  observed them (best-effort: not confirmed for every agy version; README lists them to verify). `list_dir`
  *  names a directory, not a file, so it records nothing. */
 export function antigravityToolFiles(name: string, args: Record<string, unknown>): { read?: string; changed?: string; written?: string; searched?: string } {
   switch (name) {

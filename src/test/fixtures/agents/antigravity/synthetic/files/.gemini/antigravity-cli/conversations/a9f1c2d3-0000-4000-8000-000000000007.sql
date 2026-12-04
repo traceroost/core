@@ -1,5 +1,5 @@
 -- SYNTHETIC: an invented Antigravity CLI conversation database. The DDL is agy 1.0.7-1.0.10's,
--- byte-for-byte as agentsview recorded it (so the schema fingerprint is the known 1ca98426f561);
+-- byte-for-byte as recorded from a real database by third-party evidence (so the schema fingerprint is the known 1ca98426f561);
 -- the gen_metadata / executor_metadata blobs are protobuf encoded from the field numbers in
 -- src/adapters/antigravity/proto.ts. Built into <id>.db beside this file by the contract suite.
 CREATE TABLE `trajectory_meta` (`trajectory_id` text,`cascade_id` text,`trajectory_type` integer,`source` integer,PRIMARY KEY (`trajectory_id`));

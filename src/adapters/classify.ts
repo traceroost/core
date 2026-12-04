@@ -13,7 +13,7 @@ import { CODEX_OTLP, CODEX_RECORDS } from './codex/known'
 import { COPILOT_RECORDS } from './copilot/known'
 import { COPILOT_OTLP, COPILOT_VSCODE_RECORDS, COPILOT_VSCODE_SNAPSHOT } from './copilotVscode/known'
 import { CURSOR_RECORDS } from './cursor/known'
-import { OPENCODE_RECORDS, OPENCODE_SCHEMA } from './opencode/known'
+import { OPENCODE_RECORDS, OPENCODE_SCHEMA, OPENCODE_SCHEMA_V2 } from './opencode/known'
 import { adapterForLogKey } from './registry'
 import { fingerprint, type Fingerprint } from './fingerprint'
 
@@ -123,11 +123,18 @@ export interface SqlExec {
  *  roles and part types, grouped in SQL so no row content is read. */
 export function observeOpenCodeDb(db: SqlExec): FileObservation {
   const obs: FileObservation = { adapter: 'opencode', version: 'unknown', known: 0, ignored: 0, unknown: 0, unknownNames: {}, unknownFingerprints: {} }
-  const columns = new Map<string, Set<string>>()
-  for (const [table, needed] of Object.entries(OPENCODE_SCHEMA)) {
+  const columnsOf = (table: string): Set<string> => {
     const have = new Set<string>()
     try { for (const row of db.exec(`PRAGMA table_info(${table})`)[0]?.values ?? []) have.add(String(row[1])) } catch { /* treated as absent */ }
-    columns.set(table, have)
+    return have
+  }
+  const columns = new Map<string, Set<string>>()
+  for (const t of [...Object.keys(OPENCODE_SCHEMA), ...Object.keys(OPENCODE_SCHEMA_V2), 'session_part']) columns.set(t, columnsOf(t))
+  // Either schema is a whole database; a v2 one keeps its v1 tables only if it was upgraded.
+  const hasV2 = (columns.get('session_v2')?.size ?? 0) > 0
+  const checked = hasV2 ? { ...OPENCODE_SCHEMA_V2, ...((columns.get('session')?.size ?? 0) > 0 ? OPENCODE_SCHEMA : {}) } : OPENCODE_SCHEMA
+  for (const [table, needed] of Object.entries(checked)) {
+    const have = columns.get(table) ?? new Set<string>()
     if (have.size === 0) { addUnknown(obs, `table ${table} missing`); continue }
     for (const col of needed) if (!have.has(col)) addUnknown(obs, `${table}.${col} missing`)
   }
@@ -143,9 +150,12 @@ export function observeOpenCodeDb(db: SqlExec): FileObservation {
   }
   if (columns.get('message')?.has('data')) grouped(`SELECT json_extract(data,'$.role'), COUNT(*) FROM message GROUP BY 1`, 'message', 'role')
   if (columns.get('part')?.has('data')) grouped(`SELECT json_extract(data,'$.type'), COUNT(*) FROM part GROUP BY 1`, 'part', 'type')
-  if (columns.get('session')?.has('version')) {
+  if (columns.get('session_message')?.has('type')) grouped(`SELECT type, COUNT(*) FROM session_message GROUP BY 1`, 'message', 'type')
+  if (columns.get('session_part')?.has('type')) grouped(`SELECT type, COUNT(*) FROM session_part GROUP BY 1`, 'part', 'type')
+  for (const table of hasV2 ? ['session_v2', 'session'] : ['session']) {
+    if (obs.version !== 'unknown' || !columns.get(table)?.has('version')) continue
     try {
-      const v = db.exec(`SELECT version FROM session WHERE version IS NOT NULL AND version != '' ORDER BY time_created DESC LIMIT 1`)[0]?.values?.[0]?.[0]
+      const v = db.exec(`SELECT version FROM ${table} WHERE version IS NOT NULL AND version != '' ORDER BY time_created DESC LIMIT 1`)[0]?.values?.[0]?.[0]
       if (typeof v === 'string' && v) obs.version = v
     } catch { /* leave unknown */ }
   }
@@ -154,8 +164,8 @@ export function observeOpenCodeDb(db: SqlExec): FileObservation {
 
 /** The Antigravity conversation database's schema fingerprint: sha256 over every
  *  `sqlite_master.sql` row (ordered by type, name), each followed by a newline, then
- *  `PRAGMA user_version` and a newline — agentsview's antigravity_version.go recipe, so the known
- *  fingerprints it published apply. Null when the schema can't be read. */
+ *  `PRAGMA user_version` and a newline, the same recipe the third-party record of agy versions
+ *  used, so its known fingerprints apply. Null when the schema can't be read. */
 export function antigravitySchemaFingerprint(db: SqlExec): string | null {
   try {
     const rows = db.exec(`SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type, name`)[0]?.values ?? []

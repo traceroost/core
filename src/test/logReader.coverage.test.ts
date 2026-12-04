@@ -220,7 +220,7 @@ suite('LogReader — Copilot Chat legacy <uuid>.json snapshots', () => {
     assert.strictEqual(second.card.durationMs, 120_000, 'the last request ends at lastMessageDate')
   })
 
-  test('inputState.selectedModel wins over per-request modelId; snapshot sessionId wins over file name', () => {
+  test('a request\'s own modelId wins over inputState.selectedModel (what is selected now); snapshot sessionId wins over file name', () => {
     const f = writeSnapshot({
       sessionId: 'inner-id',
       creationDate: 1_700_000_000_000,
@@ -230,7 +230,7 @@ suite('LogReader — Copilot Chat legacy <uuid>.json snapshots', () => {
     const [r] = new LogReader().parseFile(f, 'copilot_vscode_json')
     assert.strictEqual(r.card.conversationId, 'inner-id')
     assert.strictEqual(r.card.sessionId, derivedTraceKey('copilot', 'inner-id', '#0'))
-    assert.strictEqual(r.card.model, 'claude-sonnet-4')
+    assert.strictEqual(r.card.model, 'gpt-4o')
     assert.strictEqual(r.workspace, '', 'no workspace.json → empty workspace')
     assert.strictEqual(r.card.durationMs, 0, 'missing lastMessageDate falls back to creationDate')
   })

@@ -1,5 +1,6 @@
 /**
- * Copilot Chat (VS Code)'s vocabulary: `workspaceStorage/<hash>/chatSessions/` files
+ * Copilot Chat (VS Code)'s vocabulary: `workspaceStorage/<hash>/chatSessions/` (and
+ * `globalStorage/emptyWindowChatSessions/`) files
  * (LogReader._parseCopilotVSCodeFile / _parseCopilotVSCodeJsonFile) and the gen_ai spans Copilot
  * emits over OTLP (summarizers/copilot.ts). The delta log names a record by its `kind`; the older
  * whole-file JSON snapshot is one record, `snapshot`. Neither file records the extension version.
@@ -13,6 +14,7 @@ export const COPILOT_VSCODE_RECORDS: KnownRecords = {
     'kind:0': ['v'],
     'kind:1': ['k'],
     'kind:2': ['k', 'v'],
+    'kind:3': ['k'],
   },
   ignored: [],
   structural: ['v'],
