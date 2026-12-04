@@ -77,6 +77,29 @@ suite('LogReader: Copilot CLI shutdown rollups', () => {
     assert.strictEqual(sum(cards, 'inputTokens'), 5800)
   })
 
+  test('after a compaction the next shutdown\'s totals are all new, even when larger than the last', () => {
+    const file = writeEvents(home, [
+      start(0), prompt(1, 'first'), reply(2, 10),
+      shutdown(3, { m: { inputTokens: 40_000, outputTokens: 10, cacheReadTokens: 30_000, cacheWriteTokens: 1_000 } }),
+      prompt(10, 'second'), reply(11, 10),
+      ev('session.compaction_complete', 12, { success: true }),
+      shutdown(13, { m: { inputTokens: 60_000, outputTokens: 10, cacheReadTokens: 50_000, cacheWriteTokens: 2_000 } }),
+    ])
+    const cards = parse(file)
+    assert.deepStrictEqual(cards.map(c => c.inputTokens), [40_000, 60_000])
+  })
+
+  test('a failed compaction resets nothing', () => {
+    const file = writeEvents(home, [
+      start(0), prompt(1, 'first'), reply(2, 10),
+      shutdown(3, { m: { inputTokens: 40_000, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 } }),
+      prompt(10, 'second'), reply(11, 10),
+      ev('session.compaction_complete', 12, { success: false }),
+      shutdown(13, { m: { inputTokens: 60_000, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 } }),
+    ])
+    assert.deepStrictEqual(parse(file).map(c => c.inputTokens), [40_000, 20_000])
+  })
+
   test('models are differenced separately', () => {
     const file = writeEvents(home, [
       start(0), prompt(1, 'a'), reply(2, 1),

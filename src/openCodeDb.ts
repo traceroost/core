@@ -7,7 +7,10 @@
  *   v2 (OpenCode 2.0+, September 2026): `session_v2`, `session_message` (a `type` column; each
  *     assistant row is one model call), and from 2.3 `session_part` (a message's tool calls,
  *     earlier inline in its data.content). Upgrading keeps the v1 tables and copies sessions over
- *     one at a time, with the same message ids; new sessions are written to v2 only.
+ *     one at a time, with the same message ids; new sessions are written to v2 only. A session in
+ *     both is read from v2 alone (its v1 rows are not read at all): reading both and choosing per
+ *     turn counted a turn the two schemas split differently twice. The copy keeps only a message's
+ *     last-step tokens, as v1 itself recorded them.
  *
  * Token conventions. v2 (and v1 from OpenCode's 2026-04 fix) stores input without the cache and
  * output without reasoning, so reasoning is added to output. Older v1 records stored output with
@@ -119,9 +122,9 @@ function rows(db: OpenCodeSqlExec, sql: string): Array<Record<string, unknown>> 
   return res.values.map(v => Object.fromEntries(res.columns.map((c, i) => [c, v[i]])))
 }
 
-/** A tool's file argument, as the reader has always taken it. */
+/** A tool's file argument: `filePath`. (Not `path`: grep's and glob's is the directory searched.) */
 function toolFilePath(input: Record<string, unknown> | undefined): string | null {
-  return strOrNull(input?.['filePath']) ?? strOrNull(input?.['file_path']) ?? strOrNull(input?.['path'])
+  return strOrNull(input?.['filePath'])
 }
 
 function readSessionRows(db: OpenCodeSqlExec, table: 'session' | 'session_v2', schema: 'v1' | 'v2'): OpenCodeSession[] {
@@ -305,15 +308,15 @@ function addV2Tool(m: OpenCodeMessage, raw: unknown, fallbackTs: number): void {
   })
 }
 
-/** Every session in the database, from both schemas: a session copied to v2 is read from v2, but a
- *  v1-only session is still read from v1. */
-export function readOpenCodeDb(db: OpenCodeSqlExec): { v1: OpenCodeSession[]; v2: OpenCodeSession[] } {
+/** Every session in the database, each read from one schema: v2 for a session that is there (new,
+ *  or copied over), v1 for one that is only there. */
+export function readOpenCodeDb(db: OpenCodeSqlExec): OpenCodeSession[] {
   // Throws for a file that isn't a readable database, so the caller leaves it to be retried
   // (the table probes below treat any failure as an absent table).
   db.exec('SELECT count(*) FROM sqlite_master')
-  const v1 = new Map(readSessionRows(db, 'session', 'v1').map(s => [s.id, s]))
   const v2 = new Map(readSessionRows(db, 'session_v2', 'v2').map(s => [s.id, s]))
+  const v1 = new Map(readSessionRows(db, 'session', 'v1').filter(s => !v2.has(s.id)).map(s => [s.id, s]))
   readV1Messages(db, v1)
   readV2Messages(db, v2)
-  return { v1: [...v1.values()], v2: [...v2.values()] }
+  return [...v2.values(), ...v1.values()]
 }

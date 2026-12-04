@@ -21,6 +21,8 @@ export const COPILOT_RECORDS: KnownRecords = {
     // data.context carried until then; only its cwd is read (the workspace, when session.start
     // names none).
     'session.context_changed':    ['data'],
+    // A successful compaction resets the counts the next session.shutdown reports.
+    'session.compaction_complete': ['data'],
   },
   ignored: [
     'system.message', 'abort',
@@ -31,7 +33,7 @@ export const COPILOT_RECORDS: KnownRecords = {
     'external_tool.requested', 'external_tool.completed',
     'session.usage_checkpoint', 'instruction.update',
     'session.permissions_changed', 'session.binary_asset',
-    'subagent.deselected',
+    'subagent.deselected', 'session.compaction_start',
     // 1.0.115+: a feature-flag notice (free text), and the tool list offered to the model.
     'session.info', 'session.tool_baseline',
     'model.turn_started', 'model.turn_ended', 'model.model_call_started', 'model.model_call_success',

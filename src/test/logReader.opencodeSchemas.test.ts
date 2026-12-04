@@ -186,35 +186,60 @@ suite('LogReader: OpenCode database, both storage schemas', () => {
     assert.strictEqual(cards[1].model, 'claude-sonnet-4-5', 'ranked by token weight: the grandchild ran on the session model')
   })
 
-  test('a session copied to v2 is one trace per turn; a turn continued in v2 is read from v2; v1-only sessions still count', () => {
+  test('a session copied to v2 is read from v2 alone, so a turn the schemas split differently counts once; v1-only sessions still count', () => {
     const cards = scan(db => {
       db.run(V1)
       db.run(V2)
-      // Copied: same session and message ids in both schemas.
+      // Copied: same session and message ids in both schemas. In v1 msg_u2 opens a turn; in v2 it
+      // follows a step that stopped for tool calls, so it joins msg_u1's turn.
       v1Session(db, 'ses_c')
       v1Msg(db, 'msg_u1', 'ses_c', T, { role: 'user' })
       v1Msg(db, 'msg_a1', 'ses_c', T + 1, { role: 'assistant', parentID: 'msg_u1', tokens: tok(10, 1) })
-      v1Part(db, 'prt_s1', 'msg_a1', 'ses_c', T + 2, { type: 'step-finish', tokens: tok(4, 1) })
-      v1Part(db, 'prt_s2', 'msg_a1', 'ses_c', T + 3, { type: 'step-finish', tokens: tok(10, 1) })
       v1Msg(db, 'msg_u2', 'ses_c', T + 100, { role: 'user' })
       v1Msg(db, 'msg_a2', 'ses_c', T + 101, { role: 'assistant', parentID: 'msg_u2', tokens: tok(20, 2) })
       v2Session(db, 'ses_c')
       v2Msg(db, 'msg_u1', 'ses_c', 'user', T)
-      v2Msg(db, 'msg_a1', 'ses_c', 'assistant', T + 1, { finish: 'stop', tokens: tok(10, 1) })
+      v2Msg(db, 'msg_a1', 'ses_c', 'assistant', T + 1, { finish: 'tool-calls', tokens: tok(10, 1) })
       v2Msg(db, 'msg_u2', 'ses_c', 'user', T + 100)
-      v2Msg(db, 'msg_a2', 'ses_c', 'assistant', T + 101, { finish: 'tool-calls', tokens: tok(20, 2) })
+      v2Msg(db, 'msg_a2', 'ses_c', 'assistant', T + 101, { finish: 'stop', tokens: tok(20, 2) })
       v2Msg(db, 'msg_a3', 'ses_c', 'assistant', T + 200, { finish: 'stop', tokens: tok(30, 3) })
       // Only in v1.
       v1Session(db, 'ses_old', { created: T - 1000 })
       v1Msg(db, 'msg_o1', 'ses_old', T - 1000, { role: 'user' })
       v1Msg(db, 'msg_o2', 'ses_old', T - 999, { role: 'assistant', parentID: 'msg_o1', tokens: tok(7, 7) })
     })
-    const byKey = new Map(cards.map(c => [c.sessionId, c]))
-    assert.strictEqual(cards.length, 3)
-    // Turn 1 is the same in both, and v1 splits it into its two steps.
-    assert.strictEqual(byKey.get(derivedTraceKey('opencode', 'ses_c', 'msg_u1'))!.inputTokens, 14)
-    // Turn 2 went on in v2 after the copy.
-    assert.strictEqual(byKey.get(derivedTraceKey('opencode', 'ses_c', 'msg_u2'))!.inputTokens, 50)
-    assert.strictEqual(byKey.get(derivedTraceKey('opencode', 'ses_old', 'msg_o1'))!.outputTokens, 7)
+    const copied = cards.filter(c => c.conversationId === 'ses_c')
+    assert.deepStrictEqual(copied.map(c => c.sessionId), [derivedTraceKey('opencode', 'ses_c', 'msg_u1')])
+    assert.strictEqual(copied[0].inputTokens, 60, 'every call once')
+    assert.deepStrictEqual(cards.filter(c => c.conversationId === 'ses_old').map(c => c.outputTokens), [7])
+  })
+
+  test('a child copied to v2 before its parent is still folded into the parent\'s turn, once', () => {
+    const cards = scan(db => {
+      db.run(V1)
+      db.run(V2)
+      v1Session(db, 'root', { title: 'Root' })
+      v1Msg(db, 'u1', 'root', T, { role: 'user' })
+      v1Msg(db, 'a1', 'root', T + 1, { role: 'assistant', parentID: 'u1', tokens: tok(10, 1) })
+      v1Session(db, 'child', { parent: 'root', created: T + 2 })
+      v1Msg(db, 'cu', 'child', T + 2, { role: 'user' })
+      v1Msg(db, 'ca', 'child', T + 3, { role: 'assistant', parentID: 'cu', tokens: tok(100, 10) })
+      v2Session(db, 'child', { parent: 'root', created: T + 2 })
+      v2Msg(db, 'cu', 'child', 'user', T + 2)
+      v2Msg(db, 'ca', 'child', 'assistant', T + 3, { finish: 'stop', tokens: tok(100, 10) })
+    })
+    assert.deepStrictEqual(cards.map(c => [c.conversationId, c.outputTokens, c.subagentCount]), [['root', 11, 1]])
+  })
+
+  test('grep\'s and glob\'s path (the directory searched) is not a file read', () => {
+    const cards = scan(db => {
+      db.run(V1)
+      v1Session(db, 'ses_g')
+      v1Msg(db, 'u', 'ses_g', T, { role: 'user' })
+      v1Msg(db, 'a', 'ses_g', T + 1, { role: 'assistant', parentID: 'u', tokens: tok(1, 1) })
+      v1Part(db, 'p1', 'a', 'ses_g', T + 2, { type: 'tool', tool: 'grep', callID: 'c1', state: { status: 'completed', input: { pattern: 'x', path: '/work/repo/src' } } })
+      v1Part(db, 'p2', 'a', 'ses_g', T + 3, { type: 'tool', tool: 'read', callID: 'c2', state: { status: 'completed', input: { filePath: '/work/repo/src/a.ts' } } })
+    })
+    assert.deepStrictEqual(cards[0].filesRead, ['/work/repo/src/a.ts'])
   })
 })

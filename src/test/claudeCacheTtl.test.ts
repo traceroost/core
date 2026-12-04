@@ -2,7 +2,7 @@ import * as assert from 'assert'
 import * as path from 'path'
 import * as fs from 'fs'
 import * as os from 'os'
-import { applyClaudeCacheTtl, claudeOneHourCacheWrites, clearClaudeCacheTtl, TTL_RESCAN_MS } from '../claudeCacheTtl'
+import { applyClaudeCacheTtl, claudeOneHourCacheWrites, clearClaudeCacheTtl, TTL_GIVE_UP_MS, TTL_RESCAN_MS } from '../claudeCacheTtl'
 import { ClaudeTurnJoiner, setClaudeTurnJoiner } from '../claudeTurnJoin'
 import { summarizeSpans } from '../spanSummarizer'
 import { LogReader } from '../logReader'
@@ -152,6 +152,35 @@ suite('Claude 1-hour cache writes — OTEL, by request id', () => {
     assert.strictEqual(c.cacheCreate1hTokens, 4_000)
     applyClaudeCacheTtl(c, SID, find, 10 * TTL_RESCAN_MS)
     assert.strictEqual(scans, 2, 'every call found: nothing is looked up')
+  })
+
+  test('a call still missing long after it was made is not looked for again (deleted transcript, unlogged call)', () => {
+    writeJsonl(main, [assistant('a1', 'req-1', '2026-11-01T10:00:01.000Z', usage(1_000, 1_000))])
+    let scans = 0
+    const find = () => { scans++; return [main] }
+    const made = Date.parse('2026-11-01T10:00:00.000Z')
+    const recent = { ...call('req-recent', 500), timestamp: new Date(made).toISOString() }
+    const c = card([call('req-1', 1_000), recent])
+    // Within the give-up window a missing call is looked for again (throttled).
+    applyClaudeCacheTtl(c, SID, find, made + 1_000)
+    applyClaudeCacheTtl(c, SID, find, made + 1_000 + TTL_RESCAN_MS)
+    assert.strictEqual(scans, 2)
+    // Past it, one more scan, then never again; it keeps the 5-minute rate it already had.
+    applyClaudeCacheTtl(c, SID, find, made + TTL_GIVE_UP_MS + 1)
+    applyClaudeCacheTtl(c, SID, find, made + TTL_GIVE_UP_MS + 10 * TTL_RESCAN_MS)
+    assert.strictEqual(scans, 3)
+    assert.deepStrictEqual(c.timeline.map(e => e.cacheCreate1hTokens), [1_000, undefined])
+  })
+
+  test('an old call missed by the first scan after a restart is looked for again, and found', () => {
+    const made = Date.parse('2026-11-01T10:00:00.000Z')
+    const old = { ...call('req-late', 900), timestamp: new Date(made).toISOString() }
+    const c = card([old])
+    // The transcript isn't reachable yet (a projects root not mounted).
+    applyClaudeCacheTtl(c, SID, () => [], made + 30 * 60_000)
+    writeJsonl(main, [assistant('a1', 'req-late', '2026-11-01T10:00:00.500Z', usage(900, 900))])
+    applyClaudeCacheTtl(c, SID, () => [main], made + 30 * 60_000 + TTL_RESCAN_MS)
+    assert.strictEqual(c.timeline[0].cacheCreate1hTokens, 900)
   })
 
   test('a partly written last line is read once it is complete', () => {

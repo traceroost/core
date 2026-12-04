@@ -337,8 +337,13 @@ function vscodeFamilyChatSessionDirs(): string[] {
       for (const hashDir of fs.readdirSync(root)) dirs.push(path.join(root, hashDir, 'chatSessions'))
     } catch { /* root not accessible */ }
   }
-  for (const root of vscodeFamilyGlobalStorageRoots()) dirs.push(path.join(root, 'emptyWindowChatSessions'))
+  dirs.push(...vscodeFamilyEmptyWindowChatDirs())
   return dirs
+}
+
+/** globalStorage/emptyWindowChatSessions under each VS Code-family IDE (existing or not). */
+function vscodeFamilyEmptyWindowChatDirs(): string[] {
+  return vscodeFamilyGlobalStorageRoots().map(r => path.join(r, 'emptyWindowChatSessions'))
 }
 
 /** globalStorage beside each existing workspaceStorage root. */
@@ -711,7 +716,7 @@ export class LogReader {
       ...codexSessionsDirs(),
       ...((() => { const d = copilotSessionStateDir(); return d ? [d] : [] })()),
       ...vscodeFamilyWorkspaceStorageRoots(),
-      ...vscodeFamilyGlobalStorageRoots().map(r => path.join(r, 'emptyWindowChatSessions')).filter(d => { try { return fs.statSync(d).isDirectory() } catch { return false } }),
+      ...vscodeFamilyEmptyWindowChatDirs().filter(d => { try { return fs.statSync(d).isDirectory() } catch { return false } }),
       ...openCodeDataDirs(),
       ...cursorAgentProjectsDirs(),
       ...antigravityCliRoots(),
@@ -1380,6 +1385,8 @@ export class LogReader {
     // reported since then (a leg whose messages carry no outputTokens leaves output to the rollup).
     const prevShutdown = new Map<string, Record<string, number>>()
     let legOutput = 0
+    // A successful compaction resets the counts the next shutdown reports, whatever their size.
+    let compactedSinceShutdown = false
 
     for (const line of lines) {
       let event: Record<string, unknown>
@@ -1466,6 +1473,7 @@ export class LogReader {
       // shutdown per run, each holding the running totals, so each counts only what it adds over
       // the previous one. Once usage records start they describe the same calls, so only the
       // shutdowns before the first record (an older session resumed in a newer CLI) count.
+      if (type === 'session.compaction_complete' && data['success'] === true) compactedSinceShutdown = true
       if (type === 'session.shutdown' && !sawUsageRecord) {
         const metrics = data['modelMetrics'] as Record<string, Record<string, unknown>> | undefined
         if (metrics && typeof metrics === 'object') {
@@ -1473,7 +1481,7 @@ export class LogReader {
           for (const [model, entry] of Object.entries(metrics)) {
             const usage = tokenUsage((entry as Record<string, unknown> | null)?.['usage'])
             if (!usage) continue
-            const d = copilotShutdownDelta(usage, prevShutdown.get(model))
+            const d = copilotShutdownDelta(usage, compactedSinceShutdown ? undefined : prevShutdown.get(model))
             prevShutdown.set(model, usage)
             s.seen = true
             s.input       += copilotFreshInput(d)
@@ -1482,6 +1490,7 @@ export class LogReader {
             if (legOutput === 0) s.output += d['outputTokens'] ?? 0
           }
           legOutput = 0
+          compactedSinceShutdown = false
         }
       }
     }
@@ -1600,6 +1609,8 @@ export class LogReader {
        *  counted by id, not by occurrence. */
       tools: Map<string, string>
       filesChanged: Set<string>
+      /** Deleted (kind=3): VS Code sets the slot to undefined, so later positions don't move. */
+      deleted?: boolean
     }
     let reqs: Req[] = []
     let sessionCreatedMs = 0
@@ -1715,8 +1726,9 @@ export class LogReader {
       if (typeof k[1] !== 'number') return
       const idx = k[1]
       if (k.length === 2) {
-        // The whole request replaced (kind=1) or deleted (kind=3).
-        if (kind === 1 && idx >= 0 && idx <= reqs.length) reqs[idx] = makeReq(v)
+        // The whole request replaced (kind=1) or deleted (kind=3, or set to nothing).
+        if (kind === 1 && v && typeof v === 'object' && idx >= 0 && idx <= reqs.length) reqs[idx] = makeReq(v)
+        else if ((kind === 3 || kind === 1) && reqs[idx]) reqs[idx].deleted = true
         return
       }
       const req = reqs[idx]
@@ -1731,6 +1743,7 @@ export class LogReader {
     const baseSessionId = path.basename(filePath, '.jsonl')
     const results: LogSessionResult[] = []
     reqs.forEach((req, i) => {
+      if (!req || req.deleted) return
       // The chat panel's creation time stands in only for a first request with no timestamp of
       // its own: a panel can sit open for hours before its first message.
       const startMs = req.ts ?? (i === 0 ? sessionCreatedMs : 0)
@@ -1740,7 +1753,8 @@ export class LogReader {
       const endTs = new Date(startMs + Math.max(0, req.elapsedMs ?? 0)).toISOString()
       const toolCounts: Record<string, number> = {}
       for (const toolId of req.tools.values()) toolCounts[toolId] = (toolCounts[toolId] ?? 0) + 1
-      const reqModel = (req.modelId && req.modelId !== 'auto' ? req.modelId : req.resolvedModel || req.modelId) || model || 'copilot'
+      // An auto request with no resolvedModel falls back to the chat's model, as a snapshot does.
+      const reqModel = (req.modelId && req.modelId !== 'auto' ? req.modelId : req.resolvedModel || model || req.modelId) || 'copilot'
       // modelTotals sums every model call; without it, the last call's prompt is all there is.
       const t = req.totals
       const answered = req.completion !== undefined || t !== undefined
@@ -1948,31 +1962,21 @@ export class LogReader {
       try { this.observe(dbPath, observeOpenCodeDb(db), this.fileState.get(dbPath)?.mtimeMs ?? Date.now()) } catch (err) { this.log(`[LogReader] adapter health error ${dbPath}: ${err}`) }
     }
     try {
-      const { v1, v2 } = readOpenCodeDb(db)
-      // A session copied to v2 keeps its message ids, so a turn read from both schemas has one key:
-      // the v1 reading (which can split a message into its steps) stands unless the session went on
-      // in v2 after the copy (more model calls there).
-      const chosen = new Map<string, { result: LogSessionResult; calls: number; order: number }>()
-      let order = 0
-      for (const sessions of [v1, v2]) {
-        for (const built of this._openCodeCards(sessions)) {
-          const prev = chosen.get(built.result.card.sessionId)
-          if (!prev || built.calls > prev.calls) chosen.set(built.result.card.sessionId, { ...built, order: prev?.order ?? order++ })
-        }
-      }
-      const results = [...chosen.values()].sort((a, b) => a.order - b.order).map(c => c.result)
+      // One reading per session (openCodeDb.ts), so a child's parent is found whichever schema
+      // each is in.
+      const results = this._openCodeCards(readOpenCodeDb(db))
       return this._onlyChanged(dbPath, results)
     } finally {
       db.close()
     }
   }
 
-  /** One card per turn of each root session in one schema's reading (see openCodeDb.ts). A turn
+  /** One card per turn of each root session (see openCodeDb.ts). A turn
    *  opens at each user message (a prompt steered into a running v2 turn joins it); a v1 reply
    *  belongs to the user message its parentID names. Every model call is a timeline entry, and a
    *  child (subagent) session's calls are folded into the root turn running when each was made.
    *  Keys are derived: the session id plus the opening user message's id. */
-  private _openCodeCards(sessions: OpenCodeSession[]): Array<{ result: LogSessionResult; calls: number }> {
+  private _openCodeCards(sessions: OpenCodeSession[]): LogSessionResult[] {
     const byId = new Map(sessions.map(x => [x.id, x]))
     const rootOf = (x: OpenCodeSession): OpenCodeSession => {
       let cur = x
@@ -1988,9 +1992,11 @@ export class LogReader {
       if (!x.parentId) continue
       const root = rootOf(x)
       if (root === x) continue  // its parent isn't in this reading: it stands as its own session
-      children.set(root.id, [...(children.get(root.id) ?? []), x])
+      const list = children.get(root.id)
+      if (list) list.push(x)
+      else children.set(root.id, [x])
     }
-    const out: Array<{ result: LogSessionResult; calls: number }> = []
+    const out: LogSessionResult[] = []
     const roots = sessions.filter(x => !x.parentId || rootOf(x) === x).sort((a, b) => b.timeCreated - a.timeCreated)
     for (const session of roots) {
       const subs = children.get(session.id) ?? []
@@ -2120,7 +2126,7 @@ export class LogReader {
         card.derived = true
         if (turn.subSessions.size > 0) card.subagentCount = turn.subSessions.size
         card.sourceRank = tokIn + tokOut > 0 ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
-        out.push({ result: { card, workspace: session.directory }, calls })
+        out.push({ card, workspace: session.directory })
       })
     }
     return out
@@ -2848,9 +2854,11 @@ export function copilotChatRequestUsage(r: Record<string, unknown>): {
 }
 
 /** A Copilot Chat request's `modelTotals` (every model call it made, subagents included) summed
- *  over models: `input` is the uncached part. The Copilot engine counts the cached part inside
- *  inputTokens and the Claude agent SDK outside it; an input below its cached count can only be
- *  the latter. */
+ *  over models: `input` is the uncached part. VS Code's agent hosts fill it two ways: the Copilot
+ *  and Codex ones count the cached part inside inputTokens (OpenAI's convention), the Claude one
+ *  outside it (Anthropic's `input_tokens`, keyed by the SDK's model id, `claude-sonnet-4-5-20250929`:
+ *  dashes only, where Copilot's own Claude ids are dotted, `claude-sonnet-4.5`). An input below
+ *  its cached count can only be the latter whatever the id. */
 export function copilotChatModelTotals(raw: unknown): { input: number; cached: number; output: number } | undefined {
   if (!Array.isArray(raw)) return undefined
   let input = 0, cached = 0, output = 0, found = false
@@ -2859,7 +2867,9 @@ export function copilotChatModelTotals(raw: unknown): { input: number; cached: n
     const r = m as Record<string, unknown>
     const num = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x > 0 ? x : 0
     const inp = num(r['inputTokens']), cr = num(r['cachedTokens'])
-    input += inp >= cr ? inp - cr : inp
+    const model = typeof r['model'] === 'string' ? r['model'] : ''
+    const anthropicId = /^claude-/.test(model) && !/\d\.\d/.test(model)
+    input += !anthropicId && inp >= cr ? inp - cr : inp
     cached += cr
     output += num(r['outputTokens'])
     found = true
@@ -2869,8 +2879,9 @@ export function copilotChatModelTotals(raw: unknown): { input: number; cached: n
 
 /** What one session.shutdown rollup adds over the previous one for the same model. Each holds the
  *  session's totals so far, so a resumed session's later shutdowns repeat everything before them.
- *  A total below the previous one means the CLI started counting again (a compaction resets
- *  the rollup), so that shutdown's totals are all new. */
+ *  A compaction resets the counts: the caller passes no previous rollup after a
+ *  session.compaction_complete, and a total below the previous one (a reset with no event on
+ *  record) is taken as all new too. */
 export function copilotShutdownDelta(cur: Record<string, number>, prev: Record<string, number> | undefined): Record<string, number> {
   if (!prev || (cur['inputTokens'] ?? 0) < (prev['inputTokens'] ?? 0)) return cur
   const out: Record<string, number> = {}
@@ -3028,8 +3039,6 @@ export function codexTurnRanges(parsed: unknown[]): CodexTurnRange[] {
   return merged
 }
 
-/** Copilot Chat's workspace: the sibling workspace.json two levels up
- *  (workspaceStorage/<hash>/workspace.json), '' for a no-folder or untitled window. */
 const MONTH_INDEX: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 }
 
 /** The time in a Cursor prompt's `<timestamp>Friday, Sep 18, 2026, 7:06 PM (UTC-7)</timestamp>`
@@ -3047,6 +3056,8 @@ export function cursorPromptTimeMs(text: string): number | undefined {
   return Number.isFinite(ms) ? ms : undefined
 }
 
+/** Copilot Chat's workspace: the sibling workspace.json two levels up
+ *  (workspaceStorage/<hash>/workspace.json), '' for a no-folder or untitled window. */
 function _vscodeChatWorkspace(chatFilePath: string): string {
   try {
     const wj = JSON.parse(fs.readFileSync(path.join(path.dirname(chatFilePath), '..', 'workspace.json'), 'utf-8')) as Record<string, unknown>
