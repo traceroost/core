@@ -1,3 +1,334 @@
+## 1.0.122 - 2026-12-07
+
+- Allow organizations to permit allow-all mode only with mandatory sandbox enforcement, while keeping external tools separately authorized
+- Set `workspaceIndependent: true` in your MCP config to make tools from eligible local MCP servers available faster across workspaces.
+- Local sessions keep the Copilot Fusion tier pinned by your organization when you attach from the Sessions tab.
+- When you stop a foreground subagent from /tasks, the transcript shows its active tool calls as interrupted rather than still running, even after resuming the session.
+- `/lsp list` shows the project-configured language server when it overrides a user-configured server with the same name.
+- `/restart` preserves AI credit limits set or removed with `/limits` before the session's first prompt, even when session sync is off.
+- When Copilot starts in plan mode, it warns if it can't use your configured plan model and keeps using the session model.
+- Keep terminal status from showing Autopilot as running or completed after you cancel it between turns.
+- Dismiss the folder trust menu as soon as you accept it, even while plugins are still reloading
+- New prompts no longer wait for background subagents' shell commands or permission requests. /rewind keeps file changes with the turn in which they occur.
+- When GitHub rejects a Microsoft (Entra) sign-in before its expected expiry, a later request renews it automatically, so you no longer need to run /login.
+- Requests no longer fail with "GitHub CLI token lookup timed out after 5 seconds" when `gh auth token` is briefly slow; the request is retried instead.
+- MCP tools that tool search already loaded no longer look unavailable later in a session with GPT models: the agent is told they are loaded and can be called directly
+- When access to a Copilot Fusion tier is denied, the CLI explains why it used a fallback model and points you to /model to switch.
+- `/mcp edit` and `/mcp delete` point to the custom agent definition for its MCP server instead of reporting that the server can't be found.
+- Prevent HTML anchors and other invisible HTML from adding extra blank lines to replies in interactive sessions.
+- Show "Waiting for background shells" when background agents finish or are stopped and only background shells are still running.
+- Numbered checklists in the interactive timeline show each step's number alongside its checkbox.
+- Plugin model provider names in `/model` are drawn as plain text, so escape sequences in a plugin's manifest can no longer restyle the picker or add a link to the dialog that adds the provider.
+- When `--auto-tier` rejects a value in a local session, the CLI recommends only Auto profiles that can start the session.
+- Restore slash commands such as /allow-all and /usage in sessions attached from the Sessions tab, and remove the false skills-loading warning when attaching.
+- `/resume` accepts a short session ID even if you haven't sent a message in that session yet.
+- Keep the model hidden with `--blind` when a rate limit switches the session to Copilot Fusion.
+- Enter plan mode with the current session model and show a warning if the configured plan model can't be applied.
+- `/copy` leaves out partial replies that were replaced after an automatic retry.
+- The CLI no longer reports a reasoning effort that Auto ignores when switching models or selecting a custom agent.
+- `/diff` shows patches for small deleted or renamed files that share a path with a directory containing many changes, instead of incorrectly reporting them as too large.
+- `/memory on` now tells you when Copilot Memory is unavailable because you're signed out of GitHub and the session has no other way to store memories.
+- Show that you declined a nested sub-agent's tool request instead of reporting that the sub-agent generated no response
+- `/restart` preserves AI credit limits changed or removed with `/limits` in saved sessions instead of reapplying `--max-ai-credits`.
+- Fixed-time `/after` reminders run at their scheduled time or shortly after your computer wakes if that time passed during sleep.
+- Keep shell mode active when the agent finishes responding instead of automatically restoring a stashed prompt.
+- Interactive replies display characters such as & and < correctly in HTML blocks instead of showing their escape sequences.
+- Restore the Ctrl+E hint for changing environments after a Ctrl+X shortcut is dismissed.
+- Copilot no longer reports stopped background shell commands as running after you remove them from `/tasks`.
+- The CLI no longer shows a misleading retry notice when you cancel a model request while it is waiting to retry.
+- In /settings, show an error below the input when a numeric setting is left blank or given a nonnumeric value, so you can correct it without closing the editor.
+- Make highlighted rows in command, file, and path pickers readable in macOS Terminal and other light 16- and 256-color terminals whose palette has a light gray that reads on the highlight.
+- Show accurate todo counts in the Autopilot goal panel when using a local time zone other than UTC.
+- `/rewind` with Conversation + files restores edits to both files when Copilot changes a directory symlink's target between edits.
+- Prevent duplicate MCP server loads and notifications at startup and when using /cd with repositories that disable MCP servers.
+- `/restart` starts each configured MCP server only once and no longer shows an unnecessary reload notice.
+- Keep stashed drafts when an agent turn ends during Ctrl+R history search and you select a match.
+- Copilot CLI keeps policy-restricted actions blocked when a required managed-settings refresh fails, even without a local policy cache.
+- Allow MCP OAuth sign-in and token refresh when servers omit the token type or return a quoted token lifetime
+- Keep MCP servers connected by refreshing OAuth tokens even when the server returns a non-string ID token.
+- On short terminals, permission prompts show how many lines are hidden and require scrolling to the end before approving.
+- Update Browser Use to 0.3.0 with browser profile names in prompts, more reliable iframe and screenshot handling, and fixed back/forward navigation
+- On Windows, Microsoft Entra sign-in windows show which MCP server is requesting sign-in.
+- Set COPILOT_OTEL_FILE_EXPORTER_MAX_BYTES to opt in to size-based rollover for local OpenTelemetry exports. Archives are never deleted automatically.
+- Show when Copilot CLI is reconnecting or hasn't received a response for a while, so you can tell when a request may still be running.
+
+## 1.0.121 - 2026-12-04
+
+- Use the new `transparentBackground` setting in `/settings` to keep your terminal's background and transparency while using the GitHub theme.
+- Install marketplace plugins from HTTPS ZIP archives, with optional SHA-256 verification.
+- Show follow-up questions that previously failed to appear when models such as Gemini used uppercase field types.
+- Show rate-limit reset times 24 hours or more away in your local time zone instead of UTC.
+- Keep background sub-agents available after /restart when no unfinished work in the current session needs to be stopped
+- MCP servers stay connected when list-change subscription recovery is refused, so tools remain available.
+- Path approval now reports sandbox startup failures immediately and keeps the current session's sandbox policy unchanged.
+- Plugins from auto-updating marketplaces update in the same CLI session when you choose to trust and remember a new folder.
+- Markdown exports and gists of Copilot Fusion sessions no longer include empty sections that show only a timestamp.
+- Show /refine results or recovered drafts in the timeline instead of filling an unrelated session's input box after you close the original session or clear it and switch away.
+- `/restart` restores sessions and MCP servers when `--additional-mcp-config` is supplied through shell process substitution (`@<(...)`).
+- Keep sessions visible while their host reconnects, and refresh the list as soon as the connection returns.
+- Keep recurring /every cron schedules on time after your Mac wakes from sleep
+- In plan mode, Assisted Permissions no longer treats a request to make changes, such as creating a Git branch, as approval to proceed.
+- Commands that create, modify, or delete Git branches or tags follow normal shell approval rules instead of being treated as read-only.
+- Autopilot with Assisted Permissions continues to review unrelated tool calls after automatically denying a subagent's tool call.
+- Restore colors and formatting in hook progress messages when CLI color output is enabled
+- Prevent unchanged marketplace plugins from reinstalling at every startup when their manifest and marketplace catalog list different versions.
+- Copilot CLI can continue responding to prompts and loading the model list after your Copilot plan changes, without requiring you to sign out and back in.
+- PDF attachments are estimated from their decoded size like the Copilot API's own estimate, so large or scanned PDFs no longer trigger premature conversation compaction
+- Keep progress updates and final answers separate in CLI sessions that use the Responses API.
+- Autopilot continues past the first turn when a task needs more work with Claude Haiku 5.5.
+- In Copilot Fusion sessions, expanded task details show the model the subagent actually runs on.
+- Save feedback and debug log bundles without long delays when a log contains a password value with a missing closing quote.
+- Keep Bash environment, mouse, and dynamic retrieval changes made in /settings when /restart follows a launch with the corresponding flags.
+- `copilot -p` reports background agent failures before exiting instead of leaving users waiting for a follow-up.
+- Keep live reasoning in the concise transcript to three lines without extra indentation or wrapping.
+- `/rewind` with Conversation + files restores existing files Copilot edited through directory symlinks created or retargeted in the rewound turns.
+- Show which MCP server made an approved sampling request and why it failed in the interactive CLI.
+- On Linux, sandboxed shell commands honor COPILOT_CHILD_OOM_SCORE_ADJ and its default, helping keep the CLI session alive when memory runs low.
+- Opening the /model picker in plan mode no longer switches models or shows duplicate model-change notices when the CLI starts with --model.
+- Keep attached images, files, and GitHub references in the first prompt sent with /new, /clear, or /worktree new.
+- On a clean working tree, /security-review checks committed branch changes when you scope the review to a file.
+- Prevent Copilot CLI from freezing or running out of memory while attached to a hosted session.
+- Saved MCP tool approvals no longer count as sampling approvals. The CLI asks before unapproved sampling and declines it in Autopilot.
+- Ctrl+C or SIGTERM while `copilot -p` is starting up exits with status 130 or 143, respectively, instead of exiting 1 with a "Failed to load package index" error.
+- Enter or replace an OAuth client secret and retry sign-in directly from the MCP authentication failure screen.
+- Show MCP servers that need sign-in under 'need sign-in' instead of 'still pending' in the CLI startup summary.
+- Hide /computer from slash command suggestions and /help in managed cloud sessions.
+- Copying Markdown lists from the CLI preserves nested indentation.
+- Skip repository settings that aren't regular files so Copilot CLI can start without hanging or running out of memory.
+- Show a usage error instead of crashing when a global option has an invalid value before a subcommand like `mcp`.
+- `copilot skill remove <name>` now deletes any project skill that `copilot skill list` shows, including skills in `.agents/skills`, `.claude/skills` and the current directory's own `.github/skills`, instead of failing with "No custom, personal, or project skill found"
+- A recurring schedule stops, and says why, when the conversation becomes too large to send, instead of firing into the same error every interval
+- Indexed search recovers from interrupted maintenance without excessive disk activity. New indexes reclaim unused disk space faster.
+- Keep the prompt editor responsive when pasting long prompts.
+- Prevent concurrent credential reads from causing false keychain errors when you sign in or out of Copilot CLI.
+- Prevent non-interactive CLI runs from exiting before follow-up responses from completed background tasks are displayed.
+- Open outgoing connection logs from /environments even while the main CLI log is busy, without losing connection records.
+- Autopilot with Assisted Permissions can retry an action blocked after repeated attempts if you ask for it in a later message. The retry still requires permission review.
+- Autopilot with Assisted Permissions can finish a task after denying an optional edit to a file with a long path, if review confirms the task is complete without the edit.
+- `/settings` and `/config` share one dashboard across sessions. `/settings theme` and `/config theme` open the live-preview picker.
+- Expandable timeline rows show chevrons and support keyboard navigation. Press Ctrl+X, then R to switch between the focused timeline and the full chronological transcript.
+- Run /share and /export while a response is still generating
+- Image attachments retain more detail when the selected model supports higher resolutions.
+
+## 1.0.120 - 2026-12-03
+
+- Add the repeatable `--extension-preload` flag to load trusted Node.js modules before extensions start in local CLI sessions.
+- Use `--blind` with `--model` to hide the selected model in the terminal during blind evaluations.
+- Approve a user-installed extension once for all repositories and folders, or only for folders under the current location's parent.
+- Prevent duplicate MCP policy warnings when a plugin reload overlaps a directory change with `/cd`.
+- Non-interactive runs with --remote now warn on stderr that remote control requires an interactive session, without changing stdout.
+- `copilot sessions import` and `copilot memories import` accept JSONL files with version 1 written as `1.0` or `1e0`.
+- After you stop Autopilot, your next message includes the exit status of background commands that finish afterward, even if they produce no output.
+- Keep messages in order when you send a follow-up before the first prompt starts. Enter steers the first prompt's turn, and Ctrl+Q queues the follow-up behind it.
+- Keep the current /search match selected and update its position in the results when rows above it expand or collapse.
+- `copilot instruction list` now shows external instruction files that sessions load even when their `excludeAgent` string contains commas or surrounding whitespace.
+- Copilot CLI automatically recovers from authorization errors caused by a plan change, so you can keep sending prompts and using /model without signing in again.
+- On Windows, stopping a Codespaces tunnel no longer opens a console window when Copilot CLI is running without a console.
+- MCP servers allowed by a recent registry policy stay available when GitHub API rate limits prevent the CLI from refreshing that policy.
+- Up and Down keep navigating shell command history after you move the cursor with Home, End, or Ctrl+A without editing the recalled command.
+- copilot -p --silent prints only the agent's response, no longer a sub-agent's reply ahead of it
+- Pressing Ctrl+C or sending SIGTERM while Copilot CLI creates its session, finds the last session for `--continue`, or resumes a session no longer reports a launch error with exit status 1.
+- Editing entries in /settings preserves other entries saved after the editor opened, such as plugins enabled in another session.
+- Prevent `copilot -p` from exiting before it delivers the final reply when a background agent finishes and the main agent resumes work.
+- On Windows, sandboxed pip commands can use package indexes configured in the machine-wide pip.ini when sandbox.allowDevToolAccess is enabled.
+- Down can return to your unsent draft after you recall a prompt and move the cursor without editing it.
+- When continuing a session in prompt mode, an unavailable organization-managed Auto tier is reported directly instead of suggesting you sign in again.
+- Restore the --remote, --no-remote, --remote-export, and --no-remote-export CLI launch flags.
+- /settings shows why repository or local settings could not be read when viewing a setting or saving a hook, without exposing internal request details.
+- Preserve pasted text in drafts refined with /refine, even if you send another prompt while refinement is running.
+- MCP commands show why a configuration file is unreadable or invalid without wrapping the error in internal SDK details.
+- Running `copilot -p` now honors MCP sampling approvals saved for the current repository or directory.
+- Identify the selected session in screen reader mode in the Sessions tab, `/session`, `/resume`, and the `copilot --resume` picker.
+- Preserve empty environment variable values and empty list items when you confirm them in /config or /settings.
+- Edits in /statusline and /settings preserve other settings when settings.json contains alternate spellings of the same key. Ignored spellings no longer block saves.
+- Updating a plugin installed directly from a directory, repository, or URL keeps it disabled if you disabled it and reports it as up to date if nothing changed.
+- Prompts blocked by a hook stay visible with their warning, even if you send another prompt while the hook is running.
+- `/move` no longer makes private files and directories readable by other local users when the move fails partway through.
+- `/env` correctly reports that no custom instructions are loaded when you start Copilot CLI with `--no-custom-instructions`.
+- Plugin and MCP commands now identify which repository settings files could not be loaded and explain why.
+- `/limits predict` suggests a session AI-credit limit after Copilot Fusion High selects a model and replies, without needing to resume the session.
+- Quitting while a resumed session's first prompt waits for extensions to start no longer records the prompt as a failed execution
+- `copilot lsp list` reports the JSON syntax error and its line and column when your LSP configuration file cannot be parsed.
+- In non-interactive mode, ask the model once for a summary if it completes tool work but returns an empty final answer.
+- Prevent failed workspace MCP servers from being launched twice after you choose Yes at the folder trust prompt, so your first request no longer waits for a second attempt.
+- Expanded shell output in the concise transcript shows only the final progress update and keeps surrounding output visible.
+- Use Ctrl+X then M to switch models when the Discover shortcut is visible beside Jump to latest.
+- Saved copilot -p sessions record the device-managed context tier when the session starts on the managed model.
+- Autopilot with Assisted Permissions continues to review unrelated tool calls after automatically denying a call before it starts.
+- Switching between sessions no longer keeps old transcript copies in memory, which ran long-lived processes out of JavaScript heap.
+- Pressing Esc in /settings waits for pending edits to finish before closing the dialog.
+- Remove the option to switch back to the classic interactive transcript. The CLI now always uses the concise transcript, even if CONCISE_TRANSCRIPT is set to false.
+
+## 1.0.119 - 2026-12-02
+
+- Enable the Change session directory tool in Settings to let the agent move the session's tools to another existing directory mid-session without reloading project configuration.
+- Automatically resume saved local Copilot CLI sessions when a terminal that supports the Program Resume Protocol (OSC 7577) restarts.
+- Plugin updates report which plugins changed and which are already up to date, without reinstalling unchanged plugins.
+- Prevent request failures when Auto selects a model that isn't listed in the current session and requires a different API endpoint.
+- Prevent an editor shortcut pressed with /restart from opening an external editor over the restarted CLI.
+- Press Up to recall, newest first, prompts you submitted with Enter and canceled with Ctrl+C before they were sent.
+- Press Esc to close /settings after saving without waiting for MCP servers to reconnect. /mcp shows which servers are restarting.
+- The concise transcript shows tool calls as awaiting approval instead of making them look like they are already running.
+- Managed plugins from local directories no longer show redundant installation notices during update checks.
+- Shell commands that start with `cd` into the working directory and then read `~-`, `$_` or the previous directory now see the values that `cd` sets, instead of the terminal's previous directory.
+- Recover an unsent prompt instead of silently losing it when /clear or /reset closes the session while a prompt hook is running.
+- Show sub-agent and tool calls interrupted with Ctrl+C as cancelled, not failed, in the concise transcript.
+- Keep prompts and replies on their own rows after a prompt fails with an unavailable model or is blocked by a prompt hook.
+- In offline mode, --model, /clear and /new work with a model that a custom provider lists itself instead of failing to start a session.
+- Workspace MCP servers and tools load reliably after you accept the folder trust prompt during /cd.
+- Signing in to an MCP server in another Microsoft Entra tenant asks which account to use when your default work account belongs to a different tenant, instead of reporting success with a token the server then rejects.
+- Show sub-agent and tool calls interrupted with Ctrl+C as cancelled, not failed, in the concise transcript.
+- Keep prompts and replies on their own rows after a prompt fails with an unavailable model or is blocked by a prompt hook.
+- Workspace MCP servers and tools load reliably after you accept the folder trust prompt during /cd.
+- On Windows, pnpm 12 installs and uv tool commands work in the sandbox, and dotnet builds start without waiting for the MSBuild server to time out.
+- Copilot CLI automatically resumes a session waiting on a background agent when that agent fails, without requiring another prompt.
+- Honor nested preferences in settings.json when keys use snake_case or UPPER_CASE, such as show_branch under footer.
+- Install MCP servers that require credentials even when COPILOT_HOME is set to a relative path.
+- In Mission Control sessions, Assisted Permissions now takes your answers to Copilot's questions into account when reviewing later actions.
+- In ACP mode, Copilot CLI reports the current session mode before sending control updates when a session starts or resumes.
+- Copilot Fusion keeps the plan or proposal you responded to in context when reviewing or revising its answer.
+- Prevent duplicate messages in resumed sessions after the disk fills up while saving.
+- ACP-compatible editors show the correct mode when you start or resume a Copilot CLI session.
+- Prevent edits and patches from corrupting unchanged characters in edited lines of non-UTF-8 files.
+- `/move` keeps uncommitted changes and the repository reachable when `GIT_DIR` or a `.git` file reaches the Git directory through symbolic links inside the work tree.
+- The /settings list editor explains why it rejects an invalid change and continues to save later valid edits.
+- Returning with `/cd` from a folder trusted for this session to a saved trusted folder now usually reloads MCP servers once; before, the first reload often left out that folder's own servers and a second reload followed.
+- Restore active /every and /after schedules set before the first message when you resume a session with session sync off.
+- Installing an MCP server from the registry again no longer overwrites the saved credentials of an earlier installation you renamed in `/mcp`.
+- Changing one setting in /ide no longer undoes an IDE setting that another CLI session saved, or that was edited by hand, while the session was open.
+- Files selected with the @ picker now attach to prompts and resolve in shell mode even when their paths start with @.
+- Retry creating a custom agent with the same name after a disk write failure without deleting an incomplete file by hand.
+- Saving or resetting a hook in the Repo or Repo (local) tab of /settings preserves changes made to other hooks while the dialog was open.
+- Failed debug log exports no longer leave partial files at new paths. On Linux and macOS, they preserve existing archives when the disk is too full for the replacement.
+- `/move` no longer widens the Unix permissions of the files and directories it moves when it can list them and reapply the changes, so private files stay private.
+- `copilot -p --agent` can select custom agents provided by CLI extensions when extensions are enabled
+- `/move` no longer deletes the repository and your untracked files when the Git directory is stored inside the worktree.
+- Copilot CLI in ACP mode honors `--max-ai-credits` and stops sending model requests once the session reaches its AI credit limit.
+- Repository hooks run when you use /cd to switch from a folder trusted for the current session only to one you've already saved as trusted or choose to save as trusted.
+- Say when a permission prompt or agent question is waiting behind an open dialog like /tasks, instead of waiting with no sign on screen.
+- `/move` preserves in-progress Git merges, single-commit cherry-picks and reverts, and squash merges in the new worktree.
+- `/mcp search` keeps showing results instead of blanking the terminal when a registry entry has an invalid display name or star count.
+- In Vim mode, change commands such as c0 at the start of a line now enter Insert mode without deleting text.
+- Say when /clear or /reset drops a prompt that was still preparing, and put the prompt back in the input box if that is empty.
+- Restore the selected custom agent when resuming a session, even if repository customizations refresh during resume.
+- Use the administrator's pinned Fusion tier when the CLI starts on a saved model and switches it to Fusion.
+- Numbered lists in responses show the numbers the model wrote, so a list written as 1, 3, 6 no longer displays as 1, 2, 3.
+- Hooks from installed plugins and `--plugin-dir` plugins run again in a folder that is not trusted; folder trust still gates repository hooks
+- In Vim mode, when a click in a multiline prompt moves the caret, the next j or k uses the new column instead of the column from the previous vertical move.
+- After you trust a folder during `/cd`, the CLI shows any pending extension launch prompt instead of getting stuck on the folder trust prompt.
+- Plugin listings outside Git repositories return faster when no plugin marketplaces are configured and no marketplace plugins are installed.
+- Reduce background disk activity in idle Copilot CLI sessions that use indexed search.
+- Restore OpenTelemetry trace and metric exports from `copilot -p` to configured files and OTLP/HTTP collectors.
+- Keep the status message visible when you press Esc to close /settings while changes are still being applied.
+- Avoid repeating identical MCP policy warnings when /cd prompts for folder trust.
+- Repository indexing performs fewer background disk checks while waiting to retry and can finish deleting large index cache files on Windows and Linux.
+- Preserve the original prompt when shortening conversation history, even if a later message repeats it.
+- With content exclusion enabled on Linux and macOS, shell commands with paths starting with `//`, such as Perforce depot paths, are no longer blocked as UNC paths.
+- When no managed plugins are active, the CLI installs newly required organization plugins without waiting for unrelated MCP servers to start.
+- Prevent newly submitted prompts from appearing twice while the CLI loads conversation history.
+- Preserve draft review comments in /diff when Git cannot read a file's changes.
+- Assisted Permissions no longer auto-approves actions that match an explicit enterprise `permissions.ask` rule. These actions require human approval.
+- Assisted Permissions can skip confirmation for eligible local Git commits that contain only changes made by Copilot's file tools in the current session.
+
+## 1.0.118 - 2026-12-01
+
+- Show a concise transcript by default: each run of tool calls folds into one row. Ctrl+O steps through collapsed, grouped and detailed views; /settings timelineExpansion sets one.
+- Add an SDK session option to exclude session-owned extensions while keeping other extension sources available
+- Set `COPILOT_ALLOW_PROCESS_SPAWN=0` before starting Copilot CLI to prevent its runtime from launching child processes, including shell commands and Git.
+- Load the correct plugins when plugin settings change during activation, instead of leaving them unavailable for the session.
+- Keep the selected custom agent active when the agent list refreshes, even if another agent has the same display name
+- `/after`, `/every`, and `/loop` accept natural-language schedules with Auto selected, even before you send your first prompt.
+- Choosing Default in /agent restores the administrator-managed model after using a custom agent that specifies its own model.
+- Keep text you type during Copilot Free account setup in the prompt box when setup finishes.
+- Keep failed tool logs in `copilot -p` from overwriting text or changing how the answer and shell prompt appear.
+- When resuming a session, show warnings about missing directories, invalid URL rules or launch flags that could not be saved on separate lines and clear the resume spinner.
+- Preserve your project's error.log and rotated error logs when you point --log-dir at your project's log directory.
+- Preserve line endings on unchanged lines when Copilot edits files that mix LF and CRLF, so diffs show only the intended changes.
+- Turning off IDE auto-connect in /ide takes effect immediately, even if your IDE opens the workspace later or comes back after a connection loss.
+- A Copilot Fusion turn that completes no longer ends with a stale "Compacting conversation history..." notice for a compaction that already finished.
+- When you edit repository settings with Ctrl+E in /settings, the CLI lists the top-level settings it couldn't save and keeps a copy of your edits.
+- Prevent HTML comments and other HTML blocks with no visible text from adding extra blank lines to replies in the interactive CLI
+- Prevent false MCP server startup errors when you answer a folder trust prompt after using /cd.
+- Prevent failed tool output in `copilot -p` from changing terminal state while preserving text, colors, and links.
+- Keep shell output and later timeline entries visible when `!` commands emit certain terminal control sequences, such as window titles or hyperlinks.
+- The CLI footer clears the Autopilot limited badge when you switch from Manual Approval to Assisted Permissions.
+- In /tasks, screen readers announce whether subagents are running or idle and when shell commands are running, and a subagent that runs again after going idle stays aligned with the other rows.
+- CLI subcommands now honor your saved proxy settings when installing plugins, browsing marketplaces, adding skills from URLs, and checking for updates.
+- In /config, Enter still opens the selected command and Esc still closes the screen after clicking the Account, Usage limits, or Terminal setup pane.
+- Correctly read the first line of .github/allowed_models.txt when the file is saved with a UTF-8 byte-order mark.
+- Prevent file edits that match across blank lines from joining the next line to the replacement or dropping the file's final newline.
+- MCP sign-in after `/new` or `/clear` continues even if you finish signing in from a browser tab left open by an earlier session.
+- Keep links clickable and prevent stray terminal escape characters from appearing on lines with URLs in shell output
+- `/settings unset` preserves changes to other settings saved at the same time.
+- Prevent streamed and sub-agent replies in `copilot -p` from clearing the terminal, moving the cursor, changing the window title, or writing to the clipboard.
+- Refreshing an unchanged organization policy no longer triggers a false warning or delays setup of required plugins.
+- Prevent false warnings about required organization plugins when using /restart or resuming a session.
+- Show why CLI settings updates, MCP operations, and skill changes fail without exposing internal request details.
+- Preserve the UTF-8 byte order mark (BOM) and indentation when Copilot edits the first line of a file with a BOM.
+- Show Manual Approval instead of Allow All in the footer and status line after turning off Allow All granted through the individual permission flags.
+- Keep words separated in the terminal window or tab title when the first message spans multiple lines.
+- Up and Down keep walking prompt history past a recalled prompt that ends in an @ file or # issue mention, instead of getting stuck in the mention picker.
+- Apply managed MCP deny rules written as patterns to tools whose names are too long to fit in their tool ID.
+- Custom agents created with /agent load with the name and description you enter, including names like @reviewer.
+- Keep later shell output and timeline entries visible when command output contains an unfinished terminal escape sequence.
+- /move reports when Git worktree overrides leave uncommitted changes in the original worktree instead of saying the changes moved.
+- Prevent `/mcp search` from blanking the terminal when opening a configuration form with non-text registry fields.
+- Prevent control characters from failed shell commands from overwriting or splitting output in `copilot -p` and `/exit print`.
+- Custom status line commands receive the current model's token usage (context_window.current_usage) when the model comes from providers.json.
+- Keep the end of streamed `copilot -p` replies on the correct line when they contain trailing control characters or incomplete escape sequences.
+- In /tasks, pressing x keeps the highlight on the stopped task so pressing x again doesn't stop another task.
+- `copilot plugin update --all` reports the correct installed plugin count even when a managed policy names plugins you haven't installed.
+- Fix CLI server mode startup when settings.json contains integers outside JavaScript's safe integer range.
+- Keep matches grouped under the correct files when built-in grep finds date-stamped or versioned filenames, except in searches that ask for surrounding context without line numbers.
+- Network errors in GitHub home tabs, gist uploads, /agent, and /delegate show the cause without an internal error marker.
+- New ACP sessions honor `customAgents.defaultLocalOnly`, so remote organization and enterprise agents are no longer offered in them when the setting is enabled.
+- `/restart` restores the session after `/cd` without losing relative startup paths for additional directories, plugins, or MCP configuration files.
+- On Linux, `/sandbox` and `/sandbox config` explain when process launching is disabled instead of only suggesting that you install bubblewrap.
+- Show the startup warning for deprecated nested OAuth settings even when your MCP configuration file contains comments or trailing commas.
+- Command hooks can find scripts next to their hook file via `COPILOT_HOOK_DIR` even when the global `env` setting defines that variable.
+- In Vim Normal mode, pressing End when the cursor is already at the end of the draft jumps to the latest output.
+- Accepting the folder trust prompt no longer repeats an unchanged warning about MCP servers blocked by policy.
+- copilot plugin enable and copilot plugin disable no longer report success for a plugin your organization's managed settings name but that is not installed; they say no plugin by that name is configured
+- Keep repository settings warnings from disrupting the interactive UI when using /skills, /mcp, or /mcp enable.
+- Browse cached plugin marketplace catalogs with COPILOT_OFFLINE=true without contacting the remote, even when the cache is stale.
+- Enabling or disabling a plugin in the /plugin dashboard while the agent is working now takes effect when the current turn finishes.
+- MCP OAuth sign-in works when the authorization server URL and issuer differ only by a trailing slash at the root, as with Google Workspace.
+- Reduce the risk of losing session history when Copilot CLI repairs a session that is still open in another process
+- Retrying MCP sign-in with `/mcp auth` now works even if you finish the canceled attempt in an old browser tab.
+- Keep ACP turns running when the client returns an error instead of a permission decision, so Copilot can try another approach without granting permission.
+- Keep nested agents indented under the correct parent in /tasks and prevent extra blank lines in narrow terminals.
+- Sandboxed Python 3.13+ tools can make HTTPS requests through the credential proxy without disabling strict TLS verification.
+- Explain when a shell command is blocked because content exclusion cannot evaluate a path, instead of incorrectly reporting an organization policy match.
+- Subagents using a different model from the main session keep their built-in file editing tools when those tools are explicitly listed in --available-tools.
+- Prevent large replies with terminal formatting from stalling the CLI.
+- Keep the configuration form in `/mcp search` usable when a server provides an invalid input description.
+- Show accurate line counts for large file creations and edits, even when the diff preview is truncated or the session is resumed.
+- `/chronicle reindex` preserves saved checkpoint titles when rebuilding local session history.
+- Markdown and HTML exports work for resumed sessions with unnamed images, and the /rewind picker shows those attachments as [Image].
+- At startup, Copilot CLI shows a single warning that names the MCP servers blocked by your organization's registry policy and explains why.
+- Prevent the CLI from submitting configured startup prompts and commands twice when a session starts.
+- Page Down no longer skips unread reply lines near the bottom of the conversation, with or without pinned prompts.
+- Keep saved extension approvals when resuming a session in a different folder, so you aren't prompted to approve them again.
+- When you resume a session, parallel tool calls that are ready to proceed no longer get stuck waiting for responses to other tool calls.
+- Consecutive toggles in /settings save the selected value even when an earlier refresh is delayed
+- Use Up and Down after a Ctrl+R search match to navigate prompt history without applying hidden suggestions.
+- Preserve changes to different MCP servers when `copilot mcp enable` or `copilot mcp disable` commands run at the same time.
+- Show paths to additional CA certificates trusted by the sandbox in `/sandbox policy`, including certificates from managed settings.
+- Show reasoning effort and context tier in the /tasks footer for subagents that start their own subagents.
+- The detailed transcript shows match counts for grep and rg searches with automatically corrected flags, and shows clean results when expanded.
+- Copilot Fusion shows shell commands interrupted with Ctrl+C as aborted instead of pending, including after you resume the session.
+- Organization custom agents use their configured model when it is available and you haven't specified a model with --model.
+- The Issues and Pull requests tabs become available without restarting Copilot CLI when you add a GitHub remote to the current repository
+- Fix interactive turns failing when an MCP tool advertises a null anyOf in its output schema.
+- Keep Git configuration and hooks read-only in sandboxed repositories granted write access through readwritePaths, even when automatic working directory access is disabled
+- Git authentication for plugin marketplaces no longer opens an extra console window on Windows
+- On Linux with non-setuid Bubblewrap 0.11 or later, sandboxed commands can start when a denied path under a read-only mount does not yet exist.
+- Keep the current CLI session signed out after /logout instead of automatically signing back in with another available credential.
+- Keep newer notifications in /settings visible for their full duration when an older notification expires.
+- Group MCP server startup warnings into concise summaries instead of repeating them for each server. Open /mcp for details.
+- PowerShell hooks that run many cmdlets complete faster, so they are less likely to hit the hook timeout.
+- Assisted Permissions can skip confirmation for deleting unchanged Git-tracked files and for non-force pushes to eligible non-default branches in the session's repository.
+
 ## 1.0.117 - 2026-11-27
 
 - Add sandbox.userPolicy.network.extraCaCertificates, in user or managed settings, to trust custom CA certificates for sandboxed commands through TLS-intercepting proxies
