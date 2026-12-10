@@ -35,14 +35,12 @@
  * the whole lifetime of this process).
  */
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
-import * as http from 'node:http'
 import { runTour } from './tour'
-import { waitForAuthToken } from './authToken'
+import { startReplay, startScratchInstance, type ScratchInstance } from './scratch-instance'
 
 // ── CLI ──────────────────────────────────────────────────────────────────────
 
@@ -75,7 +73,7 @@ if (THEME !== 'dark' && THEME !== 'light') {
   err(`--theme must be "dark" or "light", got "${THEME}"`)
   process.exit(1)
 }
-const EDITION  = flag('edition', 'core')
+const EDITION  = flag('edition', 'core') as 'core' | 'full'
 if (EDITION !== 'core' && EDITION !== 'full') {
   err(`--edition must be "core" or "full", got "${EDITION}"`)
   process.exit(1)
@@ -243,40 +241,6 @@ function pointOrgProfileAt(url: string): boolean {
   return true
 }
 
-function checkServer(port: number): Promise<boolean> {
-  return new Promise(resolve => {
-    const req = http.request(
-      { hostname: '127.0.0.1', port, method: 'GET', path: '/', timeout: 2000 },
-      () => resolve(true)
-    )
-    req.on('error', () => resolve(false))
-    req.on('timeout', () => { req.destroy(); resolve(false) })
-    req.end()
-  })
-}
-
-async function waitForServer(port: number, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (await checkServer(port)) return true
-    await new Promise(r => setTimeout(r, 300))
-  }
-  return false
-}
-
-// Waits (briefly) for the child to actually exit before returning, so the scratch directory
-// isn't removed out from under a shutdown handler still trying to write to it (the standalone
-// server saves its in-memory spans to DATA_DIR on SIGTERM) — cosmetic (a removed scratch dir
-// is harmless either way), but a clean exit beats a spurious ENOENT stack trace in the log.
-function killAndWait(child: ReturnType<typeof spawn> | undefined, timeoutMs = 3000): Promise<void> {
-  if (!child || child.exitCode !== null) return Promise.resolve()
-  return new Promise(resolve => {
-    const timer = setTimeout(resolve, timeoutMs)
-    child.once('exit', () => { clearTimeout(timer); resolve() })
-    child.kill()
-  })
-}
-
 // ── Main ─────────────────────────────────────────────────────────────────────
 
 async function main() {
@@ -330,53 +294,22 @@ async function main() {
   }
 
   // ── Scratch environment ─────────────────────────────────────────────────────
-  const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'traceroost-democapture-'))
-  const scratchHome  = path.join(scratchRoot, 'home')
-  const scratchData  = path.join(scratchRoot, 'data')
+  // The isolation rules (scratch HOME, TRACEROOST_NO_AUTOCONFIG=1) live in scratch-instance.ts,
+  // shared with demo/capture-stills.ts.
+  let inst: ScratchInstance
+  try {
+    inst = await startScratchInstance({ edition: EDITION, uiPort: UI_PORT, otlpPort: OTLP_PORT, prefix: 'traceroost-democapture-', log })
+  } catch (e) {
+    err(String(e instanceof Error ? e.message : e))
+    process.exit(1)
+  }
+  const scratchRoot = inst.root
   const scratchVideo = path.join(scratchRoot, 'video')
-  for (const d of [scratchHome, scratchData, scratchVideo]) fs.mkdirSync(d, { recursive: true })
-  log(`Scratch environment: ${scratchRoot}`)
-
-  let serverProc: ReturnType<typeof spawn> | undefined
-  let replayProc: ReturnType<typeof spawn> | undefined
+  fs.mkdirSync(scratchVideo, { recursive: true })
+  const token = inst.token
   let exitCode = 0
 
   try {
-    log(`Building the standalone bundle (node esbuild.js --production --edition=${EDITION})…`)
-    const build = spawnSync(process.execPath, [path.join(__dirname, '..', 'esbuild.js'), '--production', `--edition=${EDITION}`], {
-      cwd: path.join(__dirname, '..'),
-      stdio: 'inherit',
-    })
-    if (build.status !== 0) throw new Error('esbuild failed; see output above')
-
-    log(`Starting standalone server on port ${UI_PORT} (OTLP ${OTLP_PORT}): scratch HOME, auto-configure disabled…`)
-    serverProc = spawn(process.execPath, [path.join(__dirname, '..', 'standalone', 'server.js')], {
-      cwd: path.join(__dirname, '..'),
-      env: {
-        ...process.env,
-        HOME: scratchHome,
-        USERPROFILE: scratchHome, // Windows equivalent of HOME, same belt-and-suspenders reasoning
-        DATA_DIR: scratchData,
-        UI_PORT: String(UI_PORT),
-        OTLP_PORT: String(OTLP_PORT),
-        TRACEROOST_NO_AUTOCONFIG: '1',
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    serverProc.stdout?.on('data', d => process.stdout.write(`  [server] ${d}`))
-    serverProc.stderr?.on('data', d => process.stderr.write(`  [server] ${d}`))
-
-    const up = await waitForServer(UI_PORT, 20_000)
-    if (!up) throw new Error(`standalone server did not come up on port ${UI_PORT} within 20s`)
-    log('Server is up.')
-
-    // Every UI request is authenticated, unconditionally, even on loopback (src/httpSecurity.ts)
-    // — navigating without the token gets a 401 page with no tab bar at all, and the tour then
-    // "succeeds" having silently clicked nothing. (This bug already existed in demo/browser.ts;
-    // fixed there too as part of this change.)
-    const token = await waitForAuthToken(scratchHome)
-    if (!token) throw new Error(`could not read the auth token from ${scratchHome}/.traceroost/config.json`)
-
     const browser = await chromium.launch({ headless: !HEADED })
     const context = await browser.newContext({
       viewport: { width: WIDTH, height: HEIGHT },
@@ -402,32 +335,15 @@ async function main() {
     await page.waitForLoadState('domcontentloaded')
     log('Browser open. Starting replay…')
 
-    const replayArgs = [
-      path.join(__dirname, 'replay.ts'),
-      '--speed', String(SPEED * REPLAY_SPEED_MULT),
-      '--port', String(OTLP_PORT),
-      '--scenario', SCENARIO,
-      ...(AGENTS ? ['--agents', AGENTS] : []),
-      ...(OUTCOMES ? ['--demo-repo', path.join(scratchRoot, 'pethaven'), '--backdate-min', '5'] : []),
-      // Only the story has chapters to spread, and only a recording wants them spread: `demo:show`
-      // leaves this off so sessions still arrive live while you watch. See --spread-days in
-      // replay.ts for what it buys — without it both over-time charts draw a single bar.
-      ...(SCENARIO === 'story' && SPREAD_DAYS > 0 ? ['--spread-days', String(SPREAD_DAYS)] : []),
-    ]
-    replayProc = spawn(process.execPath, [path.join(__dirname, 'run-ts.js'), ...replayArgs], {
-      cwd: path.join(__dirname, '..'),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    replayProc.stdout?.on('data', d => process.stdout.write(`  [replay] ${d}`))
-    replayProc.stderr?.on('data', d => process.stderr.write(`  [replay] ${d}`))
-    // The catch is attached here, at creation, not at the await below: the recording now stops
-    // before this promise is awaited, and a replay that fails during those few seconds would
-    // otherwise be an unhandled rejection — which takes the whole process down after the tour
-    // has been captured but before the GIF is written.
-    const replayDone = new Promise<void>((resolve, reject) => {
-      replayProc!.on('error', reject)
-      replayProc!.on('exit', code => (code === 0 || code === null) ? resolve() : reject(new Error(`replay exited with code ${code}`)))
-    }).catch(e => log(`(replay reported: ${e.message}; continuing, since the tour already captured what landed)`))
+    const { done: replayDone } = startReplay(inst, {
+      speed: SPEED * REPLAY_SPEED_MULT,
+      scenario: SCENARIO,
+      agents: AGENTS || undefined,
+      demoRepo: OUTCOMES ? path.join(scratchRoot, 'pethaven') : undefined,
+      // Only a recording wants the chapters spread: `demo:show` leaves this off so sessions still
+      // arrive live while you watch.
+      spreadDays: SPREAD_DAYS,
+    }, log)
 
     await runTour(page, { speed: SPEED, log })
 
@@ -485,9 +401,7 @@ async function main() {
     exitCode = 1
     err(String(e instanceof Error ? e.message : e))
   } finally {
-    await killAndWait(replayProc)
-    await killAndWait(serverProc)
-    fs.rmSync(scratchRoot, { recursive: true, force: true })
+    await inst.stop()
   }
 
   process.exit(exitCode)
