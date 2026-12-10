@@ -191,6 +191,20 @@ suite('DatabaseReader', () => {
     db.close()
   })
 
+  test('skills round-trip, and an OTEL card replacing the transcript row keeps them', async () => {
+    const skills = { available: [{ name: 'deploy', descriptionTokens: 30, scope: 'project' as const }], descriptionTokens: 30, loads: [{ name: 'deploy', timestamp: 't', tokens: 500, scope: 'project' as const }] }
+    const db = await openDb()
+    await seedDb(db, [makeCard({ sessionId: 'k1', source: 'claude_code', dataSource: 'log', sourceRank: 2, skills })])
+    await seedDb(db, [makeCard({ sessionId: 'k1', source: 'claude_code', dataSource: 'otel', sourceRank: 3 })])
+    await seedDb(db, [makeCard({ sessionId: 'k2', source: 'copilot' })])
+    const reader = new DatabaseReader(db, makeStorageUri())
+    const byId = new Map(reader.listSessions().map(c => [c.sessionId, c]))
+    assert.strictEqual(byId.get('k1')?.dataSource, 'otel')
+    assert.deepStrictEqual(byId.get('k1')?.skills, skills)
+    assert.strictEqual(byId.get('k2')?.skills, undefined)
+    db.close()
+  })
+
   test('listSessions with since filter excludes old rows', async () => {
     const db = await openDb()
     await seedDb(db, [

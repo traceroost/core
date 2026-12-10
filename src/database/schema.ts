@@ -237,6 +237,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   source_rank         INTEGER,
   subagent_count      INTEGER,
   git_branch          TEXT,
+  skills              TEXT,
   created_at          INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER) * 1000)
 );
 

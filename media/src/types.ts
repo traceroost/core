@@ -152,6 +152,17 @@ export interface SessionSummaryCard {
   filesChangedCount?: number
   linesAdded?: number
   linesRemoved?: number
+  /** Mirrors src/claudeSkills.ts's TraceSkills (Claude Code only). Absent = not reported, never
+   *  "no skills". */
+  skills?: TraceSkills
+}
+
+/** Mirrors src/claudeSkills.ts. */
+export type SkillScope = 'project' | 'user' | 'plugin' | 'builtin'
+export interface TraceSkills {
+  available: Array<{ name: string; descriptionTokens: number; scope: SkillScope }>
+  descriptionTokens: number
+  loads: Array<{ name: string; timestamp: string; tokens: number | null; scope: SkillScope }>
 }
 
 export interface OneShotStats {

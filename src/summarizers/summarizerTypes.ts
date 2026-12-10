@@ -1,6 +1,7 @@
 import { LoopSignal } from '../types'
 import type { OneShotStats } from '../oneShotRate'
 import type { SessionLanguage, SecondaryLanguage } from '../language'
+import type { TraceSkills } from '../claudeSkills'
 
 export interface SessionSummaryCard {
   sessionId: string
@@ -83,6 +84,11 @@ export interface SessionSummaryCard {
    *  stats. Undefined when the source records no edit contents (unknown, not 0). */
   linesAdded?: number
   linesRemoved?: number
+  /** The skills listed to the agent during this turn and the ones it loaded (claudeSkills.ts).
+   *  Claude Code transcripts only; undefined when the source logged no listing ("not reported",
+   *  never "none"). An OTEL card for the same turn carries none, so it's kept from the transcript
+   *  (mergeCardsByKey, database/writer.ts). Local only: TraceRoost Cloud never gets a skill name. */
+  skills?: TraceSkills
 }
 
 export interface TimelineEntry {

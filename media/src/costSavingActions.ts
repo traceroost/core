@@ -14,8 +14,9 @@
 
 import type { SessionSummaryCard, LoopSignalType } from './types'
 import { providerOfSource, weeklyPointsFor, type PlanUsageSnapshot } from './planUsage'
+import { unusedSkills, UNUSED_SKILL_WINDOW_DAYS, UNUSED_SKILL_HIGH_SHARE, UNUSED_SKILL_MEDIUM_SHARE } from './skills'
 
-export type CostSavingActionKind = 'cache_rate' | 'loop_signal' | 'hot_file'
+export type CostSavingActionKind = 'cache_rate' | 'loop_signal' | 'hot_file' | 'unused_skills'
 
 export interface CostSavingAction {
   id: string
@@ -149,6 +150,28 @@ function hotFileAction(sessions: SessionSummaryCard[], existingInstructionText: 
   }
 }
 
+const formatCompact = (n: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n)
+
+/** The developer's own skills that were listed in many recent traces and never loaded
+ *  (skills.ts): their descriptions rode along on every request for nothing. */
+function unusedSkillsAction(sessions: SessionSummaryCard[], nowMs?: number): CostSavingAction | null {
+  const u = unusedSkills(sessions, nowMs)
+  if (!u) return null
+  const n = u.skills.length
+  const names = u.skills.slice(0, 5).map(r => r.name).join(', ') + (n > 5 ? `, and ${n - 5} more` : '')
+  const pct = u.share * 100
+  return {
+    id: 'unused_skills',
+    kind: 'unused_skills',
+    title: `${n} skill${n === 1 ? '' : 's'} never loaded in ${UNUSED_SKILL_WINDOW_DAYS} days`,
+    evidence: `${names}. ${n === 1 ? 'Its description was' : 'Their descriptions were'} sent with every request: about ${formatCompact(u.tokens)} tokens across ${u.sessionIds.length} trace${u.sessionIds.length === 1 ? '' : 's'} (${pct < 0.1 ? '<0.1' : pct.toFixed(1)}% of their input). Claude Code only; token counts are estimates.`,
+    action: `Delete the skill${n === 1 ? '' : 's'} you no longer need from .claude/skills/ (the repo's) or ~/.claude/skills/ (your own), or shorten ${n === 1 ? 'its' : 'their'} description${n === 1 ? '' : 's'}: the body only costs when a skill loads, the description costs every time.`,
+    affectedSessions: u.sessionIds.length,
+    sessionIds: u.sessionIds,
+    priority: u.share >= UNUSED_SKILL_HIGH_SHARE ? 'high' : u.share >= UNUSED_SKILL_MEDIUM_SHARE ? 'medium' : 'low',
+  }
+}
+
 const PRIORITY_WEIGHT: Record<CostSavingAction['priority'], number> = { high: 2, medium: 1, low: 0 }
 
 /**
@@ -160,12 +183,14 @@ export function getCostSavingActions(
   sessions: SessionSummaryCard[],
   existingInstructionText: string,
   plan: PlanUsageSnapshot | null = null,
+  nowMs?: number,
 ): CostSavingAction[] {
   if (sessions.length === 0) return []
 
   const cacheAction = aggregateCacheHitRate(sessions)
   const hotFile = hotFileAction(sessions, existingInstructionText)
-  const rest = [...loopSignalActions(sessions, plan), ...(hotFile ? [hotFile] : [])]
+  const skills = unusedSkillsAction(sessions, nowMs)
+  const rest = [...loopSignalActions(sessions, plan), ...(hotFile ? [hotFile] : []), ...(skills ? [skills] : [])]
     .sort((a, b) => {
       const weightDiff = PRIORITY_WEIGHT[b.priority] - PRIORITY_WEIGHT[a.priority]
       if (weightDiff !== 0) return weightDiff
