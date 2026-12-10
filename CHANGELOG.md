@@ -8,6 +8,10 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 - **Pricing for three new free OpenCode Zen models** (Muse Ember 1.1 Free, Flint 1.1 Free and SubQ Savant 1.4 Free), which showed `~$?` until now
 
+### Changed
+
+- **Repo names include the owner.** A repository now reads as `owner/repo`, such as `acme/docs`, from the last two parts of its remote address (a GitLab subgroup keeps its own group), so two orgs' `docs` repos no longer look alike. A repo with no remote reads as `parent-folder/folder`, leaving out a home folder, drive or login name. The host and the rest of the address are never sent. The dashboard's Repo column uses the same name, and so does TraceRoost Cloud for members who send repo names, once Cloud supports it; until then Cloud is sent the bare name as before. A repo's name in Cloud updates with its next trace
+
 ### Fixed
 
 - **GPT-5.6 Sol is priced at its list rate again.** OpenAI's promotion ended on November 30, so GPT-5.6 Sol, and Daybreak Blue, which shares its rate, cost $5 / $0.50 / $30 per million input, cached and output tokens instead of $4 / $0.40 / $20. Copilot still charges the lower rate, so a Copilot trace on GPT-5.6 Sol now reads about 25% high

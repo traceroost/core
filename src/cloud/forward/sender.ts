@@ -65,7 +65,8 @@ import { readForwardState, writeForwardState, clearForwardState, nextUtcMidnight
 import { loadCredentials, clearCredentials, ensureInstallId } from '../org/credentials'
 import { TokenRefreshError } from '../org/oauthClient'
 import { refreshCredentials, accessTokenExpiring, RefreshReplayExhaustedError } from '../org/tokenRefresh'
-import { ingestUrl, batchIngestUrl, sendsRepoNames, acceptsSessionField, type OrgCredentials } from '../org/config'
+import { ingestUrl, batchIngestUrl, sendsRepoNames, acceptsSessionField, REPO_NAME_OWNER_FORM, type OrgCredentials } from '../org/config'
+import { bareRepoName } from '../../repoName'
 import { RekeyLedger, ownerSessionId, SESSION_OWNED_ELSEWHERE, ACCEPTS_HEADER, ACCEPTS_OWNER_CONFLICT } from './sessionRekey'
 import { clientVersion } from '../org/oauthClient'
 
@@ -718,7 +719,9 @@ async function postJson(url: string, accessToken: string, json: string, signal: 
 /** A queued payload as it goes on the wire: without `session.repo_name` unless the credential
  *  still sends names. A payload built while names were on and queued before the member (or an
  *  admin, for the org) turned them off is sent without its name. Likewise without an optional
- *  field the credential's cloud doesn't list as accepted (its schema would refuse the payload). */
+ *  field the credential's cloud doesn't list as accepted (its schema would refuse the payload),
+ *  and with the bare repo name (`acme/billing-service` → `billing-service`) for a cloud that
+ *  doesn't list the `owner/repo` form (`REPO_NAME_OWNER_FORM`). */
 export function wirePayload(
   payload: RollupPayload,
   creds: (Parameters<typeof sendsRepoNames>[0] & { acceptsSessionFields?: string[] }) | null,
@@ -729,6 +732,8 @@ export function wirePayload(
   if (session.repo_name && !sendsRepoNames(creds)) {
     const { repo_name: _dropped, ...rest } = session
     session = rest
+  } else if (session.repo_name?.includes('/') && !acceptsSessionField(creds, REPO_NAME_OWNER_FORM)) {
+    session = { ...session, repo_name: bareRepoName(session.repo_name) }
   }
   if (session.tokens_cache_create_1h !== undefined && !acceptsSessionField(creds, 'tokens_cache_create_1h')) {
     const { tokens_cache_create_1h: _dropped, ...rest } = session

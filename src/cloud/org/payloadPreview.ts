@@ -12,13 +12,13 @@ import { promisify } from 'util'
 import { recordAction } from '../../actionLog'
 import { classifySessionOutcome, createOutcomeRepoCache, type OutcomeRepoCache } from '../../gitOutcome'
 import { deriveRepoKey, type RepoKeyResult } from '../../repoKey'
-import { resolveRepoName } from '../../repoName'
+import { bareRepoName, resolveRepoName } from '../../repoName'
 import { sessionRollupPayload, type SessionRollupInput } from '../forward/buildSessionRollup'
 import { assertValidRollupPayload } from '../forward/validate'
 import { stableStringify } from '../forward/preview'
 import type { RollupPayload } from '../forward/schema'
 import { loadCredentials } from './credentials'
-import { sendsRepoNames, acceptsSessionField } from './config'
+import { sendsRepoNames, acceptsSessionField, REPO_NAME_OWNER_FORM } from './config'
 import { wireSessionId } from '../forward/sessionRekey'
 import { currentHostId, PREVIEW_HOST_ID } from './hostIdentity'
 import type { SessionSummaryCard } from '../../summarizers/summarizerTypes'
@@ -85,7 +85,7 @@ async function currentBranch(cwd: string): Promise<string> {
 export interface PayloadBuildCache {
   repoKey(workspace: string, orgId: string): Promise<RepoKeyResult>
   branch(root: string): Promise<string>
-  /** The repo's plain name (`repoName.ts`); asked only when the member agreed to send names. */
+  /** The repo's `owner/repo` name (`repoName.ts`); asked only when the member agreed to send names. */
   repoName(root: string): Promise<string | undefined>
   outcome: OutcomeRepoCache
 }
@@ -159,12 +159,16 @@ export async function buildPayloadForCard(card: SessionSummaryCard, cache?: Payl
     ? { ok: false, reason: 'not-a-repo' }
     : cache ? await cache.repoKey(workspace, orgId) : await deriveRepoKey(workspace, orgId)
 
-  // The repo's plain name, only for a member who agreed to send repository names (the cloud
-  // re-checks). Unlinked, the preview shows it, as a new link sends it unless the box is cleared.
+  // The repo's `owner/repo` name, only for a member who agreed to send repository names (the
+  // cloud re-checks). Unlinked, the preview shows it, as a new link sends it unless the box is
+  // cleared. A cloud that doesn't take the owner form gets the bare repo (as wirePayload sends it).
   const sendRepoName = sendsRepoNames(creds)
-  const repoName = rk.ok && sendRepoName
+  const fullRepoName = rk.ok && sendRepoName
     ? await (cache ? cache.repoName(rk.ctx.root) : resolveRepoName(rk.ctx.root))
     : undefined
+  const repoName = fullRepoName && !acceptsSessionField(creds, REPO_NAME_OWNER_FORM)
+    ? bareRepoName(fullRepoName)
+    : fullRepoName
 
   const inGrace = sessionEndedWithinGrace(card)
   const outcome = inGrace || !workspace ? null : await classifySessionOutcome(workspace, card.filesChanged ?? [], cache?.outcome)

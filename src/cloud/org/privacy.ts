@@ -18,16 +18,16 @@
 export const NEVER_SENT: readonly string[] = [
   'Prompts, completions, diffs and file contents',
   'File paths and branch names',
-  'Repository owners and remote URLs',
+  'Remote URLs and hosts',
   'Commit messages and raw commit SHAs',
 ]
 
 /** The one plain name a linked machine sends, listed first under "What it sends": the
- *  repository's name (`session.repo_name`, `src/repoName.ts`), only for a member who agreed to it
+ *  repository's `owner/repo` name (`session.repo_name`, `src/repoName.ts`), only for a member who agreed to it
  *  (`OrgCredentials.repoNamesConsent`; the cloud re-checks before storing it). */
 export const SENT_NAMES = {
   label: 'Repo names',
-  detail: 'Just the name, such as “billing-service”, so your team’s stats read by name. You choose whether to send them, and can turn it off any time.',
+  detail: 'Owner and name, such as “acme/billing-service”, so your team’s stats read by name. You choose whether to send them, and can turn it off any time.',
 } as const
 
 /** The line under the repo names: everything after it is a count, a label, a hash or a time. */

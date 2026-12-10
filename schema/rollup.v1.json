@@ -92,9 +92,9 @@
         },
         "repo_hash": { "$ref": "#/$defs/hash" },
         "repo_name": {
-          "description": "The repository's plain name (the origin remote's last path segment, or the clone's folder name), never an owner, URL or path. Sent only with repo_hash, and only when the member has agreed to send repository names.",
+          "description": "The repository's name as owner/repo (the origin remote's last two path segments, or the clone's parent folder and folder), or just the repo for a cloud that doesn't accept the owner form. Never a host, URL or full path. Sent only with repo_hash, and only when the member has agreed to send repository names.",
           "type": "string",
-          "pattern": "^[A-Za-z0-9._-]{1,100}$"
+          "pattern": "^(?=.{1,100}$)[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$"
         },
         "branch_hash": { "$ref": "#/$defs/hash" },
         "started_at": { "$ref": "#/$defs/timestamp" },

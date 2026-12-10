@@ -2,8 +2,8 @@
  * Local-only GitHub URL lookup for a workspace's repo — shown in the Sessions table's repo-column
  * hover tooltip so a session can be traced back to its GitHub repo at a glance. The URLs never
  * leave the machine (see repoKey.ts's privacy invariants). The one thing derived from them that
- * may is the repo's plain name, `repoName.ts`'s last path segment, sent only with the member's
- * consent; never an owner, host or URL.
+ * may is the repo's `owner/repo` name (`repoName.ts`: the remote's last two path segments), sent
+ * only with the member's consent; never a host or URL.
  */
 
 import { execFile } from 'child_process'

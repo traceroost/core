@@ -14,6 +14,7 @@ import { ReconciliationService, type ReconcileInput, type ReconcileResult } from
 import { detectSessionRiskSignals } from './sessionRiskSignals'
 import { temperLoopSignalSeverity } from './loopDetector'
 import { resolveGithubUrl } from './repoRemote'
+import { resolveRepoName } from './repoName'
 // TraceRoost Cloud (org panel, upload) — only ever through this seam; see cloudBridge.ts.
 import { cloud, type OrgPanelDeps, type SuggestionLedger } from './cloudBridge'
 import { getNonce, safeJsonForScript } from './webviewHtml'
@@ -688,15 +689,17 @@ export class DashboardPanel {
   // the org links. The core edition always uses that unlinked salt — see cloudBridge.ts's
   // describeRepo.
   //
-  // `name` is the git-resolved repo root's own basename (`rk.ctx.root`), prefixed with its parent
-  // folder's name where one exists (e.g. "traceroost/core") — not the workspace path itself:
+  // `name` is the repo's `owner/repo` name (`repoName.ts`: the origin remote's last two path
+  // segments, else the root's parent folder and folder), the same name TraceRoost Cloud shows for
+  // it, so a repo reads alike in both. A repo with no such name (rooted at the home folder) shows
+  // its root folder's basename. It comes from the git-resolved root (`repo.root`), not the
+  // workspace path itself:
   // `workspace` is whatever folder the session happened to be recorded from, which can be a
   // subdirectory of the repo (or, with multiple worktrees/clones, a differently-named checkout of
   // it). Two sessions from different subfolders of the same repo must show the same name, so this
-  // always resolves through git rather than reading it off the given path. The parent segment
-  // keeps this consistent with shortWorkspaceName's own "last two path segments" fallback shown
-  // in the UI before this async result arrives — swapping to a bare basename once it lands would
-  // otherwise make the displayed name shrink out from under the user.
+  // always resolves through git rather than reading it off the given path. Two segments also keep
+  // it close to shortWorkspaceName's own "last two path segments" fallback shown in the UI before
+  // this async result arrives, so the label doesn't shrink to a bare basename once it lands.
   private async sendRepoHash(workspace: string): Promise<void> {
     let info: { name: string; hash: string | null; githubUrl: string | null } | null
     if (this.repoInfoCache.has(workspace)) {
@@ -704,9 +707,7 @@ export class DashboardPanel {
     } else {
       const [repo, githubUrl] = await Promise.all([cloud.describeRepo(workspace), resolveGithubUrl(workspace)])
       if (repo) {
-        const rootName = path.basename(repo.root) || 'repository'
-        const parentName = path.basename(path.dirname(repo.root))
-        const name = parentName ? `${parentName}/${rootName}` : rootName
+        const name = (await resolveRepoName(repo.root)) ?? (path.basename(repo.root) || 'repository')
         info = { name, hash: repo.hash, githubUrl }
       } else {
         info = null

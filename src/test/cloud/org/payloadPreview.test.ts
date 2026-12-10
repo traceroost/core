@@ -160,11 +160,18 @@ suite('org/payloadPreview — repo_name follows the member\'s consent', () => {
     fs.rmSync(repo, { recursive: true, force: true })
   })
 
-  test('granted: the origin remote\'s last segment, beside the repo hash, never the owner', async () => {
-    setCredentialStore(memoryStore({ ...CREDS, repoNamesConsent: 'granted' }))
+  test('granted: owner/repo from the origin remote, beside the repo hash, never the host', async () => {
+    setCredentialStore(memoryStore({ ...CREDS, repoNamesConsent: 'granted', acceptsSessionFields: ['repo_name.owner'] }))
     const { payload } = await buildPayloadForCard(makeCard('sName1', repo))
-    assert.strictEqual(payload.session?.repo_name, 'billing-service')
+    assert.strictEqual(payload.session?.repo_name, 'acme/billing-service')
     assert.ok(payload.session?.repo_hash)
+    assert.ok(!JSON.stringify(payload).includes('github'))
+  })
+
+  test('granted, to a cloud without the owner form: the bare repo, no owner', async () => {
+    setCredentialStore(memoryStore({ ...CREDS, repoNamesConsent: 'granted' }))
+    const { payload } = await buildPayloadForCard(makeCard('sName1b', repo))
+    assert.strictEqual(payload.session?.repo_name, 'billing-service')
     assert.ok(!JSON.stringify(payload).includes('acme'))
   })
 
@@ -185,7 +192,7 @@ suite('org/payloadPreview — repo_name follows the member\'s consent', () => {
   test('unlinked: the preview shows the name a new link would send', async () => {
     setCredentialStore(memoryStore(null))
     const { payload } = await buildPayloadForCard(makeCard('sName2', repo))
-    assert.strictEqual(payload.session?.repo_name, 'billing-service')
+    assert.strictEqual(payload.session?.repo_name, 'acme/billing-service')
   })
 
   test('no repo key: no name, even when granted', async () => {
