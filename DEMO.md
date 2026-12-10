@@ -101,6 +101,19 @@ By default the replay also seeds a scratch git repo (`demo/replay.ts --demo-repo
 
 Requires `pnpm exec playwright install chromium` (once) and `ffmpeg` on `PATH` (`brew install ffmpeg` / `apt install ffmpeg`); the conversion from the recorded video to an optimized, palette-based GIF shells out to it in two passes. See `demo/capture-gif.ts`'s header comment for why it's built this way (two independent layers keep it from ever touching the real machine's agent config, not just one).
 
+### Stills for TraceRoost Cloud's home page
+
+`pnpm run demo:stills` takes the home page's two pictures of this tool: one trace's **Overview** (its numbers, signals and first insight card) and its **Waterfall**, each in light and dark, at 2x and 1200 CSS px wide, into `media/stills/` (gitignored). It runs on the same isolated scratch instance as the GIF (`demo/scratch-instance.ts`: scratch `HOME`, `TRACEROOST_NO_AUTOCONFIG=1`), replays the `story` to completion against a scratch git repo, then expands one trace and screenshots it. Nothing is uploaded; Cloud imports the files with `pnpm screenshot:marketing --core-stills <this repo>/media/stills`.
+
+```bash
+pnpm run demo:stills                              # default trace: Claude's "Build an inventory service"
+pnpm run demo:stills -- --list                    # print the 30 story traces in table order, take nothing
+pnpm run demo:stills -- --trace "codex.*search"   # the first row whose text matches (case-insensitive regex)
+pnpm run demo:stills -- --out-dir /tmp/stills     # write elsewhere
+```
+
+The demo repo is seeded at `<scratch>/petstore/pethaven`, so the Repo column reads `petstore/pethaven` rather than the scratch directory's random name.
+
 ## Capturing real agent runs as fixtures
 
 For a deterministic replay of an actual agent run (rather than synthetic data), record one with `pnpm run capture`, then replay it later:
