@@ -32,9 +32,10 @@ const INSERT_SESSION_SQL = `INSERT OR REPLACE INTO sessions (
         files_read, files_changed, files_written, files_searched, files_changed_note, cost_usd,
         data_source, models, one_shot_stats, initiator, conversation_id,
         language, language_secondary, files_changed_count, lines_added, lines_removed,
-        derived, source_rank, subagent_count, git_branch
+        derived, source_rank, subagent_count, git_branch, skills
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
-        COALESCE(?, (SELECT git_branch FROM sessions WHERE session_id = ?)))`
+        COALESCE(?, (SELECT git_branch FROM sessions WHERE session_id = ?)),
+        COALESCE(?, (SELECT skills FROM sessions WHERE session_id = ?)))`
 
 // sessions.created_at's column default (schema.ts) — what every INSERT OR REPLACE of a row sets.
 const CREATED_AT_NOW_SQL = "CAST(strftime('%s', 'now') AS INTEGER) * 1000"
@@ -140,6 +141,7 @@ export class DatabaseWriter {
       queued.conversationId ??= card.conversationId
       queued.subagentCount ??= card.subagentCount
       queued.gitBranch ??= card.gitBranch
+      queued.skills ??= card.skills
       if (queued.cacheCreateTokens === card.cacheCreateTokens) queued.cacheCreate1hTokens ??= card.cacheCreate1hTokens
       return
     }
@@ -193,11 +195,11 @@ export class DatabaseWriter {
       : 0
     this.db.run(
       `UPDATE sessions SET conversation_id = COALESCE(conversation_id, ?), subagent_count = COALESCE(subagent_count, ?),
-        git_branch = COALESCE(git_branch, ?),
+        git_branch = COALESCE(git_branch, ?), skills = COALESCE(skills, ?),
         cost_usd = cost_usd + CASE WHEN cache_create_1h_tokens IS NULL AND cache_create_tokens = ? THEN ? ELSE 0 END,
         cache_create_1h_tokens = COALESCE(cache_create_1h_tokens, CASE WHEN cache_create_tokens = ? THEN ? END)
         WHERE session_id = ?`,
-      [conversation, card.subagentCount ?? null, card.gitBranch ?? null,
+      [conversation, card.subagentCount ?? null, card.gitBranch ?? null, card.skills ? JSON.stringify(card.skills) : null,
         card.cacheCreateTokens, oneHour > 0 ? surcharge : 0,
         card.cacheCreateTokens, oneHour > 0 ? oneHour : null, card.sessionId],
     )
@@ -464,6 +466,9 @@ export class DatabaseWriter {
       card.subagentCount ?? null,
       // An OTEL card replacing the transcript's row keeps the branch the transcript recorded.
       card.gitBranch ?? null,
+      card.sessionId,
+      // Likewise the skills (claudeSkills.ts): only the transcript reports them.
+      card.skills ? JSON.stringify(card.skills) : null,
       card.sessionId,
     ]
   }

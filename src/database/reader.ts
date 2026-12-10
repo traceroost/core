@@ -2,6 +2,7 @@ import * as path from 'path'
 import * as fs from 'fs'
 import * as vscode from 'vscode'
 import type { SessionSummaryCard, TimelineEntry, EditDetail } from '../summarizers/summarizerTypes'
+import { readTraceSkills } from '../claudeSkills'
 import type { OneShotStats } from '../oneShotRate'
 import { lookupRates, calcAggregateTokenCostUsd } from '../pricing'
 import { sessionsVersion } from './sessionsVersion'
@@ -20,6 +21,11 @@ function columnGetter(columns: string[]): (row: unknown[], name: string) => unkn
 
 /** Stored change-size counts — only non-negative integers come back; NULL (an older row, or a
  *  source with no edit contents) stays absent. */
+function skillsField(raw: unknown): { skills?: SessionSummaryCard['skills'] } {
+  const skills = readTraceSkills(raw)
+  return skills ? { skills } : {}
+}
+
 function readEditStats(files: unknown, added: unknown, removed: unknown): { filesChangedCount?: number; linesAdded?: number; linesRemoved?: number } {
   const n = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : undefined
   const out: { filesChangedCount?: number; linesAdded?: number; linesRemoved?: number } = {}
@@ -239,6 +245,7 @@ export class DatabaseReader {
         ...readEditStats(col(row, 'files_changed_count'), col(row, 'lines_added'), col(row, 'lines_removed')),
         ...readIdentity(col(row, 'derived'), col(row, 'source_rank'), col(row, 'subagent_count')),
         ...(typeof col(row, 'git_branch') === 'string' && col(row, 'git_branch') ? { gitBranch: col(row, 'git_branch') as string } : {}),
+        ...skillsField(col(row, 'skills')),
         ...readConversation(col(row, 'conversation_id')),
         timeline:         [],
         backgroundSpans:  [],
@@ -519,6 +526,7 @@ export class DatabaseReader {
         ...readEditStats(col(row, 'files_changed_count'), col(row, 'lines_added'), col(row, 'lines_removed')),
         ...readIdentity(col(row, 'derived'), col(row, 'source_rank'), col(row, 'subagent_count')),
         ...(typeof col(row, 'git_branch') === 'string' && col(row, 'git_branch') ? { gitBranch: col(row, 'git_branch') as string } : {}),
+        ...skillsField(col(row, 'skills')),
         ...readConversation(col(row, 'conversation_id')),
         timeline:         [],
         backgroundSpans:  [],

@@ -42,6 +42,7 @@ const SENT_GROUPS: Array<{ title: string; items: string[] }> = [
       'Repository, branch, file and git-author ids, keyed by your repository’s first commit (a public repository’s can be guessed and matched)',
       'A conversation id, so the traces of one conversation group together',
       'Which instruction files (CLAUDE.md, AGENTS.md and the like) each repository has, with line counts, last-modified times and a hash that only shows whether they changed',
+      'Which skills each trace was given and loaded (Claude Code), as hashed ids with counts and estimated tokens, never a skill’s name or text',
     ],
   },
   {

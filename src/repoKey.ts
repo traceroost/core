@@ -13,6 +13,7 @@
  * repo_key_fp = HMAC(repo_key, "fingerprint")
  * author_hash = HMAC(repo_key, "author:" + <git author email, lowercased>)
  * suggestion_id = HMAC(repo_key, "suggestion:" + <Advisor suggestion id>)
+ * skill_hash  = HMAC(repo_key, "skill:" + <skill name>)
  * ```
  *
  * `author_hash` (AL 04's commit-attribution fix, docs/decisions/0005 in `cloud`) is the same
@@ -187,6 +188,14 @@ export function authorHash(ctx: RepoKeyContext, email: string): string {
  *  keying it like `file_hash` closes that. Prefixed so it can never equal another hash kind. */
 export function suggestionHash(ctx: RepoKeyContext, id: string): string {
   return hmac(ctx.key, `suggestion:${id}`)
+}
+
+/** Hashes a skill's name for `session.skills` (claudeSkills.ts). Keyed like `file_hash`, so a
+ *  common skill name can't be recognised by hashing likely candidates, and repo-scoped, so the
+ *  same skill in two repos (or two orgs) never correlates. TraceRoost Cloud never receives the
+ *  name itself (owner's decision 2026-12-09). Prefixed so it can never equal another hash kind. */
+export function skillHash(ctx: RepoKeyContext, name: string): string {
+  return hmac(ctx.key, `skill:${name}`)
 }
 
 /** Hashes an instruction file's content for `content_hash` — keyed like every other hash here, so

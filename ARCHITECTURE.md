@@ -514,6 +514,7 @@ erDiagram
         TEXT initiator
         TEXT conversation_id
         TEXT git_branch
+        TEXT skills
         INTEGER derived
         INTEGER source_rank
         INTEGER subagent_count

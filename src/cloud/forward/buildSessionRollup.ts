@@ -29,13 +29,16 @@ import {
   type SessionRollup,
   type WireLoopSignalEntry,
   type WireModelUse,
+  type WireSkills,
 } from './schema'
+import type { TraceSkills } from '../../claudeSkills'
 import {
   repoHash,
   branchHash,
   fileHash,
   repoKeyFingerprint,
   authorHash,
+  skillHash,
   type RepoKeyContext,
 } from '../../repoKey'
 import { toUuid } from '../../traceIdentity'
@@ -81,6 +84,9 @@ export interface SessionRollupInput {
   /** Source rank of this snapshot (src/traceIdentity.ts's `sourceRankOf`) — an integer 1–3,
    *  nothing else; anything outside that range is clamped into it. */
   sourceRank: number
+  /** The trace's skills (claudeSkills.ts). Names stay here: only their keyed hashes and counts
+   *  are sent (wireSkills). Set by the caller only for a cloud that accepts `skills`. */
+  skills?: TraceSkills
 }
 
 export interface BuildContext {
@@ -244,6 +250,9 @@ export function buildSessionRollup(input: SessionRollupInput, ctx: BuildContext)
   const loopSignals = wireLoopSignals(input.loopSignals)
   if (loopSignals) rollup.loop_signals = loopSignals
 
+  const skills = wireSkills(input.skills, rk)
+  if (skills) rollup.skills = skills
+
   return rollup
 }
 
@@ -275,4 +284,44 @@ function nonNegInt(n: number): number {
 function normalizeTimestamp(t: string): string {
   const d = new Date(t)
   return Number.isNaN(d.getTime()) ? new Date(0).toISOString() : d.toISOString()
+}
+
+const MAX_SKILL_ITEMS = 64
+const MAX_SKILL_LOADS = 100_000
+
+/**
+ * `session.skills`: counts, and the skills as keyed hashes (repoKey.ts's skillHash) only. A
+ * skill's name, path, description and body never leave the machine. `own` lists the repo's and
+ * the developer's own skills (the only ones they can remove); plugin and built-in skills appear
+ * only in `loaded`, by hash, and in the counts. Without a repo key there is nothing to key a hash
+ * with, so only the counts are sent.
+ */
+export function wireSkills(s: TraceSkills | undefined, rk: RepoKeyContext | undefined): WireSkills | undefined {
+  if (!s) return undefined
+  const out: WireSkills = {
+    listed: nonNegInt(s.available.length),
+    description_tokens: nonNegInt(s.descriptionTokens),
+    load_count: nonNegInt(s.loads.length),
+  }
+  if (!rk) return out
+  const own = s.available
+    .filter((a): a is typeof a & { scope: 'project' | 'user' } => a.scope === 'project' || a.scope === 'user')
+    .slice(0, MAX_SKILL_ITEMS)
+    .map(a => ({ skill_hash: skillHash(rk, a.name), scope: a.scope, description_tokens: nonNegInt(a.descriptionTokens) }))
+  if (own.length > 0) out.own = own
+  const byName = new Map<string, { scope: TraceSkills['loads'][number]['scope']; loads: number; tokens: number; known: boolean }>()
+  for (const l of s.loads) {
+    const e = byName.get(l.name) ?? { scope: l.scope, loads: 0, tokens: 0, known: false }
+    e.loads++
+    if (l.tokens !== null) { e.tokens += l.tokens; e.known = true }
+    byName.set(l.name, e)
+  }
+  const loaded = [...byName.entries()].slice(0, MAX_SKILL_ITEMS).map(([name, e]) => ({
+    skill_hash: skillHash(rk, name),
+    scope: e.scope,
+    loads: Math.min(MAX_SKILL_LOADS, Math.max(1, e.loads)),
+    ...(e.known ? { tokens: nonNegInt(e.tokens) } : {}),
+  }))
+  if (loaded.length > 0) out.loaded = loaded
+  return out
 }

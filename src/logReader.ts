@@ -66,6 +66,7 @@ import { CodexLimitCollector, claudeLimitHit, dedupeHits, CLAUDE_SYNTHETIC_MODEL
 import { deriveSessionLanguage } from './language'
 import { computeEditStats } from './editStats'
 import { segmentClaudeTurns, type ClaudeTurnSpan } from './claudeTurns'
+import { listingTimeline, traceSkills, type SkillScope } from './claudeSkills'
 import { traceKey, derivedTraceKey, SOURCE_RANK_FULL_TRANSCRIPT, SOURCE_RANK_PARTIAL } from './traceIdentity'
 import { observeAntigravity, observeOpenCodeDb, observeRecords, type FileObservation } from './adapters/classify'
 import { decodeExecutor, decodeGeneration, executorModelFor, resolveModel, type AntigravityExecutor, type AntigravityUsage } from './adapters/antigravity/proto'
@@ -462,6 +463,23 @@ interface ClaudeSubagent {
   parsed: unknown[]
 }
 
+/** A non-plugin skill's scope from disk (claudeSkills.ts's SkillScopeResolver): `project` when
+ *  `<cwd>/.claude/skills/<name>/` exists, `user` when `~/.claude/skills/<name>/` does, else
+ *  `builtin` (shipped with Claude Code). Memoized per (cwd, name) for the reader's lifetime. */
+const skillScopeCache = new Map<string, SkillScope>()
+function claudeSkillScope(name: string, cwd: string): SkillScope {
+  const key = `${cwd}\0${name}`
+  const hit = skillScopeCache.get(key)
+  if (hit) return hit
+  const isDir = (p: string) => { try { return fs.statSync(p).isDirectory() } catch { return false } }
+  const scope: SkillScope = cwd && isDir(path.join(cwd, '.claude', 'skills', name)) ? 'project'
+    : isDir(path.join(os.homedir(), '.claude', 'skills', name)) ? 'user'
+    : 'builtin'
+  if (skillScopeCache.size > 5000) skillScopeCache.clear()
+  skillScopeCache.set(key, scope)
+  return scope
+}
+
 /** Claude Code subagent transcripts: subagents/agent-*.jsonl (or agent-*.jsonl in older layouts). */
 function isClaudeSubagentFile(filePath: string): boolean {
   return path.basename(filePath).startsWith('agent-')
@@ -770,6 +788,9 @@ export class LogReader {
     const turns = segmentClaudeTurns(parsed)
     if (turns.length === 0) return []
     const subagentsByTurn = this._claudeSubagentsByTurn(filePath, baseSessionId, turns)
+    // The skill listing is logged once per session (plus additions), not per turn: track it over
+    // the whole file so every turn knows what was listed by then (claudeSkills.ts).
+    const listing = listingTimeline(parsed)
 
     const results: LogSessionResult[] = []
     for (let t = 0; t < turns.length; t++) {
@@ -786,6 +807,11 @@ export class LogReader {
       card.conversationId = baseSessionId
       if (!turn.exact) card.derived = true
       if (subagents.length > 0) card.subagentCount = subagents.length
+      const skills = traceSkills(
+        listing, turn.indices, turn.indices.map(i => parsed[i]), subagents.map(s => s.parsed),
+        result.workspace, os.homedir(), claudeSkillScope,
+      )
+      if (skills) card.skills = skills
       results.push(result)
     }
     return results
@@ -906,7 +932,13 @@ export class LogReader {
         }
       }
       const responseText = (content.find(b => b['type'] === 'text') as Record<string,string> | undefined)?.['text']
-      const label = hasToolCall ? 'Tool calls' : 'Response'
+      // A call that loads a skill is labelled with it, so the waterfall shows the load as its own
+      // row (claudeSkills.ts; the body's tokens land in the next call's input).
+      const skillNames = content
+        .filter(b => b['type'] === 'tool_use' && b['name'] === 'Skill')
+        .map(b => String(((b['input'] ?? {}) as Record<string, unknown>)['skill'] ?? '').trim())
+        .filter(Boolean)
+      const label = skillNames.length > 0 ? `Skill: ${skillNames.join(', ')}` : hasToolCall ? 'Tool calls' : 'Response'
       timeline.push({
         type: hasToolCall ? 'tool' : 'llm',
         spanId: spanIdFor('a', entry),

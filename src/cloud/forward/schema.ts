@@ -216,6 +216,9 @@ export interface SessionRollup {
   file_hashes?: Sha256[]
   one_shot?: WireOneShot
   loop_signals?: WireLoopSignalEntry[]
+  /** The agent's skills (claudeSkills.ts), counts and keyed hashes only, never a name. Sent only
+   *  to a cloud that lists `skills` in accepts_session_fields. */
+  skills?: WireSkills
   outcome?: WireOutcome
   data_source?: WireDataSource
   initiator?: WireInitiator
@@ -421,4 +424,13 @@ export function schemaViolations(node: JsonSchemaNode, nodePath = '#'): string[]
   }
 
   return out
+}
+
+/** `session.skills` (schema/rollup.v1.json). */
+export interface WireSkills {
+  listed: number
+  description_tokens: number
+  load_count: number
+  own?: Array<{ skill_hash: string; scope: 'project' | 'user'; description_tokens: number }>
+  loaded?: Array<{ skill_hash: string; scope: 'project' | 'user' | 'plugin' | 'builtin'; loads: number; tokens?: number }>
 }

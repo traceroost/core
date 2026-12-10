@@ -8,6 +8,7 @@ import { showLimitTraces, PlanFixesChart } from './PlanLimits'
 import { LOOP_SIGNAL_ICON_TYPE, SIGNAL_ICON, SignalBadge } from '../signalIcons'
 import { SIGNAL_FORMULAS } from '../signalFormulas'
 import { ViewNav, ViewHeader, ViewSection, type ViewNavItem } from '../ViewNav'
+import { SkillsSection } from './Skills'
 
 
 // ── Main export ───────────────────────────────────────────────────────────────
@@ -20,6 +21,15 @@ function IconZap({ color }: { color: string }) {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={color} stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block">
       <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />
+    </svg>
+  )
+}
+
+// Lucide "puzzle" (ISC): a skill is a piece the agent loads on demand.
+function IconPuzzle({ color }: { color: string }) {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={color} stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block">
+      <path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z" />
     </svg>
   )
 }
@@ -46,7 +56,7 @@ function ActionIcon({ a }: { a: CostSavingAction }) {
     const iconType = a.loopSignalType ? LOOP_SIGNAL_ICON_TYPE[a.loopSignalType] : undefined
     if (iconType && SIGNAL_ICON[iconType]) return <SignalBadge type={iconType} severity={a.loopSignalSeverity ?? 'warning'} />
   }
-  return <span class="sig-badge neutral md">{a.kind === 'cache_rate' ? <IconZap color="currentColor" /> : <IconFileText color="currentColor" />}</span>
+  return <span class="sig-badge neutral md">{a.kind === 'cache_rate' ? <IconZap color="currentColor" /> : a.kind === 'unused_skills' ? <IconPuzzle color="currentColor" /> : <IconFileText color="currentColor" />}</span>
 }
 
 // Loop-signal rows get the same bold-heading-plus-"What to do" hover as the Signals column's own
@@ -172,7 +182,7 @@ export function Patterns() {
   const actions = view === 'recommendations' ? getCostSavingActions(sessions, existingText, planUsage.value) : []
   const items: ViewNavItem<AdvisorView>[] = [
     { id: 'recommendations', label: 'Recommendations',   hint: 'What to change, ranked', badge: advisorPendingCount.value },
-    { id: 'instructions',    label: 'Instruction files', hint: 'Per-repo files and readiness' },
+    { id: 'instructions',    label: 'Instruction files', hint: 'Per-repo files, readiness and skills' },
     { id: 'results',         label: 'Results',           hint: 'Did the changes work?' },
   ]
   const plan = forAgentFilter(planUsage.value, selectedAgentFilter.value)
@@ -199,6 +209,9 @@ export function Patterns() {
             <ViewHeader title="Instruction files" question="Which repos have the instruction files their agents need?" />
             <ViewSection id="advisor-instruction-files" title="Files by repo">
               <Instructions part="files" />
+            </ViewSection>
+            <ViewSection id="advisor-skills" title="Skills">
+              <SkillsSection sessions={sessions} />
             </ViewSection>
           </div>
         )}

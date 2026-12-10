@@ -52,8 +52,12 @@ export const LOG_FILE_STATE_FILENAME = 'log-file-state.json'
  *    were left out, and OpenCode 2.x's own tables were never read. Cursor CLI: every turn started
  *    at the file's creation, though each prompt is stamped with its time. Those files are read again,
  *    keeping their recorded keys, so a request a Copilot Chat log no longer holds is retired.
+ * 11: Claude skills: each turn now records the skills listed to the agent and the ones it loaded
+ *    (claudeSkills.ts, sessions.skills). Claude transcripts within retention are read again, as in
+ *    9; keys are unchanged, and an OTEL row takes the skills from the re-read transcript
+ *    (DatabaseWriter._backfillFrom).
  */
-export const LOG_FILE_STATE_VERSION = 10
+export const LOG_FILE_STATE_VERSION = 11
 
 /** A Copilot CLI session log: `<session-state>/<session id>/events.jsonl`. */
 const COPILOT_CLI_EVENTS = /[\\/]session-state[\\/][^\\/]+[\\/]events\.jsonl$/
@@ -132,7 +136,8 @@ export function restoreLogFileState(lr: LogReader, storageDir: string, retention
   else {
     if (version < 7) forget(filePath => COPILOT_CLI_EVENTS.test(filePath))
     if (version < 8) forget(filePath => CODEX_ROLLOUT.test(filePath))
-    if (version < 9) {
+    // 9 and 11 both re-read every Claude transcript.
+    if (version < 11) {
       const roots = claudeProjectsRoots()
       forget(filePath => isClaudeTranscriptPath(filePath, roots))
     }

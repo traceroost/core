@@ -401,6 +401,9 @@ export const KEPT_TABLE_COLUMNS: readonly ColumnMigration[] = [
   // cacheCreate1hTokens), priced at 2x input. NULL on rows written before: priced as 5-minute.
   { table: 'sessions', column: 'cache_create_1h_tokens', ddl: 'INTEGER' },
   { table: 'timeline_entries', column: 'cache_create_1h_tokens', ddl: 'INTEGER' },
+  // The skills listed and loaded in the turn, as JSON (SessionSummaryCard.skills, claudeSkills.ts).
+  // NULL = not reported. Kept from the transcript when an OTEL card replaces its row.
+  { table: 'sessions', column: 'skills', ddl: 'TEXT' },
 ]
 
 function applyMigrations(db: SqlDatabase, log: (msg: string) => void = () => { /* silent */ }): void {
