@@ -163,6 +163,10 @@ export function sendsRepoNames(
   return creds.repoNamesConsent === 'granted' && creds.repoNamesAllowed !== false
 }
 
+/** The `accepts_session_fields` entry by which a cloud says `session.repo_name` may be
+ *  `owner/repo` (`src/repoName.ts`). Not a field of its own: without it, the name goes bare. */
+export const REPO_NAME_OWNER_FORM = 'repo_name.owner'
+
 /** Whether this credential's cloud accepts the optional rollup `session` field `field`
  *  (`/api/roster/me`'s `accepts_session_fields`): the rollup schema refuses an unknown field, so a
  *  rollup carries one only for a cloud that lists it. Unlinked (`null`), the preview shows it. */

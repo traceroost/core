@@ -151,8 +151,8 @@ async function runRepoNames(args: string[]): Promise<number> {
     }
     console.log(`Repo names: ${REPO_NAMES_LABEL[consent]}`)
     if (consent === 'unasked') {
-      console.log('\nTraceRoost can send each repository\'s name (just the name, such as "billing-service", never')
-      console.log('its owner, URL or files), so your team\'s stats read by name instead of a two-word code.')
+      console.log('\nTraceRoost can send each repository\'s name (its owner and name, such as "acme/billing-service",')
+      console.log('never its URL, host or files), so your team\'s stats read by name instead of a two-word code.')
     }
     return 0
   }

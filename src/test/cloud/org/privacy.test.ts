@@ -12,7 +12,7 @@ suite('org/privacy', () => {
   test('SENT is the agreed list, verbatim', () => {
     assert.deepStrictEqual({ ...SENT_NAMES }, {
       label: 'Repo names',
-      detail: 'Just the name, such as “billing-service”, so your team’s stats read by name. You choose whether to send them, and can turn it off any time.',
+      detail: 'Owner and name, such as “acme/billing-service”, so your team’s stats read by name. You choose whether to send them, and can turn it off any time.',
     })
     assert.strictEqual(SENT_NOTE, 'Everything else is a count, a label from a fixed list, a hash or a time, so nothing can carry your code or prompts.')
     assert.deepStrictEqual(SENT_GROUPS.map(g => ({ title: g.title, items: [...g.items] })), [
@@ -56,7 +56,7 @@ suite('org/privacy', () => {
     assert.deepStrictEqual([...NEVER_SENT], [
       'Prompts, completions, diffs and file contents',
       'File paths and branch names',
-      'Repository owners and remote URLs',
+      'Remote URLs and hosts',
       'Commit messages and raw commit SHAs',
     ])
   })

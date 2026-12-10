@@ -34,4 +34,15 @@ suite('org/repoNamesConsent: /api/roster/me\'s repo_names_consent', () => {
     }
     assert.strictEqual(payload.session?.repo_name, 'billing-service', 'the queued copy itself is not changed')
   })
+
+  test('owner/repo goes as is to a cloud that takes the owner form, and bare to one that does not', () => {
+    const payload = { schema_version: '1', session: { session_id: 's', repo_hash: 'a'.repeat(64), repo_name: 'acme/billing-service' } } as unknown as RollupPayload
+    const takes = { repoNamesConsent: 'granted' as const, acceptsSessionFields: ['tokens_cache_create_1h', 'repo_name.owner'] }
+    assert.strictEqual(wirePayload(payload, takes), payload, 'nothing to change, so the same object')
+    const older = { repoNamesConsent: 'granted' as const, acceptsSessionFields: ['tokens_cache_create_1h'] }
+    assert.strictEqual(wirePayload(payload, older).session?.repo_name, 'billing-service')
+    assert.strictEqual(wirePayload(payload, { repoNamesConsent: 'granted' }).session?.repo_name, 'billing-service', 'a cloud with no list at all')
+    assert.ok(!('repo_name' in (wirePayload(payload, { ...takes, repoNamesConsent: 'declined' }).session ?? {})), 'consent still comes first')
+    assert.strictEqual(payload.session?.repo_name, 'acme/billing-service', 'the queued copy itself is not changed')
+  })
 })

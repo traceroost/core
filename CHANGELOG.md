@@ -4,6 +4,10 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Repo names include the owner.** A repository now reads as `owner/repo`, such as `acme/docs`, from the last two parts of its remote address (a GitLab subgroup keeps its own group), so two orgs' `docs` repos no longer look alike. A repo with no remote reads as `parent-folder/folder`, leaving out a home folder, drive or login name. The host and the rest of the address are never sent. The dashboard's Repo column uses the same name, and so does TraceRoost Cloud for members who send repo names, once Cloud supports it; until then Cloud is sent the bare name as before. A repo's name in Cloud updates with its next trace
+
 ### Fixed
 
 - **OpenCode 2.x sessions show up again.** OpenCode 2.0 (September 2026) keeps its sessions in new tables, which TraceRoost didn't read, so no OpenCode session started since then became a trace. Both layouts are read now, and a session OpenCode copied over during its upgrade still appears once (#488)

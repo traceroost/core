@@ -10,12 +10,12 @@ import { useDialog } from '../../a11y'
 const NEVER_SENT = [
   'Prompts, completions, diffs and file contents',
   'File paths and branch names',
-  'Repository owners and remote URLs',
+  'Remote URLs and hosts',
   'Commit messages and raw commit SHAs',
 ]
 const SENT_NAMES = {
   label: 'Repo names',
-  detail: 'Just the name, such as “billing-service”, so your team’s stats read by name. You choose whether to send them, and can turn it off any time.',
+  detail: 'Owner and name, such as “acme/billing-service”, so your team’s stats read by name. You choose whether to send them, and can turn it off any time.',
 }
 const SENT_NOTE = 'Everything else is a count, a label from a fixed list, a hash or a time, so nothing can carry your code or prompts.'
 const SENT_GROUPS: Array<{ title: string; items: string[] }> = [
@@ -413,8 +413,9 @@ function RepoNamesAsk() {
   return (
     <Section title="New: repo names">
       <div style="font-size:12px;color:var(--fg);line-height:1.5">
-        TraceRoost can now send each repository’s <strong>name</strong> (just the name, such as “billing-service”,
-        never its owner, URL or files), so your team’s stats read by name instead of a two-word code.
+        TraceRoost can now send each repository’s <strong>name</strong> (its owner and name, such as
+        “acme/billing-service”, never its URL, host or files), so your team’s stats read by name
+        instead of a two-word code.
         Nothing is sent until you choose, and you can change it any time.
       </div>
       <div style="display:flex;gap:8px;margin-top:8px">

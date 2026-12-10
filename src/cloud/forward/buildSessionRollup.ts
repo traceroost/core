@@ -92,7 +92,7 @@ export interface BuildContext {
   repoKey?: RepoKeyContext
   /** Meaningless without `repoKey`; ignored when it's absent. */
   branch?: string
-  /** The repo's plain name (`src/repoName.ts`), already in wire form. Set by the caller only when
+  /** The repo's `owner/repo` name (`src/repoName.ts`), already in wire form. Set by the caller only when
    *  the member agreed to send repository names; meaningless (and dropped) without `repoKey`. */
   repoName?: string
   /** This machine's `git config user.email` for the workspace, if resolvable — the same value
