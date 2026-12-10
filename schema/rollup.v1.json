@@ -167,6 +167,48 @@
           "maximum": 3,
           "description": "How much evidence this snapshot of the trace carries (stable trace identity): 3 OTEL with usage, 2 full transcript, 1 partial transcript or OTEL without usage. A turn's log and OTEL snapshots share one session_id; a lower rank never replaces a higher one, and within a rank the newer revision wins."
         },
+        "skills": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["listed", "description_tokens", "load_count"],
+          "description": "The agent's skills in this trace (Claude Code only). Counts and keyed hashes only: never a skill's name, path, description or body. listed: skills listed to the agent (each one's description is sent with every request). description_tokens: estimated tokens (characters / 4) the listing adds to each request. load_count: skill loads in the trace. A skill_hash is HMAC(repo_key, 'skill:' + name); loaded[].tokens is the estimated tokens its loads added, over loads whose size is known (absent when none is). Omitted when the agent logged no skill listing (not reported, never 'none').",
+          "properties": {
+            "listed": { "$ref": "#/$defs/count" },
+            "description_tokens": { "$ref": "#/$defs/count" },
+            "load_count": { "$ref": "#/$defs/count" },
+            "own": {
+              "type": "array",
+              "maxItems": 64,
+              "description": "The listed skills that are the repo's (project) or the developer's own (user), the only ones a developer can remove. Absent without a repo key.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["skill_hash", "scope", "description_tokens"],
+                "properties": {
+                  "skill_hash": { "$ref": "#/$defs/hash" },
+                  "scope": { "type": "string", "enum": ["project", "user"] },
+                  "description_tokens": { "$ref": "#/$defs/count" }
+                }
+              }
+            },
+            "loaded": {
+              "type": "array",
+              "maxItems": 64,
+              "description": "Each skill loaded in the trace. Absent without a repo key.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["skill_hash", "scope", "loads"],
+                "properties": {
+                  "skill_hash": { "$ref": "#/$defs/hash" },
+                  "scope": { "type": "string", "enum": ["project", "user", "plugin", "builtin"] },
+                  "loads": { "type": "integer", "minimum": 1, "maximum": 100000 },
+                  "tokens": { "$ref": "#/$defs/count" }
+                }
+              }
+            }
+          }
+        },
         "host_id": {
           "type": "string",
           "format": "uuid",

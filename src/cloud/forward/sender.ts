@@ -739,6 +739,10 @@ export function wirePayload(
     const { tokens_cache_create_1h: _dropped, ...rest } = session
     session = rest
   }
+  if (session.skills !== undefined && !acceptsSessionField(creds, 'skills')) {
+    const { skills: _dropped, ...rest } = session
+    session = rest
+  }
   return session === original ? payload : { ...payload, session }
 }
 

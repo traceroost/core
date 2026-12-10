@@ -26,7 +26,7 @@ import { sourceRankOf } from '../../traceIdentity'
 
 const execFileAsync = promisify(execFile)
 
-function cardToInput(card: SessionSummaryCard, sendCacheTtlSplit: boolean): SessionRollupInput {
+function cardToInput(card: SessionSummaryCard, sendCacheTtlSplit: boolean, sendSkills = false): SessionRollupInput {
   return {
     sessionId: card.sessionId,
     source: card.source,
@@ -56,6 +56,8 @@ function cardToInput(card: SessionSummaryCard, sendCacheTtlSplit: boolean): Sess
     linesRemoved: card.linesRemoved,
     conversationId: card.conversationId,
     sourceRank: sourceRankOf(card),
+    // Only to a cloud that takes `skills` (its schema refuses an unknown field); hashed on the way out.
+    ...(sendSkills && card.skills ? { skills: card.skills } : {}),
   }
 }
 
@@ -172,7 +174,7 @@ export async function buildPayloadForCard(card: SessionSummaryCard, cache?: Payl
 
   const inGrace = sessionEndedWithinGrace(card)
   const outcome = inGrace || !workspace ? null : await classifySessionOutcome(workspace, card.filesChanged ?? [], cache?.outcome)
-  const payload = sessionRollupPayload(cardToInput(card, acceptsSessionField(creds, 'tokens_cache_create_1h')), {
+  const payload = sessionRollupPayload(cardToInput(card, acceptsSessionField(creds, 'tokens_cache_create_1h'), acceptsSessionField(creds, 'skills')), {
     repoKey: rk.ok ? rk.ctx : undefined,
     // The branch the agent recorded when the turn ran — never the repo's current HEAD, which a
     // re-forward days later would read as wherever the developer is now (a feature-branch turn
