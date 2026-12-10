@@ -4,12 +4,18 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Pricing for three new free OpenCode Zen models** (Muse Ember 1.1 Free, Flint 1.1 Free and SubQ Savant 1.4 Free), which showed `~$?` until now
+
 ### Changed
 
 - **Repo names include the owner.** A repository now reads as `owner/repo`, such as `acme/docs`, from the last two parts of its remote address (a GitLab subgroup keeps its own group), so two orgs' `docs` repos no longer look alike. A repo with no remote reads as `parent-folder/folder`, leaving out a home folder, drive or login name. The host and the rest of the address are never sent. The dashboard's Repo column uses the same name, and so does TraceRoost Cloud for members who send repo names, once Cloud supports it; until then Cloud is sent the bare name as before. A repo's name in Cloud updates with its next trace
 
 ### Fixed
 
+- **GPT-5.6 Sol is priced at its list rate again.** OpenAI's promotion ended on November 30, so GPT-5.6 Sol, and Daybreak Blue, which shares its rate, cost $5 / $0.50 / $30 per million input, cached and output tokens instead of $4 / $0.40 / $20. Copilot still charges the lower rate, so a Copilot trace on GPT-5.6 Sol now reads about 25% high
+- **Gemini 4 Argon and Gemini 4 Carbon cost what Google charges since December 1**: $4 / $0.20 / $20 per million input, cached and output tokens, double the promotional rate they were priced at
 - **OpenCode 2.x sessions show up again.** OpenCode 2.0 (September 2026) keeps its sessions in new tables, which TraceRoost didn't read, so no OpenCode session started since then became a trace. Both layouts are read now, and a session OpenCode copied over during its upgrade still appears once (#488)
 - **OpenCode costs count every model call.** A reply that took several steps recorded only its last step's tokens, and sessions from before OpenCode's April 2026 fix had reasoning counted twice. A subagent's model calls, left out entirely before, now count in the trace that started it, and each call is priced on the model that made it (#488)
 - **Copilot Chat tokens landed on the wrong request** when VS Code had tidied a chat's log or a prompt was sent again: every later count moved to the request after it, or was lost. The log is now replayed the way VS Code writes it. Requests also show their input tokens and, for Auto, the model that actually answered, and chats in windows with no folder open are read too (#488)

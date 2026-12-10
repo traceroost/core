@@ -1,6 +1,6 @@
 // Pricing data for Copilot cost estimation.
 // Token rates: https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing
-export const PRICING_LAST_UPDATED = '2026-11-29'
+export const PRICING_LAST_UPDATED = '2026-12-09'
 
 export interface ModelRates {
   inputPerMTok: number              // USD per 1M input tokens
@@ -73,18 +73,15 @@ export const RATES: Record<string, ModelRates> = {
   'gpt-5.6-terra':       { inputPerMTok: 2.00,  cacheReadPerMTok: 0.20,   cacheWritePerMTok: 2.50, outputPerMTok: 12.00,
                            longContextThresholdTokens: 272_000,
                            inputAboveThresholdPerMTok: 4.00, cacheReadAboveThresholdPerMTok: 0.40, cacheWriteAboveThresholdPerMTok: 5.00, outputAboveThresholdPerMTok: 18.00 },
-  // gpt-5.6-sol: corrected 2026-08-26 — OpenAI's own API page dropped this from $5.00/$0.50/$6.25/$30.00 to
-  // $4.00/$0.40/$5.00/$20.00, noted on the source page as "promotional pricing... at least through November 21,
-  // 2026." Copilot additionally layers its own extra 50% promotional discount on top of this for Copilot-sourced
-  // sessions specifically ($2.00/$0.20/$2.50/$10.00) — not modeled here (one shared rate per model regardless of
-  // source agent, same as everywhere else in this file); see PRICING_SOURCES.md Known gaps.
-  // Copilot's own separate extra-50%-off layer on top of this rate, previously through Sept 3, 2026, is gone
-  // from Copilot's pricing page as of the 2026-09-15 refresh — it ended as scheduled, so this rate is now
-  // correct for Copilot-sourced sessions too (previously overstated ~2x while that discount was live).
-  'gpt-5.6-sol':         { inputPerMTok: 4.00,  cacheReadPerMTok: 0.40,   cacheWritePerMTok: 5.00, outputPerMTok: 20.00,
+  // gpt-5.6-sol: back at its list price from 2026-12-01. OpenAI's promotion ($4.00/$0.40/$5.00/$20.00, long
+  // context $8.00/$0.80/$10.00/$30.00, carried here since 2026-08-26) ended on 2026-11-30: OpenAI's API page and
+  // the Codex credits page (125/12.5/750 credits ÷25) both list $5.00/$0.50/$6.25/$30.00 again, long context
+  // $10.00/$1.00/$12.50/$45.00. Copilot's page still sells it at $4.00/$0.40/$5.00/$20.00 with no promotional
+  // wording; this file keeps one rate per model at the vendor's list price, so a Copilot-sourced session is now
+  // overstated by 25% (PRICING_SOURCES.md Known gaps).
+  'gpt-5.6-sol':         { inputPerMTok: 5.00,  cacheReadPerMTok: 0.50,   cacheWritePerMTok: 6.25, outputPerMTok: 30.00,
                            longContextThresholdTokens: 272_000,
-                           inputAboveThresholdPerMTok: 8.00, cacheReadAboveThresholdPerMTok: 0.80, cacheWriteAboveThresholdPerMTok: 10.00, outputAboveThresholdPerMTok: 30.00,
-                           promoNote: 'OpenAI: promotional pricing, available until Nov 30, 2026' },
+                           inputAboveThresholdPerMTok: 10.00, cacheReadAboveThresholdPerMTok: 1.00, cacheWriteAboveThresholdPerMTok: 12.50, outputAboveThresholdPerMTok: 45.00 },
   // gpt-5.6-cyber: added 2026-08-26 — new on OpenAI's API pricing page.
   'gpt-5.6-cyber':       { inputPerMTok: 12.50, cacheReadPerMTok: 1.25,   cacheWritePerMTok: 15.625, outputPerMTok: 75.00 },
   // gpt-6-cyber: added 2026-11-08 — new on OpenAI's API pricing page (Cyber table), the GPT-6 successor to
@@ -129,11 +126,13 @@ export const RATES: Record<string, ModelRates> = {
   'gpt-6.2-sol':         { inputPerMTok: 2.00,  cacheReadPerMTok: 0.10,   cacheWritePerMTok: 2.50, outputPerMTok: 10.00,
                            longContextThresholdTokens: 272_000,
                            inputAboveThresholdPerMTok: 4.00, cacheReadAboveThresholdPerMTok: 0.20, cacheWriteAboveThresholdPerMTok: 5.00, outputAboveThresholdPerMTok: 15.00 },
-  // daybreak-blue, daybreak-red: added 2026-11-08 — codenamed models listed only on the Codex CLI credits page
-  // (100/10/500 and 312.5/31.25/1875 credits ÷25). Slugs guessed from the display names; cache-write is derived at
-  // the family's 1.25x input, not read off a table. Their rates match gpt-5.6-sol and gpt-5.6-cyber exactly, so
-  // they may well be stealth aliases of those — see PRICING_SOURCES.md Known gaps.
-  'daybreak-blue':       { inputPerMTok: 4.00,  cacheReadPerMTok: 0.40,   cacheWritePerMTok: 5.00, outputPerMTok: 20.00 },
+  // daybreak-blue, daybreak-red: added 2026-11-08, codenamed models listed only on the Codex CLI credits page.
+  // The page says "Daybreak Blue uses GPT-5.6 Sol credit rates", so it moved with Sol on 2026-12-01: 125/12.5/750
+  // credits ÷25 = $5.00/$0.50/$30.00 (was 100/10/500). Daybreak Red is 312.5/31.25/1875 = $12.50/$1.25/$75.00,
+  // gpt-5.6-cyber's rate. Neither is on OpenAI's API pricing page or Copilot's, so the slugs are guessed from the
+  // display names and the cache-write rates are derived at the family's usual 1.25x input rather than read off a
+  // table. See PRICING_SOURCES.md.
+  'daybreak-blue':       { inputPerMTok: 5.00,  cacheReadPerMTok: 0.50,   cacheWritePerMTok: 6.25, outputPerMTok: 30.00 },
   'daybreak-red':        { inputPerMTok: 12.50, cacheReadPerMTok: 1.25,   cacheWritePerMTok: 15.625, outputPerMTok: 75.00 },
   // gpt-rosalind-research: added 2026-11-09 — now on the Codex CLI credits page (125/12.5/625 credits ÷25) and
   // OpenAI's API page at the same $5.00/$0.50/$25.00. No cache-write rate or long-context tier published.
@@ -254,15 +253,12 @@ export const RATES: Record<string, ModelRates> = {
   // 3.6/3.7-flash above.
   'gemini-3.8-flash': { inputPerMTok: 0.75, cacheReadPerMTok: 0.075, cacheWritePerMTok: 0, outputPerMTok: 3.75,
                         promoNote: 'Google: $0.75/$0.075/$3.75 through Dec 31, 2026; $1.50/$0.15/$7.50 from Jan 1, 2027' },
-  // gemini-4-argon: added 2026-11-08. Google's own pricing page states both halves of the schedule outright,
-  // so the note quotes it rather than Zen's vaguer "50% off". Carried at today's rate; **double this row on or
-  // after 2026-12-01** (no date-driven logic by convention).
-  'gemini-4-argon':   { inputPerMTok: 2.00, cacheReadPerMTok: 0.10,  cacheWritePerMTok: 0, outputPerMTok: 10.00,
-                        promoNote: 'Google: $2.00/$0.10/$10.00 through Nov 30, 2026; $4.00/$0.20/$20.00 from Dec 1, 2026' },
-  // gemini-4-carbon: added 2026-11-24 — same schedule as gemini-4-argon on Google's page (and Copilot's); **double
-  // this row on or after 2026-12-01** together with argon.
-  'gemini-4-carbon':  { inputPerMTok: 2.00, cacheReadPerMTok: 0.10,  cacheWritePerMTok: 0, outputPerMTok: 10.00,
-                        promoNote: 'Google: $2.00/$0.10/$10.00 through Nov 30, 2026; $4.00/$0.20/$20.00 from Dec 1, 2026' },
+  // gemini-4-argon, gemini-4-carbon: added 2026-11-08 and 2026-11-24. Google's promotional $2.00/$0.10/$10.00
+  // ended on 2026-11-30, as its page had said; both are $4.00/$0.20/$20.00 from 2026-12-01 (Google's page,
+  // Copilot's and OpenCode Zen all agree). Argon is deprecated: from 2026-12-15 Google routes its requests to
+  // gemini-4-carbon at Carbon's rate, which is the same, so traces that still report argon stay correct.
+  'gemini-4-argon':   { inputPerMTok: 4.00, cacheReadPerMTok: 0.20,  cacheWritePerMTok: 0, outputPerMTok: 20.00 },
+  'gemini-4-carbon':  { inputPerMTok: 4.00, cacheReadPerMTok: 0.20,  cacheWritePerMTok: 0, outputPerMTok: 20.00 },
   // gemini-4-hydrogen, gemini-4-neon: added 2026-11-24 — Google's page and Copilot's agree; no promotion or tier.
   'gemini-4-hydrogen': { inputPerMTok: 1.50, cacheReadPerMTok: 0.075, cacheWritePerMTok: 0, outputPerMTok: 7.50 },
   'gemini-4-neon':    { inputPerMTok: 3.00, cacheReadPerMTok: 0.15,  cacheWritePerMTok: 0, outputPerMTok: 15.00 },
@@ -347,6 +343,11 @@ export const RATES: Record<string, ModelRates> = {
   'hy4-flash-free':              { inputPerMTok: 0, cacheReadPerMTok: 0, cacheWritePerMTok: 0, outputPerMTok: 0 },
   // seaglass-alpha-free: added 2026-11-29, slug confirmed from the Zen page.
   'seaglass-alpha-free':         { inputPerMTok: 0, cacheReadPerMTok: 0, cacheWritePerMTok: 0, outputPerMTok: 0 },
+  // muse-ember-1.1-free, flint-v1.1-free, subq-savant-1.4-free: added 2026-12-09, slugs confirmed from the Zen
+  // page's model endpoints table (Flint's id really is `flint-v1.1-free`).
+  'muse-ember-1.1-free':         { inputPerMTok: 0, cacheReadPerMTok: 0, cacheWritePerMTok: 0, outputPerMTok: 0 },
+  'flint-v1.1-free':             { inputPerMTok: 0, cacheReadPerMTok: 0, cacheWritePerMTok: 0, outputPerMTok: 0 },
+  'subq-savant-1.4-free':        { inputPerMTok: 0, cacheReadPerMTok: 0, cacheWritePerMTok: 0, outputPerMTok: 0 },
 }
 
 // ── UI display grouping ──────────────────────────────────────────────────────────
@@ -364,7 +365,7 @@ export interface PricingSection {
 export const PRICING_SECTIONS: PricingSection[] = [
   {
     label: 'OpenAI (GPT / Codex family)',
-    verified: '2026-11-29',
+    verified: '2026-12-09',
     sources: [
       { label: 'Copilot model pricing', url: 'https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing' },
       { label: 'OpenAI API pricing', url: 'https://developers.openai.com/api/docs/pricing' },
@@ -382,7 +383,7 @@ export const PRICING_SECTIONS: PricingSection[] = [
   },
   {
     label: 'Anthropic (Claude)',
-    verified: '2026-11-29',
+    verified: '2026-12-09',
     sources: [
       { label: 'Anthropic API pricing', url: 'https://platform.claude.com/docs/en/about-claude/pricing' },
       { label: 'Copilot model pricing', url: 'https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing' },
@@ -398,7 +399,7 @@ export const PRICING_SECTIONS: PricingSection[] = [
   },
   {
     label: 'Google (Gemini)',
-    verified: '2026-11-29',
+    verified: '2026-12-09',
     sources: [
       { label: 'Google Gemini API pricing', url: 'https://aistudio.google.com/docs/pricing' },
       { label: 'Copilot model pricing', url: 'https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing' },
@@ -412,7 +413,7 @@ export const PRICING_SECTIONS: PricingSection[] = [
   },
   {
     label: 'Fine-tuned & other Copilot-marketplace models',
-    verified: '2026-11-29',
+    verified: '2026-12-09',
     sources: [
       { label: 'Copilot model pricing', url: 'https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing' },
     ],
@@ -420,7 +421,7 @@ export const PRICING_SECTIONS: PricingSection[] = [
   },
   {
     label: 'OpenCode Zen (free evaluation models)',
-    verified: '2026-11-29',
+    verified: '2026-12-09',
     sources: [
       { label: 'OpenCode Zen docs', url: 'https://opencode.ai/docs/zen/' },
     ],
@@ -433,6 +434,7 @@ export const PRICING_SECTIONS: PricingSection[] = [
       'iceman-free', 'inkling-2-small-free', 'crouton-alpha-free', 'glm-5.3-flash-free',
       'deepseek-v4.1-flash-free', 'beam-free', 'flint-40b-free', 'nemotron-3.5-super-vl-free',
       'longcat-2.5-free', 'tidepool-alpha-free', 'hy4-flash-free', 'seaglass-alpha-free',
+      'muse-ember-1.1-free', 'flint-v1.1-free', 'subq-savant-1.4-free',
     ],
   },
 ]
