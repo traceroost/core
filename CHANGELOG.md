@@ -4,28 +4,32 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+## [1.4.0] (2026-12-11)
+
 ### Added
 
-- **Skills, for Claude Code.** Every skill's description is sent with every request, loaded or not; its body only when it loads. Advisor → Instruction files now has a Skills section: each skill listed to the agent, where it comes from (the repo's, yours, a plugin's or built in), what its description costs, and how often it loaded. A skill of the repo's or yours that was listed in 20 or more traces over 30 days and never loaded is a "How to spend less" recommendation. A trace that loads a skill shows it as its own row in the waterfall. Token counts are estimates. Claude transcripts within retention are read once more after the update so your history has them too. Linked to TraceRoost Cloud, a trace sends only counts and a hash of each skill (keyed like the repository id), never a skill's name, description or contents, and only to a Cloud that accepts them
-- **Pricing for three new free OpenCode Zen models** (Muse Ember 1.1 Free, Flint 1.1 Free and SubQ Savant 1.4 Free), which showed `~$?` until now
+- **Skills, for Claude Code.** Every skill's description is sent with every request, loaded or not; its body only when it loads. Advisor → Instruction files now has a Skills section: each skill listed to the agent, where it comes from (the repo's, yours, a plugin's or built in), what its description costs, and how often it loaded. A skill of the repo's or yours that was listed in 20 or more traces over 30 days and never loaded is a "How to spend less" recommendation. A trace that loads a skill shows it as its own row in the waterfall. Token counts are estimates. Claude transcripts within retention are read once more after the update so your history has them too. Linked to TraceRoost Cloud, a trace sends only counts and a hash of each skill (keyed like the repository id), never a skill's name, description or contents, and only to a Cloud that accepts them (#494)
+- **Pricing for three new free OpenCode Zen models** (Muse Ember 1.1 Free, Flint 1.1 Free and SubQ Savant 1.4 Free), which showed `~$?` until now (#491)
 
 ### Changed
 
-- **Repo names include the owner.** A repository now reads as `owner/repo`, such as `acme/docs`, from the last two parts of its remote address (a GitLab subgroup keeps its own group), so two orgs' `docs` repos no longer look alike. A repo with no remote reads as `parent-folder/folder`, leaving out a home folder, drive or login name. The host and the rest of the address are never sent. The dashboard's Repo column uses the same name, and so does TraceRoost Cloud for members who send repo names, once Cloud supports it; until then Cloud is sent the bare name as before. A repo's name in Cloud updates with its next trace
+- **Repo names include the owner.** A repository now reads as `owner/repo`, such as `acme/docs`, from the last two parts of its remote address (a GitLab subgroup keeps its own group), so two orgs' `docs` repos no longer look alike. A repo with no remote reads as `parent-folder/folder`, leaving out a home folder, drive or login name. The host and the rest of the address are never sent. The dashboard's Repo column uses the same name, and so does TraceRoost Cloud for members who send repo names, once Cloud supports it; until then Cloud is sent the bare name as before. A repo's name in Cloud updates with its next trace (#492)
 
 ### Fixed
 
-- **GPT-5.6 Sol is priced at its list rate again.** OpenAI's promotion ended on November 30, so GPT-5.6 Sol, and Daybreak Blue, which shares its rate, cost $5 / $0.50 / $30 per million input, cached and output tokens instead of $4 / $0.40 / $20. Copilot still charges the lower rate, so a Copilot trace on GPT-5.6 Sol now reads about 25% high
-- **Gemini 4 Argon and Gemini 4 Carbon cost what Google charges since December 1**: $4 / $0.20 / $20 per million input, cached and output tokens, double the promotional rate they were priced at
+- **GPT-5.6 Sol is priced at its list rate again.** OpenAI's promotion ended on November 30, so GPT-5.6 Sol, and Daybreak Blue, which shares its rate, cost $5 / $0.50 / $30 per million input, cached and output tokens instead of $4 / $0.40 / $20. Copilot still charges the lower rate, so a Copilot trace on GPT-5.6 Sol now reads about 25% high (#491)
+- **Gemini 4 Argon and Gemini 4 Carbon cost what Google charges since December 1**: $4 / $0.20 / $20 per million input, cached and output tokens, double the promotional rate they were priced at (#491)
 - **OpenCode 2.x sessions show up again.** OpenCode 2.0 (September 2026) keeps its sessions in new tables, which TraceRoost didn't read, so no OpenCode session started since then became a trace. Both layouts are read now, and a session OpenCode copied over during its upgrade still appears once (#488)
 - **OpenCode costs count every model call.** A reply that took several steps recorded only its last step's tokens, and sessions from before OpenCode's April 2026 fix had reasoning counted twice. A subagent's model calls, left out entirely before, now count in the trace that started it, and each call is priced on the model that made it (#488)
 - **Copilot Chat tokens landed on the wrong request** when VS Code had tidied a chat's log or a prompt was sent again: every later count moved to the request after it, or was lost. The log is now replayed the way VS Code writes it. Requests also show their input tokens and, for Auto, the model that actually answered, and chats in windows with no folder open are read too (#488)
 - **A resumed Copilot CLI session counted its earlier runs again.** Older Copilot CLI versions (before 1.0.107) write one running total each time a session is closed, and they were added together. Each now counts only what it adds (#488)
-- **Compressed telemetry is read.** An agent set to gzip its OpenTelemetry exports (`OTEL_EXPORTER_OTLP_COMPRESSION=gzip`, for example) had every export accepted and then dropped unread, so its traces never appeared. Gzip and deflate bodies are now decompressed. TraceRoost's own agent setup never turns compression on, so this only affected setups you configured yourself
-- **Telemetry TraceRoost can't read is refused, not silently dropped.** An export that isn't JSON (an agent set to `http/protobuf`, say) or won't decompress now gets a 400 Bad Request instead of a quiet OK, so the agent's own log shows why nothing arrives. Agents don't retry a 400
-- **A Codex prompt you queue while Codex is still working is its own trace.** Codex starts it a fraction of a second after the running turn ends, and that turn swallowed it: its prompt went missing and its tokens were added to the turn before. Codex sessions within your retention period are read again once after the update, so they are split too
+- **Compressed telemetry is read.** An agent set to gzip its OpenTelemetry exports (`OTEL_EXPORTER_OTLP_COMPRESSION=gzip`, for example) had every export accepted and then dropped unread, so its traces never appeared. Gzip and deflate bodies are now decompressed. TraceRoost's own agent setup never turns compression on, so this only affected setups you configured yourself (#496)
+- **Telemetry TraceRoost can't read is refused, not silently dropped.** An export that isn't JSON (an agent set to `http/protobuf`, say) or won't decompress now gets a 400 Bad Request instead of a quiet OK, so the agent's own log shows why nothing arrives. Agents don't retry a 400 (#496)
+- **A Codex prompt you queue while Codex is still working is its own trace.** Codex starts it a fraction of a second after the running turn ends, and that turn swallowed it: its prompt went missing and its tokens were added to the turn before. Codex sessions within your retention period are read again once after the update, so they are split too (#495)
 - **Cursor CLI traces start at the time of their prompt**, not all at the moment the session's file was created (#488)
 - Traces you already have from these agents (within your retention period) are read again once after the update, so they are corrected too (#488)
+
+---
 
 ## [1.3.1] (2026-11-29)
 
