@@ -8,7 +8,7 @@ export class OtlpBodyTooLargeError extends Error {}
  * when told to (`OTEL_EXPORTER_OTLP_COMPRESSION=gzip`, or an SDK's own compression option), and
  * the spec has receivers accept it. `deflate` is accepted too; `identity` or no header is the body
  * as sent. Any other encoding comes back undecoded, so it fails to parse like any other unreadable
- * body. A corrupt gzip or deflate stream throws; a stream that inflates past `maxBytes` throws
+ * body (a 400). A corrupt gzip or deflate stream throws; a stream that inflates past `maxBytes` throws
  * OtlpBodyTooLargeError, so a small compressed body can't expand into an unbounded one.
  */
 export function decodeOtlpBody(raw: Buffer, contentEncoding: string | string[] | undefined, maxBytes: number): string {

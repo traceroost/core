@@ -2362,17 +2362,19 @@ const otlpServer = http.createServer((req, res) => {
       if (err instanceof OtlpBodyTooLargeError) {
         res.writeHead(413, { 'Content-Type': 'text/plain' }); res.end('Payload Too Large'); return
       }
-      // A corrupt stream is as unreadable as a non-JSON body: accepted, so the exporter doesn't retry.
-      console.warn(`[TraceRoost] Ignored POST ${req.url ?? '/'}: could not decompress (${String(req.headers['content-encoding'])})`)
-      res.writeHead(200); res.end(); return
+      // OTLP/HTTP: a body that can't be decoded is a 400, which exporters don't retry and do log, so
+      // the sender's own output shows why nothing arrives. As the extension's collector answers it.
+      console.warn(`[TraceRoost] Refused POST ${req.url ?? '/'}: could not decompress (${String(req.headers['content-encoding'])})`)
+      res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('Bad Request: could not decompress the body'); return
     }
+    // An empty POST (a probe, an exporter with nothing to send) carries nothing to read.
+    if (body.trim() === '') { res.writeHead(200); res.end(); return }
     let payload: unknown
     try {
       payload = JSON.parse(body)
     } catch {
-      // Non-JSON (an exporter set to protobuf): accepted so it does not retry — as the extension does.
-      console.warn(`[TraceRoost] Ignored POST ${req.url ?? '/'}: non-JSON payload (protobuf?)`)
-      res.writeHead(200); res.end(); return
+      console.warn(`[TraceRoost] Refused POST ${req.url ?? '/'}: not JSON (TraceRoost reads OTLP as http/json, not protobuf)`)
+      res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('Bad Request: TraceRoost reads OTLP as http/json, not protobuf'); return
     }
     try {
       const kind = classifyOtlpPayload(payload)

@@ -127,8 +127,16 @@ export class OtlpCollector {
         res.end()
         return
       }
-      // A corrupt stream is as unreadable as a non-JSON body: accepted, so the exporter doesn't retry.
-      this.log('POST', req.url ?? '/', 200, bodyLen, `could not decompress (${String(req.headers['content-encoding'])})`)
+      // OTLP/HTTP: a body that can't be decoded is a 400, which exporters don't retry and do log, so
+      // the sender's own output shows why nothing arrives.
+      this.log('POST', req.url ?? '/', 400, bodyLen, `could not decompress (${String(req.headers['content-encoding'])})`)
+      res.writeHead(400)
+      res.end()
+      return
+    }
+
+    // An empty POST (a probe, an exporter with nothing to send) carries nothing to read.
+    if (body.trim() === '') {
       res.writeHead(200)
       res.end()
       return
@@ -138,8 +146,8 @@ export class OtlpCollector {
     try {
       payload = JSON.parse(body)
     } catch {
-      this.log('POST', req.url ?? '/', 200, bodyLen, 'non-JSON payload (protobuf?)')
-      res.writeHead(200)
+      this.log('POST', req.url ?? '/', 400, bodyLen, 'not JSON (TraceRoost reads OTLP as http/json, not protobuf)')
+      res.writeHead(400)
       res.end()
       return
     }

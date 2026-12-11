@@ -192,15 +192,16 @@ suite('OtlpCollector', () => {
     assert.strictEqual(store.addedSpans.length, 1)
   })
 
-  test('a corrupt gzip body is accepted and ignored, like any unreadable body', async () => {
+  test('a corrupt gzip body is a 400, like any unreadable body', async () => {
     const res = await postEncoded('/v1/traces', Buffer.from('not gzip'), 'gzip')
-    assert.strictEqual(res.status, 200)
+    assert.strictEqual(res.status, 400)
     assert.strictEqual(store.addedSpans.length, 0)
   })
 
-  test('handles non-JSON body gracefully', async () => {
+  // OTLP/HTTP: undecodable data is a 400, which exporters log and don't retry.
+  test('a non-JSON body (protobuf, garbage) is a 400 and stores nothing', async () => {
     const res = await postRaw(TEST_PORT, '/v1/traces', 'not json at all')
-    assert.strictEqual(res.status, 200)
+    assert.strictEqual(res.status, 400)
     assert.strictEqual(store.addedSpans.length, 0)
   })
 
