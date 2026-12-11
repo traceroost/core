@@ -46,6 +46,44 @@ suite('codexTurnRanges — one range per turn', () => {
     assert.deepStrictEqual(codexTurnRanges(parsed).map(r => r.turnId), ['t-1'])
   })
 
+  // A prompt queued while Codex was working: Codex completes the running turn and starts the
+  // queued one about a tenth of a second later. Line order and gaps from a real 0.16x rollout.
+  test('a prompt queued during a turn opens its own turn, right after the previous one completes', () => {
+    const t = at(T0, 45_000)
+    const parsed = [
+      sessionMeta(T0), ...turn(at(T0, 1000), 'have you changed stage?', 't-1'),
+      tokenCount(at(T0, 40_000), 100, 10),
+      { timestamp: at(t, -169), type: 'event_msg', payload: { type: 'agent_message', message: 'No.' } },
+      { timestamp: at(t, -156), type: 'token_usage_record', payload: { turn_id: 't-1', usage: { input_tokens: 50, output_tokens: 5 } } },
+      tokenCount(at(t, -156), 150, 15),
+      { timestamp: at(t, -126), type: 'event_msg', payload: { type: 'task_complete', turn_id: 't-1', last_agent_message: 'No.' } },
+      settings(at(t, -17)), taskStarted(at(t, -13), 't-2'), turnContext(at(t, -5), 't-2'),
+      userMessage(t, 'ok, continue'),
+      tokenCount(at(t, 20_000), 400, 40),
+    ]
+    const ranges = codexTurnRanges(parsed)
+    assert.deepStrictEqual(ranges.map(r => [r.start, r.end, r.turnId]), [[0, 10, 't-1'], [10, 15, 't-2']])
+  })
+
+  test('a queued turn reports its own tokens, and the completed turn keeps its last call', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'traceroost-codex-queued-'))
+    try {
+      const t = at(T0, 45_000)
+      const filePath = path.join(tmp, `rollout-2026-05-01T10-00-00-${THREAD}.jsonl`)
+      writeJsonl(filePath, [
+        sessionMeta(T0), ...turn(at(T0, 1000), 'have you changed stage?', 't-1'),
+        tokenCount(at(T0, 40_000), 100, 10), tokenCount(at(t, -156), 150, 15),
+        { timestamp: at(t, -126), type: 'event_msg', payload: { type: 'task_complete', turn_id: 't-1' } },
+        settings(at(t, -17)), taskStarted(at(t, -13), 't-2'), turnContext(at(t, -5), 't-2'),
+        userMessage(t, 'ok, continue'), tokenCount(at(t, 20_000), 400, 40),
+      ])
+      const results = new LogReader().parseFile(filePath, 'codex')
+      assert.deepStrictEqual(results.map(r => r.card.sessionId), [traceKey('codex', 't-1'), traceKey('codex', 't-2')])
+      assert.deepStrictEqual(results.map(r => [r.card.inputTokens, r.card.outputTokens]), [[150, 15], [250, 25]])
+      assert.strictEqual(results[1].card.userRequest, 'ok, continue')
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
+  })
+
   test('a rollout with no turn ids: one turn per prompt, derived from its timestamp', () => {
     const parsed = [sessionMeta(T0), ...turn(at(T0, 1000), 'one'), ...turn(at(T0, 60_000), 'two')]
     const ranges = codexTurnRanges(parsed)
