@@ -3,6 +3,7 @@ import * as vscode from 'vscode'
 import { SessionStore } from './sessionStore'
 import { isAllowedHostHeader, isAllowedOrigin, isAllowedOtlpContentType } from './httpSecurity'
 import { OtlpIngest } from './otlpIngest'
+import { decodeOtlpBody, OtlpBodyTooLargeError } from './otlpBody'
 import type { AdapterKey } from './adapters/types'
 
 const MAX_BODY_BYTES = 50 * 1024 * 1024 // 50 MB
@@ -100,8 +101,8 @@ export class OtlpCollector {
   }
 
   private handleBody(req: http.IncomingMessage, res: http.ServerResponse, chunks: Buffer[]) {
-    const body = Buffer.concat(chunks).toString('utf-8')
-    const bodyLen = body.length
+    const raw = Buffer.concat(chunks)
+    const bodyLen = raw.length
     
     if (req.method === 'GET' && req.url === '/traceroost/plugin') {
       res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -111,6 +112,23 @@ export class OtlpCollector {
 
     if (req.method !== 'POST') {
       this.log(req.method ?? '?', req.url ?? '/', 200, bodyLen, 'ignored (non-POST)')
+      res.writeHead(200)
+      res.end()
+      return
+    }
+
+    let body: string
+    try {
+      body = decodeOtlpBody(raw, req.headers['content-encoding'], MAX_BODY_BYTES)
+    } catch (err) {
+      if (err instanceof OtlpBodyTooLargeError) {
+        this.log('POST', req.url ?? '/', 413, bodyLen, err.message)
+        res.writeHead(413)
+        res.end()
+        return
+      }
+      // A corrupt stream is as unreadable as a non-JSON body: accepted, so the exporter doesn't retry.
+      this.log('POST', req.url ?? '/', 200, bodyLen, `could not decompress (${String(req.headers['content-encoding'])})`)
       res.writeHead(200)
       res.end()
       return

@@ -1,5 +1,6 @@
 import * as assert from 'assert'
 import * as http from 'http'
+import * as zlib from 'zlib'
 import { OtlpCollector } from '../otlpCollector'
 import { SessionStore } from '../sessionStore'
 
@@ -163,6 +164,38 @@ suite('OtlpCollector', () => {
     }
     await postJson(TEST_PORT, '/v1/traces', payload)
     assert.strictEqual(store.addedSpans.length, 1)
+  })
+
+  // OTEL_EXPORTER_OTLP_COMPRESSION=gzip (or an SDK's own compression option) gzips every export.
+  function postEncoded(path: string, body: Buffer, encoding: string): Promise<{ status: number }> {
+    return new Promise((resolve, reject) => {
+      const req = http.request({
+        hostname: '127.0.0.1', port: TEST_PORT, path, method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Encoding': encoding, 'Content-Length': body.length },
+      }, (res) => { res.on('data', () => {}); res.on('end', () => resolve({ status: res.statusCode! })) })
+      req.on('error', reject)
+      req.end(body)
+    })
+  }
+
+  test('a gzipped body is decompressed and ingested', async () => {
+    const payload = JSON.stringify(validOtlpPayload([{ name: 'gzipped' }]))
+    const res = await postEncoded('/v1/traces', zlib.gzipSync(payload), 'gzip')
+    assert.strictEqual(res.status, 200)
+    assert.strictEqual(store.addedSpans.length, 1)
+  })
+
+  test('a deflated body is decompressed and ingested', async () => {
+    const payload = JSON.stringify(validOtlpPayload([{ name: 'deflated' }]))
+    const res = await postEncoded('/v1/traces', zlib.deflateSync(payload), 'deflate')
+    assert.strictEqual(res.status, 200)
+    assert.strictEqual(store.addedSpans.length, 1)
+  })
+
+  test('a corrupt gzip body is accepted and ignored, like any unreadable body', async () => {
+    const res = await postEncoded('/v1/traces', Buffer.from('not gzip'), 'gzip')
+    assert.strictEqual(res.status, 200)
+    assert.strictEqual(store.addedSpans.length, 0)
   })
 
   test('handles non-JSON body gracefully', async () => {

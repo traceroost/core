@@ -19,6 +19,7 @@ import { AGENT_SETUP_DECLINED, AGENT_SETUP_EXPLANATION, AGENT_SETUP_QUESTION, AG
 import * as readline from 'readline'
 import { classifyOtlpPayload } from '../src/otlpParser'
 import { OtlpIngest } from '../src/otlpIngest'
+import { decodeOtlpBody, OtlpBodyTooLargeError } from '../src/otlpBody'
 import { AgentRestartTracker } from '../src/agentRestart'
 import { mergeCardsByKey } from '../src/claudeConversation'
 import { startMcpHttpServer } from '../src/mcpServer'
@@ -2354,9 +2355,20 @@ const otlpServer = http.createServer((req, res) => {
   })
   req.on('end', () => {
     if (tooLarge) return
+    let body: string
+    try {
+      body = decodeOtlpBody(Buffer.concat(chunks), req.headers['content-encoding'], MAX_OTLP_BODY_BYTES)
+    } catch (err) {
+      if (err instanceof OtlpBodyTooLargeError) {
+        res.writeHead(413, { 'Content-Type': 'text/plain' }); res.end('Payload Too Large'); return
+      }
+      // A corrupt stream is as unreadable as a non-JSON body: accepted, so the exporter doesn't retry.
+      console.warn(`[TraceRoost] Ignored POST ${req.url ?? '/'}: could not decompress (${String(req.headers['content-encoding'])})`)
+      res.writeHead(200); res.end(); return
+    }
     let payload: unknown
     try {
-      payload = JSON.parse(Buffer.concat(chunks).toString('utf-8'))
+      payload = JSON.parse(body)
     } catch {
       // Non-JSON (an exporter set to protobuf): accepted so it does not retry — as the extension does.
       console.warn(`[TraceRoost] Ignored POST ${req.url ?? '/'}: non-JSON payload (protobuf?)`)
