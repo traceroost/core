@@ -19,6 +19,7 @@ import { AGENT_SETUP_DECLINED, AGENT_SETUP_EXPLANATION, AGENT_SETUP_QUESTION, AG
 import * as readline from 'readline'
 import { classifyOtlpPayload } from '../src/otlpParser'
 import { OtlpIngest } from '../src/otlpIngest'
+import { decodeOtlpBody, OtlpBodyTooLargeError } from '../src/otlpBody'
 import { AgentRestartTracker } from '../src/agentRestart'
 import { mergeCardsByKey } from '../src/claudeConversation'
 import { startMcpHttpServer } from '../src/mcpServer'
@@ -2354,13 +2355,26 @@ const otlpServer = http.createServer((req, res) => {
   })
   req.on('end', () => {
     if (tooLarge) return
+    let body: string
+    try {
+      body = decodeOtlpBody(Buffer.concat(chunks), req.headers['content-encoding'], MAX_OTLP_BODY_BYTES)
+    } catch (err) {
+      if (err instanceof OtlpBodyTooLargeError) {
+        res.writeHead(413, { 'Content-Type': 'text/plain' }); res.end('Payload Too Large'); return
+      }
+      // OTLP/HTTP: a body that can't be decoded is a 400, which exporters don't retry and do log, so
+      // the sender's own output shows why nothing arrives. As the extension's collector answers it.
+      console.warn(`[TraceRoost] Refused POST ${req.url ?? '/'}: could not decompress (${String(req.headers['content-encoding'])})`)
+      res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('Bad Request: could not decompress the body'); return
+    }
+    // An empty POST (a probe, an exporter with nothing to send) carries nothing to read.
+    if (body.trim() === '') { res.writeHead(200); res.end(); return }
     let payload: unknown
     try {
-      payload = JSON.parse(Buffer.concat(chunks).toString('utf-8'))
+      payload = JSON.parse(body)
     } catch {
-      // Non-JSON (an exporter set to protobuf): accepted so it does not retry — as the extension does.
-      console.warn(`[TraceRoost] Ignored POST ${req.url ?? '/'}: non-JSON payload (protobuf?)`)
-      res.writeHead(200); res.end(); return
+      console.warn(`[TraceRoost] Refused POST ${req.url ?? '/'}: not JSON (TraceRoost reads OTLP as http/json, not protobuf)`)
+      res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('Bad Request: TraceRoost reads OTLP as http/json, not protobuf'); return
     }
     try {
       const kind = classifyOtlpPayload(payload)

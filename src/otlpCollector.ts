@@ -3,6 +3,7 @@ import * as vscode from 'vscode'
 import { SessionStore } from './sessionStore'
 import { isAllowedHostHeader, isAllowedOrigin, isAllowedOtlpContentType } from './httpSecurity'
 import { OtlpIngest } from './otlpIngest'
+import { decodeOtlpBody, OtlpBodyTooLargeError } from './otlpBody'
 import type { AdapterKey } from './adapters/types'
 
 const MAX_BODY_BYTES = 50 * 1024 * 1024 // 50 MB
@@ -100,8 +101,8 @@ export class OtlpCollector {
   }
 
   private handleBody(req: http.IncomingMessage, res: http.ServerResponse, chunks: Buffer[]) {
-    const body = Buffer.concat(chunks).toString('utf-8')
-    const bodyLen = body.length
+    const raw = Buffer.concat(chunks)
+    const bodyLen = raw.length
     
     if (req.method === 'GET' && req.url === '/traceroost/plugin') {
       res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -116,12 +117,37 @@ export class OtlpCollector {
       return
     }
 
+    let body: string
+    try {
+      body = decodeOtlpBody(raw, req.headers['content-encoding'], MAX_BODY_BYTES)
+    } catch (err) {
+      if (err instanceof OtlpBodyTooLargeError) {
+        this.log('POST', req.url ?? '/', 413, bodyLen, err.message)
+        res.writeHead(413)
+        res.end()
+        return
+      }
+      // OTLP/HTTP: a body that can't be decoded is a 400, which exporters don't retry and do log, so
+      // the sender's own output shows why nothing arrives.
+      this.log('POST', req.url ?? '/', 400, bodyLen, `could not decompress (${String(req.headers['content-encoding'])})`)
+      res.writeHead(400)
+      res.end()
+      return
+    }
+
+    // An empty POST (a probe, an exporter with nothing to send) carries nothing to read.
+    if (body.trim() === '') {
+      res.writeHead(200)
+      res.end()
+      return
+    }
+
     let payload: unknown
     try {
       payload = JSON.parse(body)
     } catch {
-      this.log('POST', req.url ?? '/', 200, bodyLen, 'non-JSON payload (protobuf?)')
-      res.writeHead(200)
+      this.log('POST', req.url ?? '/', 400, bodyLen, 'not JSON (TraceRoost reads OTLP as http/json, not protobuf)')
+      res.writeHead(400)
       res.end()
       return
     }
