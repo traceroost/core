@@ -56,8 +56,12 @@ export const LOG_FILE_STATE_FILENAME = 'log-file-state.json'
  *    (claudeSkills.ts, sessions.skills). Claude transcripts within retention are read again, as in
  *    9; keys are unchanged, and an OTEL row takes the skills from the re-read transcript
  *    (DatabaseWriter._backfillFrom).
+ * 12: Codex: a prompt queued while a turn ran (Codex starts it about a tenth of a second after the
+ *    running turn completes) was merged into that turn. Codex rollouts within retention are read
+ *    again, keeping their recorded keys: the earlier turn is rewritten with only its own tokens,
+ *    and the queued turn is added.
  */
-export const LOG_FILE_STATE_VERSION = 11
+export const LOG_FILE_STATE_VERSION = 12
 
 /** A Copilot CLI session log: `<session-state>/<session id>/events.jsonl`. */
 const COPILOT_CLI_EVENTS = /[\\/]session-state[\\/][^\\/]+[\\/]events\.jsonl$/
@@ -142,6 +146,8 @@ export function restoreLogFileState(lr: LogReader, storageDir: string, retention
       forget(filePath => isClaudeTranscriptPath(filePath, roots))
     }
     if (version < 10) reread(filePath => COPILOT_CLI_EVENTS.test(filePath) || COPILOT_CHAT.test(filePath) || OPENCODE_DB.test(filePath) || CURSOR_TRANSCRIPT.test(filePath))
+    // 8 already forgot every rollout, so it's read in full anyway.
+    if (version >= 8 && version < 12) reread(filePath => CODEX_ROLLOUT.test(filePath))
   }
   lr.importFileState(files)
   return forgotten

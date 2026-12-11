@@ -3021,6 +3021,16 @@ export interface CodexTurnRange {
   openingTs: string
 }
 
+/** A Codex `task_complete` / `turn_complete` line: the end of a turn that ran to completion.
+ *  (`turn_aborted` isn't one: it's logged when the user comes back, so it belongs to the next turn's
+ *  bookkeeping.) */
+function isCodexTurnEnd(entry: unknown): boolean {
+  if (!entry || typeof entry !== 'object') return false
+  const e = entry as Record<string, unknown>
+  const type = (e['payload'] as Record<string, unknown> | undefined)?.['type']
+  return e['type'] === 'event_msg' && (type === 'task_complete' || type === 'turn_complete')
+}
+
 /** One range of rollout lines per turn — see LogReader._parseCodexFile. */
 export function codexTurnRanges(parsed: unknown[]): CodexTurnRange[] {
   const timestamps = parsed.map(e => (e === undefined ? null : defaultLineTimestampMs(e as Record<string, unknown>)))
@@ -3035,8 +3045,10 @@ export function codexTurnRanges(parsed: unknown[]): CodexTurnRange[] {
   for (let k = 0; k < openings.length; k++) {
     const opening = openings[k]
     let boundary = k === 0 ? 0 : opening
-    // Never walk back onto (or past) the previous turn's own user_message.
-    while (k > 0 && boundary - 1 > openings[k - 1]) {
+    // Never walk back onto (or past) the previous turn's own user_message, nor past the line that
+    // completed it: a prompt queued while the agent worked starts its turn within milliseconds of
+    // that task_complete, and walking over it would hand the new turn the finished turn's id.
+    while (k > 0 && boundary - 1 > openings[k - 1] && !isCodexTurnEnd(parsed[boundary - 1])) {
       const prevTs = timestamps[boundary - 1]
       const curTs = timestamps[boundary]
       if (prevTs === null || curTs === null) break

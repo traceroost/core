@@ -242,16 +242,17 @@ suite('logFileState — one-time Codex reasoning-token correction', () => {
       [claude]: { bytesRead: 10, mtimeMs: now },
     } }))
     const restored = new LogReader()
-    assert.strictEqual(restoreLogFileState(restored, storageDir, 90), 5)
+    // The Codex rollout too, for version 12.
+    assert.strictEqual(restoreLogFileState(restored, storageDir, 90), 6)
     const state = restored.exportFileState()
-    for (const f of [copilot, chat, emptyWindow, opencode, cursor]) assert.strictEqual(state[f].mtimeMs, -1, f)
-    for (const f of [oldChat, codexFile, claude]) assert.notStrictEqual(state[f].mtimeMs, -1, f)
+    for (const f of [copilot, chat, emptyWindow, opencode, cursor, codexFile]) assert.strictEqual(state[f].mtimeMs, -1, f)
+    for (const f of [oldChat, claude]) assert.notStrictEqual(state[f].mtimeMs, -1, f)
     assert.deepStrictEqual(state[chat].keys, ['k-chat-a', 'k-chat-stale'])
     writeLogFileState(storageDir, restored.exportFileState())
     assert.strictEqual(restoreLogFileState(new LogReader(), storageDir, 90), 0, 'and only once')
   })
 
-  test('a version-8 state file re-reads only Claude transcripts within retention (tool-call and 1-hour cache costs), once', () => {
+  test('a version-8 state file re-reads Claude transcripts within retention (tool-call and 1-hour cache costs), and Codex rollouts for version 12, once', () => {
     const saved = process.env['CLAUDE_CONFIG_DIR']
     const projects = path.join(tmpDir, 'claude', 'projects')
     fs.mkdirSync(projects, { recursive: true })
@@ -271,7 +272,7 @@ suite('logFileState — one-time Codex reasoning-token correction', () => {
         [codexFile]: { bytesRead: 10, mtimeMs: now },
       } }))
       const restored = new LogReader()
-      assert.strictEqual(restoreLogFileState(restored, storageDir, 90), 2)
+      assert.strictEqual(restoreLogFileState(restored, storageDir, 90), 3)
       assert.deepStrictEqual(Object.keys(restored.exportFileState()).sort(), [oldMain, cursor, codexFile].sort())
       writeLogFileState(storageDir, restored.exportFileState())
       assert.strictEqual(restoreLogFileState(new LogReader(), storageDir, 90), 0, 'and only once')
@@ -281,7 +282,7 @@ suite('logFileState — one-time Codex reasoning-token correction', () => {
     }
   })
 
-  test('a version-10 state file re-reads Claude transcripts within retention (skills), once', () => {
+  test('a version-10 state file re-reads Claude transcripts within retention (skills), and Codex rollouts for version 12, once', () => {
     const saved = process.env['CLAUDE_CONFIG_DIR']
     const projects = path.join(tmpDir, 'claude', 'projects')
     fs.mkdirSync(projects, { recursive: true })
@@ -296,7 +297,7 @@ suite('logFileState — one-time Codex reasoning-token correction', () => {
         [codexFile]: { bytesRead: 10, mtimeMs: now },
       } }))
       const restored = new LogReader()
-      assert.strictEqual(restoreLogFileState(restored, storageDir, 90), 1)
+      assert.strictEqual(restoreLogFileState(restored, storageDir, 90), 2)
       assert.deepStrictEqual(Object.keys(restored.exportFileState()).sort(), [oldMain, codexFile].sort())
       writeLogFileState(storageDir, restored.exportFileState())
       assert.strictEqual(restoreLogFileState(new LogReader(), storageDir, 90), 0, 'and only once')
@@ -304,6 +305,25 @@ suite('logFileState — one-time Codex reasoning-token correction', () => {
       if (saved === undefined) delete process.env['CLAUDE_CONFIG_DIR']
       else process.env['CLAUDE_CONFIG_DIR'] = saved
     }
+  })
+
+  test('a version-11 state file re-reads Codex rollouts within retention (queued prompts), once, keeping their keys', () => {
+    const now = Date.now()
+    const oldCodex = path.join(path.dirname(codexFile), 'rollout-old.jsonl')
+    const claude = '/h/.claude/projects/p/s.jsonl'
+    fs.writeFileSync(path.join(storageDir, LOG_FILE_STATE_FILENAME), JSON.stringify({ version: 11, files: {
+      [codexFile]: { bytesRead: 10, mtimeMs: now, keys: ['k-turn-1'] },
+      [oldCodex]: { bytesRead: 10, mtimeMs: now - 200 * 86_400_000 },
+      [claude]: { bytesRead: 10, mtimeMs: now },
+    } }))
+    const restored = new LogReader()
+    assert.strictEqual(restoreLogFileState(restored, storageDir, 90), 1)
+    const state = restored.exportFileState()
+    assert.strictEqual(state[codexFile].mtimeMs, -1)
+    assert.deepStrictEqual(state[codexFile].keys, ['k-turn-1'])
+    for (const f of [oldCodex, claude]) assert.notStrictEqual(state[f].mtimeMs, -1, f)
+    writeLogFileState(storageDir, restored.exportFileState())
+    assert.strictEqual(restoreLogFileState(new LogReader(), storageDir, 90), 0, 'and only once')
   })
 
   test('a missing state file reads as current (a fresh install parses everything anyway)', () => {
