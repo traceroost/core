@@ -1,3 +1,11 @@
+---
+agent:
+  instructions: Use this search API to find relevant content across this site with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown.
+  endpoint: https://code.claude.com/docs/.well-known/search?q={query}
+  method: GET
+  documentation: https://developers.cloudflare.com/ai-search/how-to/search-for-agents/
+---
+
 > ## Documentation Index
 > Fetch the complete documentation index at: https://code.claude.com/docs/llms.txt
 > Use this file to discover all available pages before exploring further.
@@ -159,7 +167,7 @@ For a session that exports to the [Enterprise Admin Console's collector](#admini
 
 The following environment variables control which attributes are included in metrics and events to manage cardinality:
 
-| Environment Variable | Description | Default Value | Example to Disable |
+| Environment Variable | Description | Default Value | Value to Override Default |
 | - | - | - | - |
 | `OTEL_METRICS_INCLUDE_SESSION_ID` | Include session.id and cloud sessions' ccr.session.id attributes in metrics and events | `true` | `false` |
 | `OTEL_METRICS_INCLUDE_VERSION` | Include app.version attribute in metrics and events | `false` | `true` |
@@ -287,7 +295,7 @@ Every span carries the [standard attributes](#standard-attributes) plus a `span.
 | `effort` | [Effort level](https://code.claude.com/docs/en/model-config.md#adjust-effort-level) applied to the request: `low`, `medium`, `high`, `xhigh`, or `max`. Absent when Claude Code sends no effort level, for example on a model that doesn't support effort. Requires Claude Code v2.1.274 or later | |
 | `llm_request.context` | `interaction`, `tool`, or `standalone` depending on the parent span | |
 | `duration_ms` | Wall-clock duration including retries | |
-| `ttft_ms` | Time to first token in milliseconds | |
+| `ttft_ms` | Time from request start until the first event of the API's response stream arrives, in milliseconds. That stream event comes before the first token | |
 | `first_content_ms` | Time from request start to the first content block of the successful attempt, in milliseconds. Absent on requests that fell back to the non-streaming path. Requires Claude Code v2.1.268 or later | |
 | `input_tokens` | Input token count from the API usage block. Excludes tokens read from or written to the prompt cache, which are reported in `cache_read_tokens` and `cache_creation_tokens` | |
 | `output_tokens` | Output token count | |
@@ -463,14 +471,7 @@ Organizations with multiple teams or departments can add custom attributes to di
 export OTEL_RESOURCE_ATTRIBUTES="department=engineering,team.id=platform,cost_center=eng-123"
 ```
 
-These custom attributes are included in all metrics and events, allowing you to:
-
-* Filter metrics by team or department
-* Track costs per cost center
-* Create team-specific dashboards
-* Set up alerts for specific teams
-
-Claude Code attaches these values as attributes on every metric datapoint and event record, in addition to sending them in the OTLP resource block. Because most metrics backends expose datapoint attributes as queryable labels, you can group and filter metrics by your custom keys directly. Except for the `vcs.*` [repository attributes](#repository-attributes), custom keys never override the [standard attributes](#standard-attributes) such as `user.id` or `session.id`: when a key collides, Claude Code keeps the built-in value.
+Claude Code attaches these values as attributes on every metric datapoint and event record, in addition to sending them in the OTLP resource block. When a custom key matches a [standard attribute](#standard-attributes) that Claude Code sets, such as `user.id` or `session.id`, datapoints and events keep the built-in value. A custom value can replace the `client.platform` attribute and the `vcs.*` [repository attributes](#repository-attributes).
 
 Each custom key becomes a label on every metric series, so high-cardinality values increase storage cost in your metrics backend. To send custom attributes in the resource block only and omit them from datapoint labels, set `OTEL_METRICS_INCLUDE_RESOURCE_ATTRIBUTES=false`. See [Metrics cardinality control](#metrics-cardinality-control).
 
@@ -649,6 +650,7 @@ All metrics and events share these standard attributes:
 | `user.id` | Random anonymous identifier generated on first run and persisted in `~/.claude.json`. It contains no personal information and is not derived from your Claude account. Deleting the file produces a new unrelated value on next run. | Always included |
 | `user.email` | User email address, from your sign-in or, in a [cloud session](https://code.claude.com/docs/en/claude-code-on-the-web.md), from the session's own credentials | Always included when available |
 | `terminal.type` | Terminal type, such as `iTerm.app`, `vscode`, `cursor`, or `tmux` | Always included when detected |
+| `client.platform` | Where a session in a [self-hosted environment](https://code.claude.com/docs/en/self-hosted-environments) was started from, such as `web_claude_ai`, `scheduled_trigger`, or `unknown`. Requires Claude Code v2.1.345 or later | Included on self-hosted sessions |
 | Keys from `OTEL_RESOURCE_ATTRIBUTES` | Custom attributes you set, such as `department` or `team.id`. See [Multi-team organization support](#multi-team-organization-support) | `OTEL_METRICS_INCLUDE_RESOURCE_ATTRIBUTES` (default: true) |
 | `vcs.repository.url.full`, `vcs.owner.name`, `vcs.repository.name`, `vcs.provider.name` | The session repository's identity, derived from its `origin` remote. See [Repository attributes](#repository-attributes) | `OTEL_METRICS_INCLUDE_REPOSITORY` (default: false). Requires Claude Code v2.1.269 or later |
 
@@ -671,9 +673,9 @@ Events additionally include the following attributes. These are never attached t
 
 #### Repository attributes
 
-Set `OTEL_METRICS_INCLUDE_REPOSITORY=true` to tag metrics and events with the identity of the session's repository, so a shared collector can attribute usage per repository. Requires Claude Code v2.1.269 or later.
+Set `OTEL_METRICS_INCLUDE_REPOSITORY=true` to tag metrics and events with the identity of the session's repository, so a shared collector can attribute usage per repository. Requires Claude Code v2.1.269 or later. Claude Code derives these attributes once per session from the repository's `origin` remote.
 
-Claude Code derives these attributes once per session from the repository's `origin` remote. When the HTTPS and SSH remotes of a repository name the same host and the same path, as they do on GitHub, GitLab, and Bitbucket Cloud, both produce identical values:
+When the HTTPS and SSH remotes of a repository name the same host and the same path, as they do on GitHub and GitLab, both produce identical values:
 
 | Attribute | Value |
 | - | - |
@@ -681,6 +683,8 @@ Claude Code derives these attributes once per session from the repository's `ori
 | `vcs.owner.name` | The owner or group path, such as `example-org`; omitted when the remote path has a single segment |
 | `vcs.repository.name` | The bare repository name, such as `example-repo` |
 | `vcs.provider.name` | `github`, `gitlab`, `bitbucket`, or `gitea` when Claude Code recognizes the remote's host or URL shape as one of those providers; omitted otherwise |
+
+A Bitbucket Cloud remote on `ssh.bitbucket.org` produces the same values as one on `bitbucket.org`, though the hosts differ. Before v2.1.335, that remote's `vcs.repository.url.full` used the host `ssh.bitbucket.org`, and `vcs.provider.name` was omitted.
 
 Values are lowercased, and credentials, query strings, and fragments from the remote URL never appear in them. The attributes are omitted when the session has no `origin` remote, when the remote isn't URL-shaped, or when the only enclosing repository is your home directory.
 
@@ -926,6 +930,7 @@ Logged for each API request to Claude.
 * `cost_usd`: Estimated cost in USD
 * `cost_usd_micros`: Estimated cost in millionths of a US dollar, emitted as an integer
 * `duration_ms`: Request duration in milliseconds
+* `ttft_ms`: Milliseconds from the start of the request until the first event of the API's response stream arrives. The name stands for time to first token, but that stream event comes before the first token. Requires Claude Code v2.1.268 or later
 * `input_tokens`: Number of input tokens, excluding tokens read from or written to the prompt cache
 * `output_tokens`: Number of output tokens
 * `cache_read_tokens`: Number of tokens read from cache
@@ -1062,6 +1067,7 @@ Logged when a tool permission decision is made (accept/reject).
     * The auto mode classifier, whose verdict the same event records in `classifier_verdict`
     * A grant for the rest of the session, given at an earlier permission prompt in the same interactive CLI session
     * The tool being inherently safe
+    * An Agent SDK [`canUseTool`](https://code.claude.com/docs/en/agent-sdk/typescript#canusetool) callback or [`--permission-prompt-tool`](https://code.claude.com/docs/en/cli-reference#cli-flags) tool that answers with [`decisionClassification: "config"`](https://code.claude.com/docs/en/agent-sdk/typescript#permissionresult). Requires Claude Code v2.1.336 or later
 
     The `source` value doesn't indicate which of these sources matched. When `classifier_verdict` is present, it gives the classifier outcome that decided the call. No `tool_decision` attribute names the permission rule or setting that refused the call.
 
@@ -1122,7 +1128,7 @@ To see refused tool calls, query [`tool_decision`](#tool-decision-event) events,
 The event details here describe events from v2.1.307 through v2.1.311, where a safety event records [cases](#safety-event-categories) such as these:
 
 * A check refuses a tool call or requires a permission prompt, except for [calls without a safety event](#calls-without-a-safety-event)
-* The [sandbox's network proxy](https://code.claude.com/docs/en/sandboxing.md#network-isolation) refuses a connection or request
+* The [sandbox's network proxy](https://code.claude.com/docs/en/sandbox-reference.md#sandbox-network-proxy) refuses a connection or request
 * A hook blocks a result or the end of a turn
 
 The event exports with the other events and has no separate setting. The event's own attributes hold no command text, file paths, host names, or MCP server and tool names. The record also carries the [standard attributes](#standard-attributes) every event has, which can include `workspace.host_paths` and the [repository attributes](#repository-attributes). To see the command or MCP tool behind an event, set `OTEL_LOG_TOOL_DETAILS=1` and read `tool_parameters` on the matching `tool_decision` event.
@@ -1185,9 +1191,9 @@ These are the event's own attributes when a managed-settings deny rule refuses a
 | `"auto_mode_no_verdict"` | No usable [classifier verdict](https://code.claude.com/docs/en/errors.md#auto-mode-cannot-determine-the-safety-of-an-action), such as after a failed request | `reason_code` |
 | `"safety_check"` | A built-in safety check, such as for Read, Edit, or Write outside your [working directories](https://code.claude.com/docs/en/permissions.md#working-directories) | `circuit_breaker` |
 | `"static_analysis"` | How a Bash or Monitor command is written, such as one too complex to analyze | `reason_code` |
-| `"sandbox_override"` | The prompt to [run a command outside the sandbox](https://code.claude.com/docs/en/sandboxing.md#the-unsandboxed-retry-escape-hatch) | `reason_code` |
+| `"sandbox_override"` | The prompt to [run a command outside the sandbox](https://code.claude.com/docs/en/sandbox-setup.md#the-unsandboxed-retry-escape-hatch) | `reason_code` |
 | `"user_rejected"` | Someone declined or dismissed a prompt that had [no category](#prompts-with-no-category) or that only a hook required, or a `canUseTool` callback or `--permission-prompt-tool` tool denied one | `decision_source` |
-| `"sandbox_network"` | The call ran and the [sandbox's network proxy](https://code.claude.com/docs/en/sandboxing.md#network-isolation) refused a connection or request | `sandbox_violation_count` |
+| `"sandbox_network"` | The call ran and the [sandbox's network proxy](https://code.claude.com/docs/en/sandbox-reference.md#sandbox-network-proxy) refused a connection or request | `sandbox_violation_count` |
 | `"sandbox_other"` | Like `"sandbox_network"`, but no refused target reads as a host name or IP address | `sandbox_violation_count` |
 | `"hook_review"` | A hook [blocked the call's result](https://code.claude.com/docs/en/hooks.md#posttooluse-decision-control) or [the end of a turn](https://code.claude.com/docs/en/hooks.md#stop-decision-control) | `hook_event` |
 | `"other"` | A refusal no other value describes | `reason_code` |
@@ -1316,7 +1322,7 @@ Logged once per enabled plugin at session start. Use this event to inventory whi
 * `marketplace.name`: marketplace the plugin was installed from, when known. Redacted to `"third-party"` under the same condition as `plugin.name`
 * `plugin.version`: version from the plugin manifest. Included only when the name is not redacted and the manifest declares a version
 * `plugin.scope`: provenance category for the plugin: `"official"`, `"community"`, `"org"`, `"user-local"`, or `"default-bundle"`
-* `enabled_via`: how the plugin was enabled: `"default-enable"`, `"org-policy"`, `"admin-install"`, `"seed-mount"`, or `"user-install"`. The `"admin-install"` value means the plugin is set to required or auto-install in [**Organization settings > Plugins & skills**](https://claude.ai/admin-settings/skills?tab=inventory), or on the **Plugins** or **Marketplaces** page in the newer layout. Before v2.1.246, Claude Code reported these plugins as `"user-install"` or `"seed-mount"`
+* `enabled_via`: how the plugin was enabled: `"default-enable"`, `"org-policy"`, `"admin-install"`, `"seed-mount"`, or `"user-install"`. The `"admin-install"` value means the plugin is set to required or auto-install in [**Organization settings**](https://claude.ai/admin-settings/skills?tab=inventory). Before v2.1.246, Claude Code reported these plugins as `"user-install"` or `"seed-mount"`
 * `plugin_id_hash`: deterministic hash of the plugin name and marketplace, sent only to your configured exporter. Lets you count the distinct third-party plugins loaded across your fleet without recording their names. For [plugins synced from claude.ai](https://code.claude.com/docs/en/plugins/loading.md#synced-plugins), Claude Code hashes the plugin name with the marketplace name that claude.ai reports for the plugin, or with `synced` otherwise. Before v2.1.246, Claude Code didn't use the marketplace name claude.ai reports in the hash
 * `has_hooks`: whether the plugin contributes hooks, through [hook configuration](https://code.claude.com/docs/en/plugins/components.md#hooks) or as a [mod](https://code.claude.com/docs/en/plugins/mods/overview.md#how-a-mod-works)
 * `has_mcp`: whether the plugin contributes MCP servers

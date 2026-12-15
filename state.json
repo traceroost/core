@@ -4,42 +4,42 @@
     "claude-code-monitoring-docs": {
       "kind": "page",
       "status": 200,
-      "sha": "c6efda3f79900e6860bd051ab223074f2e3c314ab4b08add9b070d7a1fbe400f",
-      "checkedAt": "2026-12-07T20:07:40.915Z"
+      "sha": "86860ec2948012aa9a415c8374071f76f3be74bcdb0335eb32adaa6b1a17167d",
+      "checkedAt": "2026-12-15T02:33:47.821Z"
     },
     "claude-code-changelog": {
       "kind": "page",
       "status": 200,
-      "sha": "b055e48bcd0e37cb6157a4d95bc25042d22933d2b28f912cfb35da797a87e0ea",
-      "checkedAt": "2026-12-07T20:07:41.038Z"
+      "sha": "af02023a6f40cf55c8c60e6da6295f32b070b27051c9d45cb50eec2eb95814e1",
+      "checkedAt": "2026-12-15T02:33:47.948Z"
     },
     "codex-otel-crate": {
       "kind": "repo",
-      "checkedAt": "2026-12-07T20:07:42.020Z",
-      "lastCommit": "d73145b0f9e0c87b7d16578af4283890a0ce563b",
-      "lastCommitAt": "2026-12-04T22:19:33Z"
+      "checkedAt": "2026-12-15T02:33:48.778Z",
+      "lastCommit": "6215eebed4ff229eccb588a8034396c85ba88716",
+      "lastCommitAt": "2026-12-14T12:57:49Z"
     },
     "codex-otel-readme": {
       "kind": "page",
       "status": 200,
-      "sha": "2b2a016cc708961fca9bef9e0f583a7890da6d56c8796e68ced060f5be98bcca",
-      "checkedAt": "2026-12-07T20:07:42.136Z"
+      "sha": "cbe377ff883975548b49e43887a131bb93b484088e220a207f63bc9afecfbdc1",
+      "checkedAt": "2026-12-15T02:33:48.922Z"
     },
     "copilot-chat-otel": {
       "kind": "repo",
-      "checkedAt": "2026-12-07T20:07:42.960Z",
+      "checkedAt": "2026-12-15T02:33:49.594Z",
       "lastCommit": "ae752d97feced36a92695b2997ad9f69c00afad6",
       "lastCommitAt": "2026-03-31T04:59:30Z"
     },
     "copilot-cli-changelog": {
       "kind": "page",
       "status": 200,
-      "sha": "e6ae538dbe08037dc6c6465ebda77c465ec657aa8b833fef455d73426ff7f798",
-      "checkedAt": "2026-12-07T20:07:43.188Z"
+      "sha": "0182433a44a6c4bf0a49d83c18765e9b129eed55afcf2de0c873065e48536127",
+      "checkedAt": "2026-12-15T02:33:49.906Z"
     },
     "opencode-observability": {
       "kind": "repo",
-      "checkedAt": "2026-12-07T20:07:43.795Z",
+      "checkedAt": "2026-12-15T02:33:50.357Z",
       "lastCommit": "988d525ba635a79cecee33dd1021dcaf2f25b170",
       "lastCommitAt": "2026-12-02T03:03:02Z"
     }
@@ -89,6 +89,12 @@
     },
     {
       "at": "2026-12-07T20:07:43.801Z",
+      "changed": true,
+      "noteworthy": 5,
+      "errors": 0
+    },
+    {
+      "at": "2026-12-15T02:33:50.365Z",
       "changed": true,
       "noteworthy": 5,
       "errors": 0
