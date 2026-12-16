@@ -721,21 +721,20 @@ Smaller, genuinely open items:
 
 - **The full edition, beyond CI.** A full desktop build is staged, packed, edition-checked and
   smoke-tested (`/api/org` unlinked, production-pinned), but linking a packaged app to a real org
-  end to end (the browser sign-in the collector opens, the loopback callback, the first upload)
-  has not been run on any platform. Two Org-panel limits are the standalone dashboard's, not the
-  shell's, and apply to `npx traceroost` too: `/api/org` replies once the action has finished, so
-  "Use a device code" never shows its code while it waits, and the "Browser didn't open?" fallback
-  never appears; and after a browser link succeeds the page's shim opens the (spent) sign-in URL
-  once more.
+  end to end (the collector's browser sign-in, the loopback callback, the first upload) has not
+  been run on any platform. Two Org-panel limits belong to the standalone dashboard and apply to
+  `npx traceroost` too: `/api/org` replies only once the action has finished, so "Use a device
+  code" never shows its code while it waits and the "Browser didn't open?" fallback never appears;
+  and after a browser link succeeds the page's shim opens the (spent) sign-in URL once more.
 
-- **Windows, beyond CI** ([what CI proves](#what-ci-proves)): code signing (the Azure Artifact
-  Signing account, profile and service-principal secrets exist, but signing is **paused** by the
-  owner's choice since 2026-10-26 with `TRACEROOST_WINDOWS_SIGNING=off`, after Azure began
-  answering `403 Forbidden`; releases attach the Windows builds unsigned until it is switched back
-  on; see [`WINDOWS_SIGNING.md`](../runbooks/WINDOWS_SIGNING.md)), a human check of the tray icon, menu
-  and close-to-tray on a real desktop, SmartScreen on a downloaded copy, the all-users install,
-  log-off with the app running, automatic updates, and a Microsoft Store listing. winget is
-  wired into releases but the first `microsoft/winget-pkgs` pull request has not been opened
+- **Windows, beyond CI** ([what CI proves](#what-ci-proves)): code signing is **paused**
+  (`TRACEROOST_WINDOWS_SIGNING=off`) by the owner's choice since 2026-10-26, after Azure Artifact
+  Signing began answering `403 Forbidden`. The account, profile and service-principal secrets
+  exist, and releases attach the Windows builds unsigned until signing is switched back on (see
+  [`WINDOWS_SIGNING.md`](../runbooks/WINDOWS_SIGNING.md)). Also open: a human check of the tray
+  icon, menu and close-to-tray on a real desktop, SmartScreen on a downloaded copy, the all-users
+  install, log-off with the app running, automatic updates, and a Microsoft Store listing. winget
+  is wired into releases but the first `microsoft/winget-pkgs` pull request has not been opened
   ([RELEASING.md → winget](../runbooks/RELEASING.md#winget)).
 - **Unverified in a GUI session:** clicking the window's close button (close-to-menu-bar), Dock
   reopen, the Launch at Login toggle actually registering a login item, sleep/wake, and how the
