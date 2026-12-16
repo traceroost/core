@@ -42,9 +42,9 @@ graph TB
         CL_LOGS["~/.claude/projects/**/*.jsonl"]
         CX_LOGS["~/.codex/sessions/**/*.jsonl"]
         CP_LOGS["~/.copilot/session-state/**/*.jsonl"]
-        CP_VS["workspaceStorage/{hash}/chatSessions/{uuid}.jsonl<br/>(delta log — newer VS Code-family Copilot Chat)"]
-        CP_JSON["workspaceStorage/{hash}/chatSessions/{uuid}.json<br/>(snapshot — older VS Code-family Copilot Chat)"]
-        OC_DB["~/.local/share/opencode/opencode.db<br/>(SQLite — WAL merged at read time)"]
+        CP_VS["workspaceStorage/{hash}/chatSessions/{uuid}.jsonl<br/>(delta log: newer VS Code-family Copilot Chat)"]
+        CP_JSON["workspaceStorage/{hash}/chatSessions/{uuid}.json<br/>(snapshot: older VS Code-family Copilot Chat)"]
+        OC_DB["~/.local/share/opencode/opencode.db<br/>(SQLite: WAL merged at read time)"]
         CU_LOGS["~/.cursor/projects/**/agent-transcripts/**/*.jsonl"]
     end
 
@@ -120,7 +120,7 @@ sequenceDiagram
     alt Port free
         COL-->>EXT: listening on :4318
     else EADDRINUSE
-        COL-->>EXT: error — detect owner (plugin/standalone/foreign)
+        COL-->>EXT: error: detect owner (plugin/standalone/foreign)
         EXT->>EXT: poll last-write.json every 3s<br/>reload DB snapshot on change
     end
     alt traceRoost.enableLogIngestion = true (default)
@@ -141,7 +141,7 @@ sequenceDiagram
         end
         EXT->>EXT: setInterval(logReader.scan, 30_000ms)
     end
-    par Auto-configure agents — only with the user's recorded yes (agentSetup in ~/.traceroost/config.json) and only when no standalone TraceRoost owns the data dir or OTLP port (serviceOwnership.ts, §12)
+    par Auto-configure agents: only with the user's recorded yes (agentSetup in ~/.traceroost/config.json) and only when no standalone TraceRoost owns the data dir or OTLP port (serviceOwnership.ts, §12)
         EXT->>CFG: autoConfigureCopilot(port, mode)
         EXT->>CFG: autoConfigureClaudeCode(port, mode)
         EXT->>CFG: autoConfigureCodex(port, mode)
@@ -185,7 +185,7 @@ flowchart TD
         CB --> DSH_CB[DashboardPanel<br/>300ms debounce + 10s heartbeat]
     end
 
-    subgraph LOGS["Log file / database path (disk) — see §4"]
+    subgraph LOGS["Log file / database path (disk): see §4"]
         LF["~/.claude · ~/.codex · ~/.copilot · ~/.cursor · ~/.gemini/antigravity-cli<br/>JSONL files<br/>~/.local/share/opencode/opencode.db · agy conversations/*.db (SQLite)"] --> LR[LogReader<br/>parseFile / scanOpenCode / scan]
         LR -- "enqueue(card)" --> WRITE
     end
@@ -270,6 +270,7 @@ Google's terminal agent `agy`. **No real capture has been checked**: the format 
 - **No database** (or no usage yet): no token counts, model `agy` (matches no rate, so cost is unknown, never $0), `SOURCE_RANK_PARTIAL`, LLM calls counted from planner steps.
 - **Tools:** each planner step's `tool_calls[]`: name and args, files from `view_file`/`write_to_file`/`replace_file_content`/`multi_replace_file_content`/`grep_search` argument keys. No result, error, call id or duration exists.
 - **Adapter health:** transcript lines classified by `type` (`adapters/antigravity/known.ts`); the `.db` schema fingerprint (sha256 over `sqlite_master.sql` + `user_version`) is the version: `1.0.7–1.0.10` for the one known fingerprint, else `agy-schema:<12 hex>`.
+- **Unconfirmed until a real capture exists:** that every conversation writes a brain transcript (and how far it lags the database mid-turn); the database's schema fingerprint for current agy releases (the only one on record is agy 1.0.7–1.0.10's); the step-type names, tool names and argument keys (`view_file` `AbsolutePath`, `write_to_file`/`replace_file_content` `TargetFile`, `grep_search`'s path key); that a model call's `step_indices` point at its planner step and its cache-read count excludes uncached input; the `gen_metadata` field numbers and the `-exp-b` / `-low|-medium|-high` model-name variants; whether subagents get their own conversation; and the Windows paths.
 
 ### Scan mechanics
 
@@ -277,10 +278,10 @@ Google's terminal agent `agy`. **No real capture has been checked**: the format 
 flowchart TD
     ACT[Extension activate] --> EN{traceRoost.enableLogIngestion?}
     EN -- false --> SKIP[Skip log ingestion]
-    EN -- true --> IMM[setImmediate — defer off activation stack]
+    EN -- true --> IMM[setImmediate: defer off activation stack]
     IMM --> COL[collectFileMeta<br/>Stat all session files → sort newest-first<br/>Build jsonlIds Set per chatSessions dir<br/>to skip .json files with .jsonl siblings]
-    COL --> FAST[Fast group — .jsonl + others<br/>batch=10, setTimeout 0 ms between batches]
-    COL --> SLOW[Slow group — .json snapshots avg 1.8 MB<br/>batch=2, setTimeout 50 ms between batches]
+    COL --> FAST[Fast group: .jsonl + others<br/>batch=10, setTimeout 0 ms between batches]
+    COL --> SLOW[Slow group: .json snapshots avg 1.8 MB<br/>batch=2, setTimeout 50 ms between batches]
     FAST --> WRI[DatabaseWriter.enqueue]
     SLOW --> WRI
     WRI --> DB[(SQLite)]
@@ -647,8 +648,8 @@ sequenceDiagram
     participant WV as Webview
 
     DASH->>REPO: listSessions()
-    REPO->>REA: listSessions() — historical from DB
-    REPO->>STO: getSpans() → summarizeSpans() — live window
+    REPO->>REA: listSessions(): historical from DB
+    REPO->>STO: getSpans() → summarizeSpans(): live window
     REPO-->>DASH: merged + sorted SessionSummaryCard[]
 
     DASH->>REPO: queryDailyStats({ since: 30d })
@@ -829,7 +830,7 @@ graph TD
         SIG_LIM[sessionLimit<br/>number, default 25]
         SIG_AGT[selectedAgentFilter<br/>AgentFilter, default all]
         SIG_LANG[languageFilter · dataSourceFilter<br/>initiatorFilter · outcomeFilter<br/>each default all]
-        SIG_WS[workspaceFilter<br/>WorkspaceFilter — repo name or hash, default empty]
+        SIG_WS[workspaceFilter<br/>WorkspaceFilter: repo name or hash, default empty]
         SIG_TAB[activeTab<br/>string, default sessions]
         SIG_TF[sessionTextFilter<br/>string]
         SIG_SK[sessionSortKey<br/>start_time · total_tokens · duration_ms · errors<br/>prompt · model · source · cost · workspace<br/>turns · outcome · signals · language · lines]
@@ -840,12 +841,12 @@ graph TD
     end
 
     subgraph Computed
-        COMP_AF[agentFilteredSessions<br/>computed — filter by source + workspace]
-        COMP_AWS[availableWorkspaces<br/>computed — unique workspace paths]
-        COMP_DISP[displaySessions<br/>computed — last N sessions]
-        COMP_RS[rangedSessions<br/>computed — time range + DB merge]
-        COMP_FS[filteredSessions<br/>computed — text filter + sort]
-        COMP_PRES[agentPresence<br/>computed — which agents active]
+        COMP_AF[agentFilteredSessions<br/>computed: filter by source + workspace]
+        COMP_AWS[availableWorkspaces<br/>computed: unique workspace paths]
+        COMP_DISP[displaySessions<br/>computed: last N sessions]
+        COMP_RS[rangedSessions<br/>computed: time range + DB merge]
+        COMP_FS[filteredSessions<br/>computed: text filter + sort]
+        COMP_PRES[agentPresence<br/>computed: which agents active]
     end
 
     SIG_SUM --> COMP_AF
@@ -893,29 +894,29 @@ Three tabs in the sticky tab bar: Traces (routing id `sessions`), Analytics, Adv
 graph LR
     APP[App.tsx<br/>sticky tab bar · time range picker<br/>agent filter pills · text filter] --> T1
 
-    T1[Sessions<br/>sortable table — all columns<br/>OTEL/Log source badge per row<br/>expand-in-place detail panel]
+    T1[Sessions<br/>sortable table: all columns<br/>OTEL/Log source badge per row<br/>expand-in-place detail panel]
     T1 --> D1[Overview sub-tab<br/>stat tiles · burn rate · InsightCards]
-    T1 --> D2[Waterfall sub-tab<br/>waterfall — LLM calls + tool calls<br/>lazy timeline · blob expand]
+    T1 --> D2[Waterfall sub-tab<br/>waterfall: LLM calls + tool calls<br/>lazy timeline · blob expand]
     T1 --> D3[Flow sub-tab<br/>turn-to-tool semantic graph<br/>canvas · lazy timelines]
     T1 --> D4[Tools sub-tab<br/>donut chart + call table]
     T1 --> D5[Files sub-tab<br/>files changed · open in editor<br/>one-shot/retry-rate summary<br/>git outcome banner + per-file badges]
 
     T2[Analytics, one view at a time<br/>Cost · Output<br/>Efficiency · Agents]
-    T2 --> A1[Cost per day — TimeBarChart stacked by agent<br/>headline vs previous period · cost table + CSV]
-    T2 --> A2[AgentCard per agent with data — stat tiles<br/>incl. One-shot rate and Lines +/− tiles]
-    T2 --> A3[Tokens per day — TimeBarChart<br/>input + output on one scale]
-    T2 --> A4[ContextGrowthChart — animated<br/>per-session spotlight · play/pause/speed]
-    T2 --> A5[CodeChangesChart — lines +/− per day or week<br/>files-changed line · agent-authored edits]
+    T2 --> A1[Cost per day: TimeBarChart stacked by agent<br/>headline vs previous period · cost table + CSV]
+    T2 --> A2[AgentCard per agent with data: stat tiles<br/>incl. One-shot rate and Lines +/− tiles]
+    T2 --> A3[Tokens per day: TimeBarChart<br/>input + output on one scale]
+    T2 --> A4[ContextGrowthChart: animated<br/>per-session spotlight · play/pause/speed]
+    T2 --> A5[CodeChangesChart: lines +/− per day or week<br/>files-changed line · agent-authored edits]
 
     T3[Advisor, one view at a time<br/>Recommendations · Instruction files<br/>Results]
     T4[Export<br/>full or redacted export<br/>format: JSON · CSV · Markdown]
     T5[Import<br/>preview + import a TraceRoost JSON export]
     T6[Help<br/>sticky TOC nav · glossary · OTEL setup]
 
-    BELL[Bell icon<br/>AlertsPanel — slide-in] --> S0[Active<br/>what's firing now · View trace → · Adjust threshold →]
+    BELL[Bell icon<br/>AlertsPanel: slide-in] --> S0[Active<br/>what's firing now · View trace → · Adjust threshold →]
     BELL --> S1[Configure<br/>configurable threshold alerts, incl. daily cost<br/>VS Code notification with View Alert + Copy Prompt]
     BELL --> S2[Automation<br/>loop breaker · turn wrap-up<br/>error cascade · context compaction]
-    GEAR[Gear icon<br/>ConfigPanel — slide-in<br/>ingestion toggles · agent setup · page size]
+    GEAR[Gear icon<br/>ConfigPanel: slide-in<br/>ingestion toggles · agent setup · page size]
 ```
 
 **Chart data isolation:** Analytics charts bin or re-sort `filteredSessions` by time themselves (cost and tokens per day, `costTrend.ts`; `ContextGrowthChart`), so the Traces table sort key has no effect on them.
@@ -939,7 +940,7 @@ sequenceDiagram
     WV->>EXT: {type:'loadSessionDetail', sessionId}
     EXT->>WV: {type:'sessionDetail', sessionId, timeline}
 
-    Note over EXT,WV: No blob message exists — see §9, lazy timeline loading
+    Note over EXT,WV: No blob message exists: see §9, lazy timeline loading
 
     Note over EXT,WV: Git outcome (on-demand, cached per panel lifetime)
     WV->>EXT: {type:'getGitOutcome', sessionId, workspace, filesChanged, startTime, endTime}
@@ -1028,7 +1029,7 @@ TraceRoost's value, and record a no.
 flowchart TD
     ACT[Extension activate] --> PAR[Run in parallel]
 
-    PAR --> CP_CFG[autoConfigureCopilot<br/>VS Code global settings API<br/>standalone: autoConfigureCopilotStandalone writes every<br/>VS Code-family editor's settings.json — vscodeFamilyIdes.ts]
+    PAR --> CP_CFG[autoConfigureCopilot<br/>VS Code global settings API<br/>standalone: autoConfigureCopilotStandalone writes every<br/>VS Code-family editor's settings.json: vscodeFamilyIdes.ts]
     PAR --> CC_CFG[autoConfigureClaudeCode<br/>~/.claude/settings.json]
     PAR --> CX_CFG[autoConfigureCodex<br/>~/.codex/config.toml]
 
@@ -1229,7 +1230,7 @@ build is still attached to the release under its plain name. See `desktop/README
 
 ```mermaid
 graph LR
-    TSC1["tsc --noEmit<br/>tsconfig.json — checks src/"] --> TC_ONLY[Type errors only<br/>No output]
+    TSC1["tsc --noEmit<br/>tsconfig.json: checks src/"] --> TC_ONLY[Type errors only<br/>No output]
     TSC2["tsc --noEmit -p media/tsconfig.json<br/>checks media/src/"] --> TC_ONLY
     TSC3["tsc --noEmit -p standalone/tsconfig.json<br/>checks standalone/"] --> TC_ONLY
     ESB[esbuild.js] --> BUNDLES[Bundles output<br/>No type checking]
@@ -1388,14 +1389,11 @@ directories, and they are MIT-licensed like the rest of the tool.
 | `src/turnover/cached.ts` | `computeTurnover` behind a "recompute only when HEAD, the date or the local sessions moved" rule wired to SQLite |
 | `src/database/turnoverRepository.ts` | One row per repo; recompute skipped when `HEAD` is unmoved |
 
-There was previously a dedicated free **Outcomes** dashboard tab (`media/src/cloud/tabs/Outcomes.tsx`)
-surfacing this engine's output directly, billed as the free tier's activation event. It was retired
-in commit `0ee7842` in favor of folding outcome signal (merged/committed/abandoned, per-file) inline
-into the Traces tab's Files sub-tab; see §10's tab overview, "git outcome banner + per-file
-badges." Its report-assembly file, `src/cloud/turnover/localReport.ts` (as the path was then), had no other caller and was
-removed with it. The attribution/turnover engine itself is unaffected by that retirement and is
-still free, local, and single-developer with no network path, reachable today via
-`traceroost cohort` (§15's "the hand-off", `standalone/local/cohortCli.ts`), not via a dashboard tab.
+There is no dedicated Outcomes dashboard tab. Outcome signal (merged/committed/abandoned, per-file) is
+shown inline in the Traces tab's Files sub-tab; see §10's tab overview, "git outcome banner + per-file
+badges." The attribution/turnover engine is free, local and single-developer with no network path, and
+is reached through `traceroost cohort` (§15's "the hand-off", `standalone/local/cohortCli.ts`), not
+through a dashboard tab.
 
 Confidence is the honest part: **certain** (trailer, or a session lists the file and the commit
 lands in that session's own span), **probable** (session lists the file, commit within the
@@ -1425,41 +1423,41 @@ traceroost/
 │   ├── pricing.ts                # Extension-host pricing: lookupRates, calcTokenCostUsd
 │   ├── sidebarPanel.ts           # Sidebar webview
 │   ├── dashboardPanel.ts         # Full dashboard webview, message protocol, alert notifications
-│   ├── mcpServer.ts              # MCP server — exposes session history to Claude Code / MCP clients
+│   ├── mcpServer.ts              # MCP server: exposes session history to Claude Code / MCP clients
 │   ├── autoConfig.ts             # Copilot VS Code settings
 │   ├── autoConfigNode.ts         # Claude/Codex file-based config + Copilot settings.json for every VS Code-family editor; removal counterparts
 │   ├── agentSetupConsent.ts      # The agent-setup yes/no (`agentSetup` in ~/.traceroost/config.json), shared by every TraceRoost on the machine
-│   ├── agentSetupRemoval.ts      # Remove agent setup — takes out only what setup added, per file
+│   ├── agentSetupRemoval.ts      # Remove agent setup: takes out only what setup added, per file
 │   ├── agentSetupText.ts         # The setup question's wording, Node-free so the dashboard banner shows the same words
 │   ├── serviceOwnership.ts       # Who may write agent settings when the extension and a standalone server both run (the service wins)
 │   ├── ownerGate.ts              # Which parts of the extension a VS Code window runs, from what it knows of the shared database (pure)
 │   ├── vscodeFamilyIdes.ts       # App-directory names for VS Code-family IDEs (Copilot Chat log discovery)
 │   ├── exportData.ts             # JSON export helpers
 │   ├── exportFormats.ts          # CSV + Markdown export serialization
-│   ├── gitOutcome.ts             # On-demand git-outcome classification (merged/committed/abandoned — shown as Uncommitted — /ambiguous)
-│   ├── oneShotRate.ts            # One-shot / retry-rate metric — per-file edit-count aggregation
-│   ├── logReader.ts              # LogReader — local log ingestion (Claude/Codex/Copilot CLI/Copilot Chat JSONL+JSON/OpenCode SQLite/Cursor CLI JSONL/Antigravity JSONL+SQLite)
+│   ├── gitOutcome.ts             # On-demand git-outcome classification (merged, committed, abandoned or ambiguous; abandoned shows as Uncommitted)
+│   ├── oneShotRate.ts            # One-shot / retry-rate metric: per-file edit-count aggregation
+│   ├── logReader.ts              # LogReader: local log ingestion (Claude/Codex/Copilot CLI/Copilot Chat JSONL+JSON/OpenCode SQLite/Cursor CLI JSONL/Antigravity JSONL+SQLite)
 │   ├── logFileState.ts           # Per-file parse state (LOG_FILE_STATE_VERSION) so activation doesn't re-parse every historical log
-│   ├── historyReadiness.ts       # "Store is complete" gate the trace manifest waits on — true once a historical log pass completed
+│   ├── historyReadiness.ts       # "Store is complete" gate the trace manifest waits on: true once a historical log pass completed
 │   ├── traceHorizon.ts           # Evidence horizon of a host's trace store (earliest instant it still holds every trace)
 │   ├── otlpIngest.ts             # OTLP span/log/metric parsing + Codex cross-payload state, shared by the collector and the standalone server
-│   ├── sessionForwarder.ts       # Forward a changed session's rollup to Cloud — no-op unless linked (live OTLP update, periodic log scan)
-│   ├── editStats.ts              # Agent-authored change size (files changed, lines +/−) from the agent's own edit/write calls — not git
-│   ├── language.ts               # Per-session language allowlist + derivation — byte-identical copy of media/src/language.ts
+│   ├── sessionForwarder.ts       # Forward a changed session's rollup to Cloud: no-op unless linked (live OTLP update, periodic log scan)
+│   ├── editStats.ts              # Agent-authored change size (files changed, lines +/−) from the agent's own edit/write calls: not git
+│   ├── language.ts               # Per-session language allowlist + derivation: byte-identical copy of media/src/language.ts
 │   ├── signalEvidence.ts         # Per-step evidence a LoopSignal carries (steps, trigger) so the waterfall can highlight them
 │   ├── fsAtomic.ts               # Crash-safe file replacement (tmp + rename) for every on-disk store
 │   ├── logLevel.ts               # TRACEROOST_LOG_LEVEL (info | debug), read on every call
-│   ├── workspacePath.ts          # "Is this workspace the repo root or inside it" — path-segment aware, so /repo-old never matches /repo
+│   ├── workspacePath.ts          # "Is this workspace the repo root or inside it": path-segment aware, so /repo-old never matches /repo
 │   ├── loopDetector.ts           # Loop signal detection; shares getFileEditCounts with oneShotRate.ts
-│   ├── instructionAdvisor.ts     # Advisor tab analysis — hot files, loop patterns, high turn counts
+│   ├── instructionAdvisor.ts     # Advisor tab analysis: hot files, loop patterns, high turn counts
 │   ├── instructionEffectiveness.ts # Before/after baseline metrics for applied instruction suggestions
 │   ├── instructionFiles.ts       # Detects/reads/writes CLAUDE.md, copilot-instructions.md, AGENTS.md, .cursor/rules/traceroost.mdc
 │   ├── serviceConfig.ts          # Background-service config file + launchd/systemd/Windows-task generators (pure, tested)
 │   ├── httpSecurity.ts           # Shared hardening for the 3 standalone servers (UI/OTLP/MCP): Host-header validation (anti-DNS-rebinding) + bearer-token auth
 │   ├── portResolver.ts           # Requested-vs-actually-bound port tracking so no consumer (auto-configure, dashboard URL, MCP endpoint) points at a dead port
-│   ├── repoRemote.ts             # Local-only GitHub remote lookup for the Sessions repo-column tooltip — never sent to TraceRoost Cloud
-│   ├── sessionRiskSignals.ts     # Post-hoc, on-demand risk detectors (session detail view) — malfunction patterns visible only once a session is complete
-│   ├── automationEngine.ts       # Server-side port of Automation's threshold evaluation for MCP tools — hand-kept in sync with media/src/tabs/Automation.tsx's own copy
+│   ├── repoRemote.ts             # Local-only GitHub remote lookup for the Sessions repo-column tooltip: never sent to TraceRoost Cloud
+│   ├── sessionRiskSignals.ts     # Post-hoc, on-demand risk detectors (session detail view): malfunction patterns visible only once a session is complete
+│   ├── automationEngine.ts       # Server-side port of Automation's threshold evaluation for MCP tools: hand-kept in sync with media/src/tabs/Automation.tsx's own copy
 │   ├── claudeUsageLines.ts       # Selects whole cumulative usage snapshots from growing Claude Code output lines
 │   ├── claudeConversation.ts     # Merge a turn's OTEL + log cards by key, higher source rank wins (standalone server; the DB writer applies the same rule)
 │   ├── claudeTurns.ts            # Claude transcript → turns (one per promptId), shared by the log reader and the OTEL join
@@ -1468,40 +1466,40 @@ traceroost/
 │   ├── traceIdentity.ts          # Canonical trace keys (toUuid), derived keys, source ranks
 │   ├── actionLog.ts              # Persistent record of every shell command TraceRoost runs (header action-log button)
 │   ├── repoKey.ts                # Repo hash from the clone's root commit (Traces table Repo (ID) column; HMAC primitives for cloud/)
-│   ├── suggestionRules.ts        # Instruction-suggestion rules — byte-identical copy of media/src/suggestionRules.ts (test-enforced)
+│   ├── suggestionRules.ts        # Instruction-suggestion rules: byte-identical copy of media/src/suggestionRules.ts (test-enforced)
 │   ├── webviewHtml.ts            # CSP nonce + shared webview HTML helpers
 │   ├── webviewSessionSync.ts     # Revision-checked delta protocol for posting sessions to the dashboard webview
 │   ├── edition.ts                # NOT_AVAILABLE_IN_CORE message
 │   ├── planUsage/                # Claude Pro/Max + ChatGPT plan-limit readings (Codex rollouts, ~/.claude.json cache) → PlanUsageSnapshot
 │   ├── types.ts                  # Shared extension-host types
 │   ├── reconcile/
-│   │   ├── reconciliationService.ts # Trace-outcome reconciliation (live reconciliation) — in-flight dedup over GitOutcomeRepository, not a long-lived cache
+│   │   ├── reconciliationService.ts # Trace-outcome reconciliation (live reconciliation): in-flight dedup over GitOutcomeRepository, not a long-lived cache
 │   │   ├── backgroundWatcher.ts  # Debounced fs.watch + fallback-poll orchestrator driving reconciliationService
 │   │   ├── keyedDebouncer.ts     # Per-key debounce with a max wait, coalescing bursts of updates for one session
-│   │   └── payloadHash.ts        # Content hash of a session's built rollup — detects any change worth re-forwarding
+│   │   └── payloadHash.ts        # Content hash of a session's built rollup: detects any change worth re-forwarding
 │   ├── database/
-│   │   ├── schema.ts             # SCHEMA_SQL — CREATE TABLE statements + indexes
-│   │   ├── db.ts                 # TraceRoostDb — open, migrate, save, dispose
-│   │   ├── writer.ts             # DatabaseWriter — enqueue/drain, source precedence, blob writes, cost_usd
-│   │   ├── reader.ts             # DatabaseReader — list, search, analytics, burn rate, blobs, trace keys in a window
+│   │   ├── schema.ts             # SCHEMA_SQL: CREATE TABLE statements + indexes
+│   │   ├── db.ts                 # TraceRoostDb: open, migrate, save, dispose
+│   │   ├── writer.ts             # DatabaseWriter: enqueue/drain, source precedence, blob writes, cost_usd
+│   │   ├── reader.ts             # DatabaseReader: list, search, analytics, burn rate, blobs, trace keys in a window
 │   │   ├── migration.ts          # migrateGlobalStateToSqlite (one-time)
-│   │   ├── traceStore.ts         # TRACE_STORE_VERSION — drops and rebuilds a trace store older than it
-│   │   ├── retention.ts          # runRetention — DELETE old sessions + blob eviction
+│   │   ├── traceStore.ts         # TRACE_STORE_VERSION: drops and rebuilds a trace store older than it
+│   │   ├── retention.ts          # runRetention: DELETE old sessions + blob eviction
 │   │   ├── instructionRepository.ts # Applied/dismissed instruction-suggestion records
 │   │   ├── gitOutcomeRepository.ts # SQLite cache for per-session git-outcome classification; invalidated by cache key, not TTL
-│   │   ├── fileBlameRepository.ts # SQLite cache for per-file blame — re-blamed only when a file's blob sha changes
-│   │   ├── traceRevisionRepository.ts # Canonical trace revisions (live reconciliation) — advances only on a real outcome change
-│   │   ├── outcomeKeyRepository.ts # What each session's git-outcome cache key was built from — lets reconcile skip `git log`
+│   │   ├── fileBlameRepository.ts # SQLite cache for per-file blame: re-blamed only when a file's blob sha changes
+│   │   ├── traceRevisionRepository.ts # Canonical trace revisions (live reconciliation): advances only on a real outcome change
+│   │   ├── outcomeKeyRepository.ts # What each session's git-outcome cache key was built from: lets reconcile skip `git log`
 │   │   ├── attributionRepository.ts / turnoverRepository.ts # Caches for the attribution/turnover engines (§15)
-│   │   ├── sessionsVersion.ts    # Write counter for the sessions table — cheap staleness check for SessionRepository's memo
+│   │   ├── sessionsVersion.ts    # Write counter for the sessions table: cheap staleness check for SessionRepository's memo
 │   │   ├── schemaEvolution.ts    # Adds missing columns in place for both SQLite stores (CREATE TABLE IF NOT EXISTS never does)
 │   │   ├── claudeJoinRepository.ts # Persisted Claude OTEL↔transcript join decisions (`claude_join`)
 │   │   └── types.ts              # Shared DB types
-│   ├── attribution/              # Free, local commit attribution — git + session records, no network (§15)
+│   ├── attribution/              # Free, local commit attribution: git + session records, no network (§15)
 │   ├── turnover/                 # Free, local cohort/survival engine built on attribution/ (§15)
-│   ├── cloud/                    # TraceRoost Cloud client — org link (org/) + upload (forward/); BSL, see NOTICE.md; module map in §15
+│   ├── cloud/                    # TraceRoost Cloud client: org link (org/) + upload (forward/); BSL, see NOTICE.md; module map in §15
 │   ├── cloudBridge.ts            # The one seam to cloud/ (interface + full impl via cloud/bridge.ts); §14 Editions
-│   ├── cloudBridge.core.ts       # Core edition's inert CloudBridge — swapped in by `esbuild.js --edition=core`
+│   ├── cloudBridge.core.ts       # Core edition's inert CloudBridge: swapped in by `esbuild.js --edition=core`
 │   ├── summarizers/
 │   │   ├── claude.ts             # Claude Code session builder
 │   │   ├── copilot.ts            # Copilot session builder
@@ -1513,12 +1511,12 @@ traceroost/
 │                                 #   suites run inside a real VS Code by tests/e2e/vscode/run.mjs
 ├── media/
 │   ├── src/
-│   │   ├── dashboard.tsx         # Entry point — mounts App into the webview DOM
+│   │   ├── dashboard.tsx         # Entry point: mounts App into the webview DOM
 │   │   ├── App.tsx               # Preact root, message handler, tab router, sticky tab bar, header icons
 │   │   │                         #   (bell · action log · gear ConfigPanel · $ Pricing · suggest · Help; Org/update where applicable)
 │   │   ├── state.ts              # Signals: sessions, timelines, analytics, filters, sort, time range, gitOutcomes, riskSignals, panels
-│   │   ├── AlertsPanel.tsx       # Bell's slide-in Alerts panel — Active · Configure (Alerts.tsx) · Automation (Automation.tsx)
-│   │   ├── dialogStack.ts        # The open drawers, topmost last — only the topmost traps Tab / closes on Escape
+│   │   ├── AlertsPanel.tsx       # Bell's slide-in Alerts panel: Active · Configure (Alerts.tsx) · Automation (Automation.tsx)
+│   │   ├── dialogStack.ts        # The open drawers, topmost last: only the topmost traps Tab / closes on Escape
 │   │   ├── a11y.ts               # prefersReducedMotion, useDialog
 │   │   ├── agentColors.ts        # One VS Code chart colour per agent, everywhere (pills, dots, charts, Flow, sidebar)
 │   │   ├── agentSetupText.ts     # Mirror of src/agentSetupText.ts for the dashboard's agent-setup banner
@@ -1531,16 +1529,16 @@ traceroost/
 │   │   ├── utils.ts              # Formatting helpers, agent colors, session labels
 │   │   ├── agentProfiles.ts      # Per-agent alert/automation thresholds incl. daily cost (localStorage)
 │   │   ├── AgentThresholdInputs.tsx  # Reusable form input components for threshold editing
-│   │   ├── signalFormulas.ts     # Hand-copied mirror of src/loopDetector.ts's SIGNAL_FORMULAS — webview can't import from src/, kept in sync by hand
+│   │   ├── signalFormulas.ts     # Hand-copied mirror of src/loopDetector.ts's SIGNAL_FORMULAS: webview can't import from src/, kept in sync by hand
 │   │   ├── signalIcons.tsx       # Loop-signal glyphs shared by Sessions' Signals column and Insights' Recommendations tab
-│   │   ├── hash.ts               # formatTraceIdHash — zero-dependency leaf module, avoids a state.ts/utils.ts import cycle
+│   │   ├── hash.ts               # formatTraceIdHash: zero-dependency leaf module, avoids a state.ts/utils.ts import cycle
 │   │   ├── costSavingActions.ts  # Aggregates loop-signal/hot-file/cache-rate signals into one ranked "how to save money" list
-│   │   ├── BrandMark.tsx         # Inline brand mark SVG (currentColor) — mirrors media/brand/mark-currentcolor.svg
+│   │   ├── BrandMark.tsx         # Inline brand mark SVG (currentColor): mirrors media/brand/mark-currentcolor.svg
 │   │   ├── Wordmark.tsx          # "traceroost" wordmark as real text, not SVG, for crispness at small sizes
 │   │   ├── sidebarWebview.ts     # Sidebar JS (no JSX)
 │   │   ├── ViewNav.tsx           # Left-hand view menu for Analytics and Advisor (one view at a time, same ids as cloud's ?view=)
 │   │   ├── planUsage.ts          # Plan-limit snapshot (mirrors src/planUsage/) + the "no data, no UI" render rules
-│   │   ├── suggestionRules.ts    # Instruction-suggestion rules — byte-identical copy of src/suggestionRules.ts
+│   │   ├── suggestionRules.ts    # Instruction-suggestion rules: byte-identical copy of src/suggestionRules.ts
 │   │   ├── suggest.ts            # Header "Make a suggestion" link URL (public Cloud /suggest page; both editions)
 │   │   ├── cloudInfo.ts          # TraceRoost Cloud pricing-page URL (core's only Cloud mention; both editions)
 │   │   ├── orgPanel.ts           # The webview's one seam to the Org panel (cloud/panels/OrgPanel.tsx)
@@ -1569,9 +1567,9 @@ traceroost/
 │   │       ├── PlanLimits.tsx    # Analytics' PLAN LIMITS section (5-hour / weekly plan windows)
 │   │       ├── languageBreakdown.ts # BY LANGUAGE cut + agent-authored change-size totals (traces without line data never count as 0)
 │   │       ├── GettingStarted.tsx # "Nothing recorded yet" empty state's next steps, shared by Traces and Analytics
-│   │       ├── CloudNote.tsx     # Cloud note in Export/Import/Analytics — full: opens the Org panel; core: links to Cloud's pricing page
+│   │       ├── CloudNote.tsx     # Cloud note in Export/Import/Analytics: full: opens the Org panel; core: links to Cloud's pricing page
 │   │       ├── outcomeTrend.ts   # Day/week binning (dayBins) for OUTCOME & TOKEN SPEND OVER TIME
-│   │       ├── codeChanges.ts    # CODE CHANGES OVER TIME bins — agent-authored lines/files, traces without line data excluded
+│   │       ├── codeChanges.ts    # CODE CHANGES OVER TIME bins: agent-authored lines/files, traces without line data excluded
 │   │       ├── Insights.tsx      # InsightCard component + generateInsights; clipboard copy icon
 │   │       ├── Cost.tsx          # fmtUsd re-export
 │   │       ├── TimeBarChart.tsx  # Stacked bars over time, one axis (Cost: cost and tokens per day)
@@ -1583,29 +1581,29 @@ traceroost/
 │   │       ├── Patterns.tsx      # Advisor tab views: Recommendations (how to spend less + instruction suggestions) · Instruction files · Results
 │   │       ├── Efficiency.tsx    # Efficiency map and hot files (Analytics › Efficiency)
 │   │       ├── Instructions.tsx  # Instruction-file suggestion cards (apply/dismiss) used by Patterns
-│   │       ├── Import.tsx        # Import drawer — preview + import a TraceRoost JSON export
+│   │       ├── Import.tsx        # Import drawer: preview + import a TraceRoost JSON export
 │   │       ├── Alerts.tsx        # Alert config UI (incl. daily cost threshold), checkAlerts, AlertNotification type
 │   │       ├── Automation.tsx    # Automation config UI, checkAutomations, prompt building
 │   │       ├── Settings.tsx      # Theme (standalone), page size, OTEL/log ingestion toggles + Clear All Data, MCP toggle, Configure OTEL (in gear-icon ConfigPanel)
 │   │       ├── IngestionNote.tsx # Shared OTEL-vs-log-richness callout used by Help/Settings
-│   │       ├── Export.tsx        # Full or redacted export UI — format: JSON · CSV · Markdown
-│   │       ├── Pricing.tsx       # Rate tables behind the header's $ icon — reads from ../pricing and the Org panel's cloud rates
-│   │       └── Help.tsx          # Sticky TOC nav, setup, signal/alert/automation reference, MCP setup, glossary (Privacy section full edition only; Cloud section in both — core's is a pricing-page link)
+│   │       ├── Export.tsx        # Full or redacted export UI: format: JSON · CSV · Markdown
+│   │       ├── Pricing.tsx       # Rate tables behind the header's $ icon: reads from ../pricing and the Org panel's cloud rates
+│   │       └── Help.tsx          # Sticky TOC nav, setup, signal/alert/automation reference, MCP setup, glossary (Privacy section full edition only; Cloud section in both: core's is a pricing-page link)
 │   ├── dashboard.js              # Compiled Preact bundle
 │   ├── dashboard.css             # Compiled styles
 │   └── sidebar.js                # Compiled sidebar script
 ├── standalone/
 │   ├── server.ts                 # Standalone HTTP server (no VS Code)
-│   ├── cli.ts                    # npx entrypoint: `traceroost` — dispatches `service`, `agents`, `org`,
+│   ├── cli.ts                    # npx entrypoint: `traceroost`: dispatches `service`, `agents`, `org`,
 │   │                              #   `find`/`trace`/`patterns`, `advise`/`cluster`, `cohort`,
 │   │                              #   `--explain-payload`; no args (or flags only) starts the server;
 │   │                              #   any other word prints usage and exits 1
 │   ├── cliArgs.ts                # Pure half of that dispatch: usage text per edition, what a flag-led argument list means
-│   ├── agentsCli.ts              # `traceroost agents <setup|remove>` — the agent-setup answer from a terminal
+│   ├── agentsCli.ts              # `traceroost agents <setup|remove>`: the agent-setup answer from a terminal
 │   ├── autoConfigLog.ts          # What the server prints after auto-configuring the three agents
-│   ├── dataDirLock.ts            # One server per data dir: <dataDir>/server.lock (O_EXCL, heartbeat, takeover rules — §13)
+│   ├── dataDirLock.ts            # One server per data dir: <dataDir>/server.lock (O_EXCL, heartbeat, takeover rules: §13)
 │   ├── openBrowser.ts            # shouldAutoOpen (TTY, SSH, display, --no-open) + openInBrowser
-│   ├── dashboardHtml.ts          # The dashboard page's HTML shell served at `/` (DashboardHtmlVars — no server state in the template)
+│   ├── dashboardHtml.ts          # The dashboard page's HTML shell served at `/` (DashboardHtmlVars: no server state in the template)
 │   ├── dashboardCsp.ts           # Content-Security-Policy for that page
 │   ├── dashboardPort.ts          # Settings → Dashboard port: moving the UI port while the server runs
 │   ├── sessionRetention.ts       # Retention for the server's in-memory log-sourced cards (sessionRetentionDays)
@@ -1616,10 +1614,10 @@ traceroost/
 │   ├── revisionForwardBatcher.ts # Batches reconciliation results into cloud forwards (extension.ts's pendingRevisions twin)
 │   ├── ownerChannel.ts           # Private pipe the desktop app uses to ask its spawned collector to shut down cleanly
 │   ├── requestBody.ts / requestGuards.ts / pathGuard.ts  # Bounded body reads (413), pure request guards, strict path containment
-│   ├── local/                    # Free, local-only CLI analysis — no cloud imports (MIT)
+│   ├── local/                    # Free, local-only CLI analysis: no cloud imports (MIT)
 │   │   ├── sessionLoader.ts      # Loads recorded sessions without starting the server
 │   │   ├── traceCli.ts / patternsCli.ts / findCli.ts  # `trace`, `patterns`, `find`
-│   │   ├── cohortCli.ts          # `cohort` — the turnover engine (src/turnover/) on the CLI
+│   │   ├── cohortCli.ts          # `cohort`: the turnover engine (src/turnover/) on the CLI
 │   │   ├── adviseCli.ts          # `advise --list|--apply`
 │   │   └── repoResolve.ts        # `--repo <name|hash>`; hash resolution is injected from cloud/
 │   ├── cliCloud.ts               # CLI seam to cloud/ (core stub: cliCloud.core.ts)
@@ -1640,7 +1638,7 @@ traceroost/
 │       ├── macos.ts              # launchd install/uninstall/start/stop/restart
 │       ├── linux.ts              # systemd --user install/uninstall/start/stop/restart
 │       └── windows.ts            # Scheduled Task install/uninstall/start/stop/restart
-├── desktop/                      # Electron menu-bar/tray app (own npm project; ships the collector in the release's edition — §14)
+├── desktop/                      # Electron menu-bar/tray app (own npm project; ships the collector in the release's edition: §14)
 │   ├── src/main.ts               # Main process: window, tray (tray*.ts), collector supervision (collector.ts, handshake.ts, backoff.ts), autostart, prefs
 │   ├── esbuild.mjs               # Bundles src/main.ts → out/main.js (electron external)
 │   ├── electron-builder.cjs      # DMG / deb / AppImage / NSIS packaging; macOS + Windows signing decided from the environment

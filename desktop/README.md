@@ -69,7 +69,7 @@ binary into plain Node. `env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electro
 ```sh
 cd desktop
 pnpm run pack        # arm64 + x64: dist/TraceRoost-<version>-mac-{arm64,x64}.dmg + SHA256SUMS
-pnpm run pack:host   # this machine's architecture only — quicker while iterating
+pnpm run pack:host   # this machine's architecture only: quicker while iterating
 pnpm run smoke       # launch the packaged app for this architecture and check it end to end
 ```
 
@@ -294,7 +294,7 @@ service for you.
 
 ```sh
 sha256sum -c TraceRoost-desktop-<v>-SHA256SUMS --ignore-missing
-minisign -Vm TraceRoost-desktop-<v>-SHA256SUMS -P <public key>      # once releases are signed — see below
+minisign -Vm TraceRoost-desktop-<v>-SHA256SUMS -P <public key>      # once releases are signed: see below
 ```
 
 The checksums file is the Linux integrity story: there is no package signature until an APT repository
@@ -557,8 +557,8 @@ runs exactly what its SIGTERM handler runs: save `spans.json` and the outcomes c
 data-dir lock, exit 0 ([`standalone/ownerChannel.ts`](../standalone/ownerChannel.ts),
 [`src/collector.ts`](src/collector.ts)). The app waits up to 10 seconds for that, and only then
 kills it. This exists because Windows has no SIGTERM (`child.kill()` there is TerminateProcess,
-which runs no handler, and is why owned mode used to be refused on Windows), but one path everywhere
-is simpler than two, and SIGTERM and Ctrl-C still work on the collector exactly as before.
+which runs no handler), and one path everywhere is simpler than two. SIGTERM and Ctrl-C still work
+on the collector.
 
 Why a pipe and not an HTTP endpoint: the channel is a pipe the app creates and only its child
 inherits (a socketpair on macOS and Linux; on Windows a single-instance named pipe that is already

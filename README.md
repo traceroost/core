@@ -92,10 +92,10 @@ Manage it later with `traceroost service status`, `service stop`, `service unins
 - **Log file ingestion:** Reads local log files and databases written automatically by each agent as a zero-config fallback (including JSONL logs for Claude Code, Codex, Copilot, Cursor CLI and Antigravity, and OpenCode's and Antigravity's SQLite databases), backfilling history when OTel isn't configured (VS Code-family IDEs and native process only)
 - **Traces Table:** Drill into any trace: expand a row to see a full span waterfall, turn-to-tool flow graph, tool distribution chart, and modified files, all without leaving the trace list. Filter by agent, language, repo, git outcome, data source, initiator, time range or text; the agent pills and language list offer only what your traces contain, and changing the sort returns to page 1
 - **Files Changed:** The Files sub-tab tracks every file created or modified by a trace, organized with inline before/after diffs. A git-outcome banner then classifies each file as Merged (reached the trunk branch), Committed, or still Uncommitted by comparing against local git history after the fact. It answers "did this trace's changes actually survive?" The same verdict drives the Traces table's **Out** column and Outcome filter (VS Code extension and native process; not available in Docker mode, the same host git-repo access limitation as log file ingestion)
-- **Language & Change Size:** Each trace gets a primary (and, when it touched more than one, secondary) programming language from a fixed list (TypeScript, JavaScript, Python, Go, Rust, Java, C#, C/C++, Ruby, PHP, Swift, Kotlin, Dart, Shell, SQL, HTML and CSS, plus Other code, e.g. PowerShell, Scala, Lua), derived from the extensions of the files the agent read and changed (each distinct file counted once; Vue/Svelte components count as TypeScript when the trace touched TypeScript, else JavaScript). A trace that touched no code file is named by the kind of file it did touch instead: Docs, Config (including lockfiles), Data or Assets; No code means it touched only files of no recognised kind, and No files means it read or changed no file at all (shown blank in the Lang column). Alongside it, the agent's own change size: files changed and lines added/removed by its edit and write tool calls (agent-authored edits, not git stats; every file counts here, code or not). Shown as the Traces table's **Lang** and **Changes** columns and in the expanded trace, filterable with the **Language** filter, broken down in Analytics, and included in exports. Traces stored before this existed show "—"
+- **Language & Change Size:** Each trace gets a primary language (and a secondary one when it touched more than one) from a fixed list (TypeScript, JavaScript, Python, Go, Rust, Java, C#, C/C++, Ruby, PHP, Swift, Kotlin, Dart, Shell, SQL, HTML and CSS, plus Other code, e.g. PowerShell, Scala, Lua), taken from the extensions of the files the agent read and changed, each distinct file counted once (Vue/Svelte components count as TypeScript when the trace touched TypeScript, else JavaScript). A trace that touched no code file is named by the kind of file it did touch: Docs, Config (including lockfiles), Data or Assets. No code means only files of no recognised kind; No files means no file at all (shown blank in the Lang column). Change size is the agent's own, not git stats: files changed and lines added/removed by its edit and write tool calls. Shown as the Traces table's **Lang** and **Changes** columns and in the expanded trace, filterable by **Language**, broken down in Analytics, and included in exports. Traces stored before this existed show "—"
 - **One-shot / Retry Rate:** Tracks what fraction of edited files reached their final state in a single edit pass vs. needed retries, per trace (Files sub-tab) and aggregated per-agent in Analytics, as a proxy for correction effort
-- **Analytics:** What happened across the active time range, one view at a time from a left menu. **Cost:** estimated cost per day stacked by agent (with the total and cost per trace compared to the period before) and a day-by-agent cost table, tokens per day, and plan limits at the bottom when you turn them on. **Output:** outcome & token spend over time (tokens stacked by merged / committed / uncommitted), code changes over time (lines added/removed and files changed by the agent's own edits, not git stats; traces without line data are left out and counted in a note), and a by-language table (files and lines changed by the agent, then traces, cost, tokens and lines +/− per primary language). **Efficiency:** an efficiency map (cost vs. turns, colored by cache hit rate), hot files ranked by access frequency and context growth. **Agents:** a side-by-side comparison of Copilot, Claude, Codex, OpenCode, Cursor CLI and Antigravity (token totals, cache rates, TTFT, lines changed, one-shot rate and top tools)
-- **Advisor:** What to change and whether it worked, in three views. **Recommendations:** a "How to spend less" list ranking the biggest savings, plus project-scoped suggestions for improving your agent instruction file (CLAUDE.md, AGENTS.md, or similar): detects hot files the agent rediscovers every trace, loop patterns, high turn-count trends, and scope problems. Each suggestion includes ready-to-copy instruction text and an inquiry prompt you can paste directly into your agent. **Instruction files:** which instruction files each repo has for the agents working in it. **Results:** whether each suggestion you applied worked, comparing the repo's traces before and after it per trace (turns, cost, cache reuse, signals, errors, work landed), and (with Show plan limits on) peak weekly usage with each applied suggestion marked. Suggestions are worked out per repo and Apply appends them to the instruction file you pick (CLAUDE.md, .github/copilot-instructions.md, AGENTS.md for Codex/OpenCode/Cursor CLI/Antigravity, or a `.cursor/rules/traceroost.mdc` Cursor rule): in VS Code for the open folder, in standalone/npx mode for every repo in your traces, grouped by repo.
+- **Analytics:** What happened across the active time range, one view at a time from a left menu. **Cost:** estimated cost per day stacked by agent (the total and cost per trace against the previous period), a day-by-agent cost table, tokens per day, and plan limits when you turn them on. **Output:** tokens over time by outcome (merged / committed / uncommitted), code changes over time (lines added/removed and files changed by the agent's own edits, not git stats; traces without line data are left out and counted in a note), and a by-language table (files, lines, traces, cost and tokens per primary language). **Efficiency:** an efficiency map (cost vs. turns, colored by cache hit rate), hot files ranked by access frequency, and context growth. **Agents:** a side-by-side comparison of Copilot, Claude, Codex, OpenCode, Cursor CLI and Antigravity (token totals, cache rates, TTFT, lines changed, one-shot rate and top tools)
+- **Advisor:** What to change and whether it worked, in three views. **Recommendations:** a "How to spend less" list ranking the biggest savings, plus per-repo suggestions for your agent instruction file (CLAUDE.md, AGENTS.md or similar), drawn from hot files the agent rediscovers every trace, loop patterns, rising turn counts and scope problems. Each suggestion has ready-to-copy instruction text and an inquiry prompt to paste into your agent. **Instruction files:** which instruction files each repo has for the agents working in it. **Results:** whether each suggestion you applied worked, comparing the repo's traces before and after it per trace (turns, cost, cache reuse, signals, errors, work landed) and, with Show plan limits on, peak weekly usage with each applied suggestion marked. **Apply** appends a suggestion to the file you pick (CLAUDE.md, .github/copilot-instructions.md, AGENTS.md for Codex/OpenCode/Cursor CLI/Antigravity, or a `.cursor/rules/traceroost.mdc` Cursor rule): in VS Code for the open folder, in standalone/npx mode for every repo in your traces, grouped by repo.
 - **Plan Limits:** Off by default, because the readings are approximate; turn on **Show plan limits** in Settings. For Claude Pro/Max and ChatGPT-plan users: how full your 5-hour and weekly windows are, how much of them each trace used, when a limit blocked you, and how much of your weekly limit the Advisor's fixes would save: live in the sidebar, charted in Analytics, and as a Traces column. Read only from files Claude Code and Codex already write (no credentials, no network); Copilot, Cursor and OpenCode don't record plan limits, so nothing appears for them
 - **Cost Estimation:** Estimates trace cost for Copilot, Claude Code, Codex, and OpenCode (all token-based), broken down by model in a day-grouped table; Cursor CLI records no token counts, so its traces carry no cost; Antigravity traces are priced only when the conversation's database holds their token counts
 - **Efficiency & Inefficiency Detection:** Surfaces context bloat, redundant tool calls, cache misses, and sixteen signals with suggested prompts to correct course
@@ -238,8 +238,6 @@ Each prompt is one trace, keyed by its step index in the conversation. Available
 
 Not available: tool results, exit codes and errors (agy doesn't store them in plain text), per-call durations or time-to-first-token, a separate thinking-token count, cache-write tokens, and the agy version (only a schema fingerprint of the database). Without the conversation's database (an older `.pb`-only conversation, or one whose database hasn't been written yet), a trace has no token counts and its cost shows as unknown, not $0. There is no OTel path: agy has no native exporter yet ([google-antigravity/antigravity-cli#366](https://github.com/google-antigravity/antigravity-cli/issues/366)), so Antigravity traces always carry a **Log** badge. Antigravity reads `AGENTS.md`, which the Advisor's suggestions apply to; it also reads a legacy `GEMINI.md`, which TraceRoost doesn't check or write.
 
-What a first real capture has to confirm: that every conversation writes a brain transcript (and how far it lags the database mid-turn); the database's schema fingerprint for current agy releases (the only one on record is agy 1.0.7–1.0.10's); the step-type names, tool names and argument keys (`view_file` `AbsolutePath`, `write_to_file`/`replace_file_content` `TargetFile`, `grep_search`'s path key); that a model call's `step_indices` point at its planner step and its cache-read count excludes uncached input; the `gen_metadata` field numbers and the `-exp-b` / `-low|-medium|-high` model-name variants; whether subagents get their own conversation; and the Windows paths.
-
 All platforms are actively expanding what they expose, and the GenAI semantic conventions are still being standardized. TraceRoost will be updated as richer data becomes available.
 
 ## Cost Estimation
@@ -324,7 +322,7 @@ Not every signal can fire from every source: most need live OpenTelemetry, and t
 The fastest way to get started: run directly on your machine with no install required. Because it runs natively it has full access to your local log files. Requires Node.js 22+.
 
 ```bash
-# One-off — the @latest tag forces a fresh fetch (see note below)
+# One-off: the @latest tag forces a fresh fetch (see note below)
 npx traceroost@latest
 bunx traceroost@latest
 
@@ -332,7 +330,7 @@ bunx traceroost@latest
 npm install -g traceroost@latest
 traceroost
 
-# Or with Homebrew (macOS or Linux) — installs Node.js too
+# Or with Homebrew (macOS or Linux), which installs Node.js too
 brew install traceroost/tap/traceroost
 traceroost
 ```
@@ -352,8 +350,6 @@ install. That picks the port for that run only; to keep one, set it in **Setting
 > `@latest`, or `npm update -g traceroost`, to move forward.
 
 > **Log file ingestion** reads local log files from `~/.claude/`, `~/.codex/`, `~/.copilot/`, OpenCode's SQLite database at `~/.local/share/opencode/`, Cursor CLI's transcripts at `~/.cursor/projects/`, and Antigravity CLI's transcripts and databases at `~/.gemini/antigravity-cli/` directly. See [Local Mode Options](#local-mode-options) for environment variables.
->
-> **Running this in a terminal only lasts until you close it.** If TraceRoost isn't running when an agent sends OTel data, that data is lost. See [Background Service](#background-service-macos--windows--linux) to keep it running automatically.
 
 ### VS Code Extension (OTel and log files)
 
@@ -387,16 +383,16 @@ It uses the same `~/.traceroost` data and settings as `npx traceroost` and the b
 > - **No git outcomes:** it can't see your local git repos.
 
 ```bash
-# No volume — data lives in the container: it survives `docker stop`/`start`, but is lost
+# No volume: data lives in the container: it survives `docker stop`/`start`, but is lost
 # when the container is removed, and a new container generates a new access token (always pulls latest)
 docker run --pull=always -p 127.0.0.1:4315:3000 -p 127.0.0.1:4318:4318 traceroost/traceroost
 
-# Persistent — data survives restarts (macOS/Linux)
+# Persistent: data survives restarts (macOS/Linux)
 docker run --pull=always -p 127.0.0.1:4315:3000 -p 127.0.0.1:4318:4318 \
   -v ~/.traceroost:/data \
   traceroost/traceroost
 
-# Persistent — data survives restarts (Windows)
+# Persistent: data survives restarts (Windows)
 docker run --pull=always -p 127.0.0.1:4315:3000 -p 127.0.0.1:4318:4318 `
   -v "$env:USERPROFILE\.traceroost:/data" `
   traceroost/traceroost
@@ -480,13 +476,13 @@ The VS Code extension and the standalone (`npx`) server both offer to set up Cop
 **Copilot CLI (standalone):** Add to your shell profile, then open a new terminal:
 
 ```bash
-# macOS / Linux — add to ~/.zshrc or ~/.bashrc
+# macOS / Linux: add to ~/.zshrc or ~/.bashrc
 export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318"
 export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true
 ```
 
 ```powershell
-# Windows — run once in PowerShell (persists across sessions)
+# Windows: run once in PowerShell (persists across sessions)
 [System.Environment]::SetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318", "User")
 [System.Environment]::SetEnvironmentVariable("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "true", "User")
 ```
@@ -600,13 +596,12 @@ OTLP_PORT=4319 UI_PORT=4400 npx traceroost@latest
 
 ### Background Service (macOS / Windows / Linux)
 
-> **If TraceRoost isn't running, incoming OTel data has nowhere to go and is lost.** Agents don't
-> queue or retry failed exports. A terminal you forgot to reopen, a closed laptop lid, or a reboot
-> all mean a gap in your trace history. Running TraceRoost as a background service avoids this:
-> it starts automatically and keeps running without a terminal open.
+> **If TraceRoost isn't running, incoming OTel data is lost.** Agents don't queue or retry failed
+> exports, so a closed terminal, a closed laptop lid or a reboot leaves a gap in your trace history.
+> A background service starts at login and keeps running without a terminal.
 
 ```bash
-# One command — works whether or not traceroost is already installed globally
+# One command; works whether or not traceroost is already installed globally
 npx traceroost@latest service install
 
 traceroost service status      # check whether it's running and reachable
@@ -694,7 +689,7 @@ npx traceroost@latest service install --no-open
 # Linux: keep the service running while you're logged out
 loginctl enable-linger $USER
 
-# 2. Link this machine to your org. Over SSH or without a display this prints a URL and a code —
+# 2. Link this machine to your org. Over SSH or without a display this prints a URL and a code:
 #    approve it from your laptop or phone. (--device / --browser force either flow.)
 traceroost org link
 
@@ -713,7 +708,7 @@ local credential, even offline. The credential is an owner-only (0600) file,
 ### Moving the dashboard to another port
 
 The standalone dashboard and the desktop app use port 4315 by default. Installs from before
-v0.22.0 used 3000, which is also the default for Next.js, Rails, Express and many other dev
+1.0.0 used 3000, which is also the default for Next.js, Rails, Express and many other dev
 servers, so an upgrade moves them to 4315 once, the next time TraceRoost starts, and says so in
 its output and log. Two kinds of install stay on 3000: one reachable beyond this machine
 (`--bind-host`), and Docker, where 3000 is the port inside the container. If you put the dashboard
@@ -753,9 +748,7 @@ affected: VS Code already has access to the folders you open in it.
 
 ### Docker (OTel only)
 
-> **Docker receives OTel only.** The container is isolated from the host filesystem, so there's no log file ingestion, no agent auto-configuration (use the [setup scripts](#configuring-agents-for-local--docker)), and no git outcomes. Use the native process option above unless you specifically need a container.
-
-Quick-start commands are in [Ways to Run](#docker-otel-only). Additional options:
+Quick-start commands, and what Docker can't do, are in [Ways to Run](#docker-otel-only). Additional options:
 
 **LAN-accessible:** exposes the dashboard to other devices on your network:
 

@@ -26,7 +26,7 @@ ISC, BSD, Apache-2.0) can be bundled.
 
 Open an issue at <https://github.com/traceroost/core/issues> and use the bug report template. Include:
 
-- The agent you were using (Copilot, Claude Code, Codex, OpenCode, Cursor CLI)
+- The agent you were using (Copilot, Claude Code, Codex, OpenCode, Cursor CLI, Antigravity CLI)
 - Whether you're using the VS Code extension or standalone mode
 - The TraceRoost version (shown at the bottom-left of the Traces tab, or run `traceroost --version`)
 - Relevant output from the **TraceRoost** output channel (*View → Output → TraceRoost*)
@@ -57,7 +57,7 @@ pnpm run lint          # ESLint
 pnpm run test:unit     # Unit tests (Mocha)
 pnpm run test:coverage # Unit tests with a c8 coverage summary (informational in CI, not a gate)
 pnpm run test:ux       # Playwright UX evaluations of the dashboard (Chromium)
-node esbuild.js        # Bundle — outputs to dist/ and media/
+node esbuild.js        # Bundle: outputs to dist/ and media/
 ```
 
 ### Editions
@@ -90,7 +90,7 @@ node esbuild.js --production --edition=core
 node scripts/check-edition.mjs core --skip-manifest
 node scripts/prepare-edition.mjs core      # package.json → the core manifest, for packing
 node scripts/prepare-edition.mjs restore   # …and back
-pnpm run test:unit                         # tests run against the sources — same for both editions
+pnpm run test:unit                         # tests run against the sources: same for both editions
 ```
 
 CI builds and checks both (`build-and-test` and `core-edition` in `.github/workflows/ci.yml`).
