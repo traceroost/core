@@ -58,6 +58,7 @@ export const SENT_GROUPS: readonly SentGroup[] = [
       'Tokens and errors',
       'Files changed, one-shot edits, and lines added and removed',
       'When each trace started and how long it ran',
+      'How much of that time a trace spent working, waiting for you to approve a step, or sitting idle (gaps over five minutes), as milliseconds',
     ],
   },
   {

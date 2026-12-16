@@ -4,6 +4,10 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Where a trace's time went.** A trace's duration now splits into time working, time blocked on a permission prompt, and idle time (gaps of more than five minutes between events), plus the time in model calls and in tool runs where the agent logs it. The three parts add up to the duration, so a session left open overnight no longer reads as a very long task. Linked to TraceRoost Cloud, a trace sends only those millisecond counts, and only to a Cloud that accepts them. In the dashboard, a trace's Overview shows where its time went (model, tools, gaps between steps, waiting on you, idle) as a bar with its longest steps, and Analytics, Efficiency shows the same across your latest traces
+
 ## [1.4.0] (2026-12-11)
 
 ### Added

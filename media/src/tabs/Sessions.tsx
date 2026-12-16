@@ -26,6 +26,8 @@ import { CHANGE_COLOR } from './SessionCharts'
 import { LogIngestionNote } from './IngestionNote'
 import { AgentHealthBanner } from './AgentHealth'
 import { NoTracesYet } from './GettingStarted'
+import { TimeSplit } from './TimeSplit'
+import { computeBreakdown, slowestSteps } from '../sessionTiming'
 import type { SessionSummaryCard, FileOutcome, LoopSignal, LoopSignalType, Insight } from '../types'
 import { LOOP_SIGNAL_ICON_TYPE, SignalBadge } from '../signalIcons'
 import { SIGNAL_FORMULAS } from '../signalFormulas'
@@ -610,6 +612,26 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
                 </div>
               ))}
             </div>
+
+            {(() => {
+              // Needs the full timeline, so it appears once the trace's detail has loaded.
+              const timing = computeBreakdown(timeline, sess.durationMs)
+              if (!timing) return null
+              const slow = slowestSteps(timeline)
+              return (
+                <div style="margin-bottom:10px">
+                  <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.4px;color:var(--muted);margin-bottom:6px">Where the time went</div>
+                  <TimeSplit timing={timing} />
+                  {slow.length > 0 && (
+                    <div style="font-size:11px;color:var(--muted);margin-top:6px">
+                      Longest: {slow.map((s, i) => (
+                        <span key={s.name}>{i > 0 && ', '}{s.name} <span style="color:var(--fg);font-weight:600">{formatMs(s.ms)}</span></span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
 
             {burnRate && burnRate.sessionId === sess.sessionId && (
               <div style="margin-bottom:10px;padding:6px 10px;border-radius:4px;border-left:3px solid #56D364;background:var(--hover);font-size:11px">
