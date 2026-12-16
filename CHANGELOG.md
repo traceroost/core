@@ -4,6 +4,10 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Scroll past the end of a view to open the next one.** On Analytics and Advisor, pushing the wheel hard at the bottom of a view opens the next view in the left menu, and at the top opens the previous one. A "keep scrolling" hint shows while you push. A scroll that only carries you to the edge never counts, and scrolling a table or code block that can still scroll stays inside it
+
 ## [1.4.0] (2026-12-11)
 
 ### Added

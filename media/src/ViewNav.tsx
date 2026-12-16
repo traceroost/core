@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact'
-import { useRef } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { START, innerCanScroll, onWheel, RESET_MS, type Direction, type PushState } from './sectionScroll'
 
 // Left-hand menu for the Analytics and Advisor tabs: each item is a view, and only the chosen view
 // renders. The same structure as cloud's Analytics and Advisor pages, where each view is a `?view=`
@@ -32,6 +33,50 @@ export function ViewNav<T extends string>({ label, title, items, active, onSelec
     const scroller = shellRef.current?.closest('.panel')
     if (scroller) scroller.scrollTop = 0
   }
+
+  // Scrolling hard past the end of a view opens the next one, past the start the previous one
+  // (sectionScroll.ts). Reads the current position on every wheel event, so it needs no state of
+  // its own beyond the hint.
+  const [hint, setHint] = useState<{ direction: Direction; label: string } | null>(null)
+  const latest = useRef({ items, active, select })
+  latest.current = { items, active, select }
+  useEffect(() => {
+    const scroller = shellRef.current?.closest('.panel')
+    if (!scroller) return
+    let state: PushState = START
+    let clear: ReturnType<typeof setTimeout> | undefined
+    const onWheelEvent = (e: Event) => {
+      const w = e as WheelEvent
+      if (w.ctrlKey || w.metaKey || w.deltaY === 0 || Math.abs(w.deltaX) > Math.abs(w.deltaY)) return
+      const { items: list, active: current, select: pick } = latest.current
+      const at = list.findIndex(it => it.id === current)
+      if (at < 0 || innerCanScroll(w.target, scroller, w.deltaY)) return
+      const r = onWheel(state, {
+        deltaY: w.deltaY,
+        atTop: scroller.scrollTop <= 0,
+        atBottom: scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2,
+        canNext: at < list.length - 1,
+        canPrev: at > 0,
+        now: performance.now(),
+      })
+      state = r.state
+      clearTimeout(clear)
+      if (r.advance) {
+        setHint(null)
+        pick(list[r.advance === 'next' ? at + 1 : at - 1].id)
+      } else if (r.hint) {
+        setHint({ direction: r.hint.direction, label: list[r.hint.direction === 'next' ? at + 1 : at - 1].label })
+        clear = setTimeout(() => setHint(null), RESET_MS)
+      } else {
+        setHint(null)
+      }
+    }
+    scroller.addEventListener('wheel', onWheelEvent, { passive: true })
+    return () => {
+      scroller.removeEventListener('wheel', onWheelEvent)
+      clearTimeout(clear)
+    }
+  }, [])
   return (
     <div class="view-nav-shell" ref={shellRef}>
       <nav class="view-nav-rail" aria-label={label}>
@@ -56,7 +101,15 @@ export function ViewNav<T extends string>({ label, title, items, active, onSelec
           )
         })}
       </nav>
-      <div class="view-nav-content">{children}</div>
+      <div class="view-nav-content">
+        <div class="view-nav-push view-nav-push-top" aria-hidden="true">
+          {hint?.direction === 'prev' && <span class="view-nav-push-pill">Keep scrolling for previous: {hint.label}</span>}
+        </div>
+        {children}
+        <div class="view-nav-push view-nav-push-bottom" aria-hidden="true">
+          {hint?.direction === 'next' && <span class="view-nav-push-pill">Keep scrolling for next: {hint.label}</span>}
+        </div>
+      </div>
     </div>
   )
 }
