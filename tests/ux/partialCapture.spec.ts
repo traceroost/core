@@ -39,6 +39,14 @@ test('a partially captured trace is marked in the Traces table and explained in 
 
   await page.locator('#sessions-content table').first().screenshot({ path: `test-results/ux/partial-capture-table-${info.project.name}.png` })
 
+  // The column's header names the badges, so P is explained where it appears.
+  const header = page.getByRole('button', { name: /Agent \/ Start \/ Indicators/ })
+  await header.hover()
+  const tip = page.locator('.metric-tooltip')
+  await expect(tip).toContainText('P = partial capture')
+  await page.screenshot({ path: `test-results/ux/partial-capture-header-${info.project.name}.png`, clip: { x: 0, y: 0, width: 700, height: 320 } })
+  await page.mouse.move(0, 0)
+
   // The detail of the trace that stopped mid-step.
   await badges.first().locator('xpath=ancestor::tr[1]').locator('.trace-expand').click()
   const note = page.getByRole('note').filter({ hasText: 'Partial capture' })

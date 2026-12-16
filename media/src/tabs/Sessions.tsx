@@ -1062,7 +1062,7 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation 
           <button class="trace-expand" aria-label={expanded ? 'Collapse trace' : 'Expand trace'} aria-expanded={expanded} onClick={e => { e.stopPropagation(); toggle() }}>{expanded ? '▼' : '▶'}</button>
         </td>
 
-        {/* Agent / Start / Source / From, merged into one column, in that left-to-right order
+        {/* Agent / Start / Indicators (Source, From, partial Capture), merged into one column, in that left-to-right order
             (colors match the Outcome bar's own Source/From pills — see
             DATA_SOURCE_COLORS/INITIATOR_COLORS in utils.ts) */}
         <td style="padding:4px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
@@ -1328,8 +1328,8 @@ export function Sessions() {
             </th>
             <th style="width:16px;padding:3px 2px 3px 4px" />
             <th scope="col" aria-sort={sortKey === 'start_time' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={'text-align:left;' + thSort}>
-              <button class="sort-button" onClick={() => onSortClick('start_time')} title={`<b>Agent / Start / Source / From</b>\nSorted by start time only; Agent/Source/From aren't part of the sort`} data-tip-html>
-                Agent / <strong style="font-weight:800">Start</strong> / Source / From{sortArrow('start_time')}
+              <button class="sort-button" onClick={() => onSortClick('start_time')} title={`<b>Agent / Start / Indicators</b>\nSource: O = OTel, L = Log file\nFrom: U = User, A = Agent\nP = partial capture: the trace's record is incomplete\nSorted by start time only`} data-tip-html>
+                Agent / <strong style="font-weight:800">Start</strong> / Indicators{sortArrow('start_time')}
               </button>
             </th>
             <th scope="col" aria-sort={sortKey === 'model' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={'text-align:left;' + thSort}>
