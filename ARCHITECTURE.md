@@ -515,6 +515,7 @@ erDiagram
         TEXT conversation_id
         TEXT git_branch
         TEXT skills
+        TEXT capture_gaps
         INTEGER derived
         INTEGER source_rank
         INTEGER subagent_count

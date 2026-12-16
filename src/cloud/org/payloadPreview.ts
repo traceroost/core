@@ -27,7 +27,7 @@ import { computeTraceTiming } from '../../sessionTiming'
 
 const execFileAsync = promisify(execFile)
 
-function cardToInput(card: SessionSummaryCard, sendCacheTtlSplit: boolean, sendSkills = false, sendTiming = false): SessionRollupInput {
+function cardToInput(card: SessionSummaryCard, sendCacheTtlSplit: boolean, sendSkills = false, sendTiming = false, sendCaptureGaps = false): SessionRollupInput {
   return {
     sessionId: card.sessionId,
     source: card.source,
@@ -62,6 +62,10 @@ function cardToInput(card: SessionSummaryCard, sendCacheTtlSplit: boolean, sendS
     // Only to a cloud that takes `timing`: four or five millisecond counts, derived from the timeline's
     // timestamps and durations, never from anything a person typed.
     ...(sendTiming ? timingField(card) : {}),
+    // A log-file trace's record has no permission prompts: its wait is unknown, not zero.
+    waitMeasured: card.dataSource === 'otel',
+    // Only to a cloud that takes `capture_gaps`: fixed codes and counts (captureGaps.ts).
+    ...(sendCaptureGaps && card.captureGaps?.length ? { captureGaps: card.captureGaps } : {}),
   }
 }
 
@@ -183,7 +187,7 @@ export async function buildPayloadForCard(card: SessionSummaryCard, cache?: Payl
 
   const inGrace = sessionEndedWithinGrace(card)
   const outcome = inGrace || !workspace ? null : await classifySessionOutcome(workspace, card.filesChanged ?? [], cache?.outcome)
-  const payload = sessionRollupPayload(cardToInput(card, acceptsSessionField(creds, 'tokens_cache_create_1h'), acceptsSessionField(creds, 'skills'), acceptsSessionField(creds, 'timing')), {
+  const payload = sessionRollupPayload(cardToInput(card, acceptsSessionField(creds, 'tokens_cache_create_1h'), acceptsSessionField(creds, 'skills'), acceptsSessionField(creds, 'timing'), acceptsSessionField(creds, 'capture_gaps')), {
     repoKey: rk.ok ? rk.ctx : undefined,
     // The branch the agent recorded when the turn ran — never the repo's current HEAD, which a
     // re-forward days later would read as wherever the developer is now (a feature-branch turn

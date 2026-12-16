@@ -24,6 +24,7 @@ suite('org/privacy', () => {
           'Files changed, one-shot edits, and lines added and removed',
           'When each trace started and how long it ran',
           'How much of that time a trace spent working, waiting for you to approve a step, or sitting idle (gaps over five minutes), as milliseconds',
+        'Whether a trace’s record came through whole, as fixed codes with counts: log lines that couldn’t be read, steps that never finished, model calls without token counts',
         ],
       },
       {

@@ -19,7 +19,7 @@ suite('cloud/forward: timing', () => {
     const p = sessionRollupPayload({ ...BASE, timing: { activeMs: 60_000, waitMs: 30_000, idleMs: 10_000, modelMs: 40_000, toolMs: 20_000 } }, BUILD)
     const t = p.session!.timing!
     assert.deepStrictEqual(t, { active_ms: 60_000, wait_ms: 30_000, idle_ms: 10_000, model_ms: 40_000, tool_ms: 20_000 })
-    assert.strictEqual(t.active_ms + t.wait_ms + t.idle_ms, p.session!.duration_ms)
+    assert.strictEqual(t.active_ms + (t.wait_ms ?? 0) + t.idle_ms, p.session!.duration_ms)
     assert.deepStrictEqual(validateRollupPayload(p), [])
     for (const v of Object.values(t)) assert.strictEqual(typeof v, 'number')
   })
@@ -27,6 +27,14 @@ suite('cloud/forward: timing', () => {
   test('model_ms and tool_ms are left out when not reported', () => {
     const t = sessionRollupPayload({ ...BASE, timing: { activeMs: 100_000, waitMs: 0, idleMs: 0 } }, BUILD).session!.timing!
     assert.deepStrictEqual(t, { active_ms: 100_000, wait_ms: 0, idle_ms: 0 })
+  })
+
+  test('a log-file trace sends no wait_ms: its record has no permission prompts, so the wait is unknown, not zero', () => {
+    const p = sessionRollupPayload({ ...BASE, waitMeasured: false, timing: { activeMs: 70_000, waitMs: 0, idleMs: 30_000 } }, BUILD)
+    const t = p.session!.timing!
+    assert.deepStrictEqual(t, { active_ms: 70_000, idle_ms: 30_000 })
+    assert.ok(!('wait_ms' in t))
+    assert.deepStrictEqual(validateRollupPayload(p), [])
   })
 
   test('no timing without input, and none for a zero-length trace', () => {
@@ -40,7 +48,7 @@ suite('cloud/forward: timing', () => {
     assert.strictEqual(t.idle_ms, 90_000)
     assert.strictEqual(t.wait_ms, 10_000)
     assert.strictEqual(t.active_ms, 0)
-    assert.strictEqual(t.active_ms + t.wait_ms + t.idle_ms, 100_000)
+    assert.strictEqual(t.active_ms + (t.wait_ms ?? 0) + t.idle_ms, 100_000)
   })
 
   test('a negative or non-finite part reads as zero, never as a negative count', () => {
