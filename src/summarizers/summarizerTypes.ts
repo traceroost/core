@@ -2,6 +2,7 @@ import { LoopSignal } from '../types'
 import type { OneShotStats } from '../oneShotRate'
 import type { SessionLanguage, SecondaryLanguage } from '../language'
 import type { TraceSkills } from '../claudeSkills'
+import type { CaptureGap } from '../captureGaps'
 
 export interface SessionSummaryCard {
   sessionId: string
@@ -89,6 +90,10 @@ export interface SessionSummaryCard {
    *  never "none"). An OTEL card for the same turn carries none, so it's kept from the transcript
    *  (mergeCardsByKey, database/writer.ts). Local only: TraceRoost Cloud never gets a skill name. */
   skills?: TraceSkills
+  /** Where this trace's own record is damaged or cut short (captureGaps.ts): unreadable lines,
+   *  steps that never finished, model calls with no token counts. Absent when the capture is
+   *  whole, or the source can't tell. Local only for now. */
+  captureGaps?: CaptureGap[]
 }
 
 export interface TimelineEntry {

@@ -26,6 +26,7 @@ import { CHANGE_COLOR } from './SessionCharts'
 import { LogIngestionNote } from './IngestionNote'
 import { AgentHealthBanner } from './AgentHealth'
 import { NoTracesYet } from './GettingStarted'
+import { CaptureBadge, CaptureNotice } from './CaptureNotice'
 import { TimeSplit } from './TimeSplit'
 import { computeBreakdown, slowestSteps } from '../sessionTiming'
 import type { SessionSummaryCard, FileOutcome, LoopSignal, LoopSignalType, Insight } from '../types'
@@ -531,6 +532,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
 
         {section === 'overview' && (
           <div>
+            <CaptureNotice sess={sess} />
             {sess.dataSource === 'log' && (() => {
               const isCopilot = sess.source === 'copilot'
               const isOpenCode = sess.source === 'opencode'
@@ -1068,6 +1070,7 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation 
           <span style="margin-left:6px;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums">{formatSessionTime(sess)}</span>
           <span style="margin-left:6px" dangerouslySetInnerHTML={{ __html: getDataSourceBadgeHtml(sess.dataSource ?? 'otel') }} />
           <span dangerouslySetInnerHTML={{ __html: getInitiatorBadgeHtml(sess.initiator) }} />
+          <CaptureBadge sess={sess} />
         </td>
 
         {/* Model */}

@@ -28,6 +28,7 @@ import { NoTracesYet } from './GettingStarted'
 import { buildLanguageBreakdown, LANGUAGE_NOT_REPORTED_LABEL, type CodeChangeTotals, type LanguageBreakdownRow } from './languageBreakdown'
 import { languageLabel } from '../language'
 import { CloudNote } from './CloudNote'
+import { PartialCaptureSummary } from './CaptureNotice'
 import { TimeSplit } from './TimeSplit'
 import { computeBreakdown, sumBreakdown, sharePct } from '../sessionTiming'
 
@@ -605,8 +606,9 @@ export function Analytics() {
             <>
               <TimeSplit timing={timeSplit} />
               <div style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.6">
-                {formatMs(timeSplit.modelMs)} model + {formatMs(timeSplit.toolMs)} tools + {formatMs(timeSplit.betweenMs)} between steps = {formatMs(timeSplit.activeMs)} working, and {formatMs(timeSplit.activeMs)} ÷ {formatMs(timeSplit.totalMs)} = {sharePct(timeSplit.activeMs, timeSplit.totalMs)}% of the time.
+                {timeSplit.stepsTimed && <>{formatMs(timeSplit.modelMs)} model + {formatMs(timeSplit.toolMs)} tools + {formatMs(timeSplit.betweenMs)} between steps{timeSplit.unsplitMs > 0 && <> + {formatMs(timeSplit.unsplitMs)} with untimed steps</>} = </>}{formatMs(timeSplit.activeMs)} working, and {formatMs(timeSplit.activeMs)} ÷ {formatMs(timeSplit.totalMs)} = {sharePct(timeSplit.activeMs, timeSplit.totalMs)}% of the time.
                 {' '}Across {timeSplit.traces} of {chartSessions.length} trace{chartSessions.length === 1 ? '' : 's'}; a trace is left out until its detail has loaded or when it has no timeline.
+                {timeSplit.stepsTimed && timeSplit.untimedTraces > 0 && <>{' '}{timeSplit.untimedTraces} of them come from local logs without step durations, so their working time is shown whole.</>}
               </div>
             </>
           )
@@ -621,6 +623,7 @@ export function Analytics() {
   return (
     <div id="analytics-content">
       <ViewNav label="Analytics views" title="Analytics" items={items} active={view} onSelect={setAnalyticsView}>
+        <PartialCaptureSummary sessions={sessions} />
         {view === 'cost' && (
           <div data-view-panel="cost">
             <ViewHeader title="Cost" question="How much am I spending, and where does it go?" />

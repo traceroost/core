@@ -55,6 +55,7 @@ import { claudeUsageRows } from './claudeUsageLines'
 import * as crypto from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
+import { CaptureLedger, CaptureTracker, type CaptureGap, applyCaptureGaps, claudeTurnGaps, claudeWritesStopReason, codexTurnGaps, copilotEventGaps, openCodeTurnGaps } from './captureGaps'
 import * as os from 'os'
 import { fileURLToPath } from 'url'
 import type { SessionSummaryCard, TimelineEntry, EditDetail } from './summarizers/summarizerTypes'
@@ -791,6 +792,7 @@ export class LogReader {
     // The skill listing is logged once per session (plus additions), not per turn: track it over
     // the whole file so every turn knows what was listed by then (claudeSkills.ts).
     const listing = listingTimeline(parsed)
+    const writesStopReason = claudeWritesStopReason(parsed)
 
     const results: LogSessionResult[] = []
     for (let t = 0; t < turns.length; t++) {
@@ -800,6 +802,7 @@ export class LogReader {
       const result = this._parseClaudeTurn(
         turn.indices.map(i => lines[i]), turn.indices.map(i => parsed[i]), key,
         (parsed[turn.opening] as Record<string, unknown>)['timestamp'] as string | undefined, subagents,
+        writesStopReason,
       )
       if (!result) continue
       const card = result.card
@@ -824,6 +827,7 @@ export class LogReader {
     sessionId: string,
     openingTimestamp: string | undefined,
     subagents: ClaudeSubagent[] = [],
+    writesStopReason = false,
   ): LogSessionResult | null {
     let workspace = ''
     let claudeSessionId = ''
@@ -1041,6 +1045,7 @@ export class LogReader {
     if (claudeSessionId) card.claudeSessionId = claudeSessionId
     if (gitBranch) card.gitBranch = gitBranch
     card.sourceRank = turns > 0 ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
+    applyCaptureGaps(card, claudeTurnGaps(lines, parsed, writesStopReason))
     const hits = dedupeHits(limitHits)
     return { workspace, card, ...(hits.length > 0 ? { limitHits: hits } : {}) }
   }
@@ -1339,6 +1344,7 @@ export class LogReader {
         card: {
           ..._buildCard(sessionId, 'codex', model || 'codex', firstTimestamp, lastTimestamp, { totalInput, totalOutput, totalCacheRead, totalCacheCreate, peakContextPerTurn: 0, turns, totalToolCalls, toolCounts, filesRead: new Set(), filesChanged, filesWritten: new Set(), filesSearched: new Set(), userRequest: userRequest.slice(0, 500), timeline: [], initiator: 'user' }, workspace),
           sourceRank: lastTotalUsage ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL,
+          ...captureGapsField(codexTurnGaps(lines)),
         },
       },
       cumulativeUsage: lastTotalUsage,
@@ -1405,14 +1411,18 @@ export class LogReader {
       /** What the session.shutdown rollups add over the previous one, for a shutdown written
        *  during this turn (see copilotShutdownDelta). */
       shutdown: { input: number; output: number; cacheRead: number; cacheCreate: number; seen: boolean }
+      /** Steps started and never finished, unreadable lines (captureGaps.ts). */
+      capture: CaptureTracker
     }
     const turns: Turn[] = []
     const newTurn = (opening: string): Turn => ({
       opening, first: '', last: '', model: '', userRequest: '', totalOutput: 0, turns: 0, totalToolCalls: 0, toolCounts: {}, filesChanged: new Set(),
       usage: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, calls: 0 },
       shutdown: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, seen: false },
+      capture: new CaptureTracker(),
     })
     let leading: Turn | undefined
+    const captureLedger = new CaptureLedger()
     // Each model's totals as of the previous session.shutdown, and the output assistant.message
     // reported since then (a leg whose messages carry no outputTokens leaves output to the rollup).
     const prevShutdown = new Map<string, Record<string, number>>()
@@ -1422,7 +1432,10 @@ export class LogReader {
 
     for (const line of lines) {
       let event: Record<string, unknown>
-      try { event = JSON.parse(line) as Record<string, unknown> } catch { continue }
+      try { event = JSON.parse(line) as Record<string, unknown> } catch {
+        if (line.trim()) (turns[turns.length - 1] ?? (leading ??= newTurn(''))).capture.unreadableLine()
+        continue
+      }
 
       const type = event['type'] as string | undefined
       const data = event['data'] as Record<string, unknown> | undefined
@@ -1432,6 +1445,7 @@ export class LogReader {
         turns.push(newTurn(opening))
       }
       const cur = turns[turns.length - 1] ?? (leading ??= newTurn(''))
+      if (type) copilotEventGaps(captureLedger, cur.capture, type, data)
       if (ts) {
         if (!cur.first) cur.first = ts
         // Not session.shutdown: that is when the CLI was quit, not when the turn ended.
@@ -1571,6 +1585,7 @@ export class LogReader {
       card.conversationId = sessionId
       card.derived = true
       card.sourceRank = turn.totalOutput > 0 || u.calls > 0 || s.seen ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
+      applyCaptureGaps(card, turn.capture.gaps())
       results.push({ workspace, card })
     })
     return results
@@ -2158,6 +2173,7 @@ export class LogReader {
         card.derived = true
         if (turn.subSessions.size > 0) card.subagentCount = turn.subSessions.size
         card.sourceRank = tokIn + tokOut > 0 ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL
+        applyCaptureGaps(card, openCodeTurnGaps(turn.messages))
         out.push({ card, workspace: session.directory })
       })
     }
@@ -3114,6 +3130,11 @@ function _vscodeChatWorkspace(chatFilePath: string): string {
     }
   } catch { /* no workspace.json — no-folder or untitled window */ }
   return ''
+}
+
+/** `{ captureGaps }` when there are any, else nothing (for a card built as an object literal). */
+function captureGapsField(gaps: CaptureGap[]): { captureGaps?: CaptureGap[] } {
+  return gaps.length > 0 ? { captureGaps: gaps } : {}
 }
 
 function _buildCard(

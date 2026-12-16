@@ -84,6 +84,30 @@ suite('media sessionTiming: where a trace\'s time went', () => {
     assert.deepStrictEqual([b.activeMs, b.waitMs, b.idleMs], [t.activeMs, t.waitMs, t.idleMs])
   })
 
+  test('a log whose steps carry no durations is working vs idle only, never "all between steps"', () => {
+    // Claude Code's transcript: every step is a point in time. 0 to 2 min of steps, a 10 minute gap.
+    const timeline = [llm(0, 0), tool(MIN, 0), llm(2 * MIN, 0), llm(12 * MIN, 0)]
+    const b = webview.computeBreakdown(timeline, 12 * MIN)!
+    assert.strictEqual(b.stepsTimed, false)
+    assert.deepStrictEqual([b.modelMs, b.toolMs, b.betweenMs], [0, 0, 0])
+    assert.strictEqual(b.unsplitMs, b.activeMs)
+    assert.strictEqual(b.idleMs, 10 * MIN)
+    // Timed tools but untimed model calls would push the model time into the gaps: not split either.
+    assert.strictEqual(webview.computeBreakdown([llm(0, 0), tool(1000, 2000)], 5000)!.stepsTimed, false)
+  })
+
+  test('sumBreakdown counts the untimed traces and keeps their working time whole', () => {
+    const timed = webview.computeBreakdown([llm(0, 4000), tool(4000, 6000)], 10_000)
+    const untimed = webview.computeBreakdown([llm(0, 0), llm(3000, 0)], 5000)
+    const s = webview.sumBreakdown([timed, untimed])!
+    assert.strictEqual(s.untimedTraces, 1)
+    assert.strictEqual(s.stepsTimed, true)
+    assert.strictEqual(s.unsplitMs, 5000)
+    // 4,000 model + 6,000 tools + 0 between + 5,000 untimed = 15,000 working.
+    assert.strictEqual(s.modelMs + s.toolMs + s.betweenMs + s.unsplitMs, s.activeMs)
+    assert.strictEqual(webview.sumBreakdown([untimed])!.stepsTimed, false)
+  })
+
   test('slowestSteps adds up calls of one tool and ranks them', () => {
     const named = (offset: number, d: number, label: string): E & { label: string } => ({ ...tool(offset, d), label })
     const slow = webview.slowestSteps([named(0, 2000, 'Bash npm test'), named(2000, 1000, 'Read a.ts'), named(3000, 1500, 'Read b.ts'), llm(4500, 500)], 2)

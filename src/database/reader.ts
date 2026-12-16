@@ -8,6 +8,7 @@ import { lookupRates, calcAggregateTokenCostUsd } from '../pricing'
 import { sessionsVersion } from './sessionsVersion'
 import { toUuid, horizonOfExtents, type SourceExtent } from '../traceIdentity'
 import { isSessionLanguage, languageFromRecord, type SessionLanguage, type SecondaryLanguage } from '../language'
+import { readCaptureGaps, type CaptureGap } from '../captureGaps'
 
 /** `(row, name) => row[columns.indexOf(name)]` with the index looked up once per column, not once
  *  per cell — listSessions reads ~45 columns of every retained row. */
@@ -21,6 +22,11 @@ function columnGetter(columns: string[]): (row: unknown[], name: string) => unkn
 
 /** Stored change-size counts — only non-negative integers come back; NULL (an older row, or a
  *  source with no edit contents) stays absent. */
+function captureGapsField(raw: unknown): { captureGaps?: CaptureGap[] } {
+  const captureGaps = readCaptureGaps(raw)
+  return captureGaps ? { captureGaps } : {}
+}
+
 function skillsField(raw: unknown): { skills?: SessionSummaryCard['skills'] } {
   const skills = readTraceSkills(raw)
   return skills ? { skills } : {}
@@ -246,6 +252,7 @@ export class DatabaseReader {
         ...readIdentity(col(row, 'derived'), col(row, 'source_rank'), col(row, 'subagent_count')),
         ...(typeof col(row, 'git_branch') === 'string' && col(row, 'git_branch') ? { gitBranch: col(row, 'git_branch') as string } : {}),
         ...skillsField(col(row, 'skills')),
+        ...captureGapsField(col(row, 'capture_gaps')),
         ...readConversation(col(row, 'conversation_id')),
         timeline:         [],
         backgroundSpans:  [],
@@ -527,6 +534,7 @@ export class DatabaseReader {
         ...readIdentity(col(row, 'derived'), col(row, 'source_rank'), col(row, 'subagent_count')),
         ...(typeof col(row, 'git_branch') === 'string' && col(row, 'git_branch') ? { gitBranch: col(row, 'git_branch') as string } : {}),
         ...skillsField(col(row, 'skills')),
+        ...captureGapsField(col(row, 'capture_gaps')),
         ...readConversation(col(row, 'conversation_id')),
         timeline:         [],
         backgroundSpans:  [],

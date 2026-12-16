@@ -1,7 +1,8 @@
+import { matchesCaptureFilter } from '../captureGaps'
 import { useEffect, useState } from 'preact/hooks'
 import {
   filteredSessions, vscode, timeRange, rangedSearchResults, exportSearchResults,
-  agentFilteredSessions, selectedAgentFilter, workspaceFilter, dataSourceFilter,
+  agentFilteredSessions, selectedAgentFilter, workspaceFilter, dataSourceFilter, captureFilter,
   sessionTextFilter, initiatorFilter, evidenceSessionIds, repoInfo, matchesRepoQuery,
   languageFilter, matchesLanguageFilter, exportOpen,
 } from '../state'
@@ -47,12 +48,17 @@ function requestFullExportSessions() {
   }
 }
 
-// dataSourceFilter/languageFilter/workspaceFilter/initiatorFilter/evidenceSessionIds aren't part of the DB
+// dataSourceFilter/captureFilter/languageFilter/workspaceFilter/initiatorFilter/evidenceSessionIds aren't part of the DB
 // query above, so they're applied here against the uncapped result set.
 function applyRemainingFilters(sessions: SessionSummaryCard[]): SessionSummaryCard[] {
   let result = sessions
   const dsFilter = dataSourceFilter.value
   if (dsFilter !== 'all') result = result.filter(s => (s.dataSource ?? 'otel') === dsFilter)
+  const capFilter = captureFilter.value
+  if (capFilter !== 'all') {
+    const now = Date.now()
+    result = result.filter(s => matchesCaptureFilter(s, capFilter, now))
+  }
   const lang = languageFilter.value
   if (lang !== 'all') result = result.filter(s => matchesLanguageFilter(s, lang))
   // workspaceFilter is the toolbar's freeform repo search (empty = no filter, matching a
