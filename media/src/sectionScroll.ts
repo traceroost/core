@@ -5,18 +5,21 @@
 //
 // A scroll only counts when it is a fresh push made while already at the edge. The momentum of
 // the scroll that carried you to the bottom (a trackpad keeps sending events for a second) never
-// advances, and a push has to add up to PUSH_PX of travel before it does.
+// advances. The push itself is light: about two mouse-wheel clicks or one short trackpad flick,
+// with a hint and progress bar from the first click so it is clear something is about to happen.
 
-/** Wheel travel, in pixels, a push has to add up to before the next section opens. */
-export const PUSH_PX = 360
-/** Travel before the "keep scrolling" hint appears. */
-export const HINT_PX = 40
-/** A pause this long means the last scroll has stopped and a new push begins. */
-export const GESTURE_GAP_MS = 180
+/** Wheel travel, in pixels, a push has to add up to before the next section opens. A mouse-wheel
+ *  click is about 100, so two clicks. */
+export const PUSH_PX = 180
+/** Travel before the "keep scrolling" hint appears: a trackpad touch, or one wheel click. */
+export const HINT_PX = 20
+/** A pause this long means the last scroll has stopped and a new push begins. Trackpad momentum
+ *  sends an event every ~16 ms, so this is far longer than any fling's gaps. */
+export const GESTURE_GAP_MS = 120
 /** A pause this long forgets a push that was under way. */
-export const RESET_MS = 600
+export const RESET_MS = 900
 /** After a section opens, wheel events are ignored this long, so one fling opens one section. */
-export const COOLDOWN_MS = 800
+export const COOLDOWN_MS = 600
 
 export type Direction = 'next' | 'prev'
 

@@ -37,7 +37,7 @@ export function ViewNav<T extends string>({ label, title, items, active, onSelec
   // Scrolling hard past the end of a view opens the next one, past the start the previous one
   // (sectionScroll.ts). Reads the current position on every wheel event, so it needs no state of
   // its own beyond the hint.
-  const [hint, setHint] = useState<{ direction: Direction; label: string } | null>(null)
+  const [hint, setHint] = useState<{ direction: Direction; label: string; progress: number } | null>(null)
   const latest = useRef({ items, active, select })
   latest.current = { items, active, select }
   useEffect(() => {
@@ -54,7 +54,7 @@ export function ViewNav<T extends string>({ label, title, items, active, onSelec
       const r = onWheel(state, {
         deltaY: w.deltaY,
         atTop: scroller.scrollTop <= 0,
-        atBottom: scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2,
+        atBottom: scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4,
         canNext: at < list.length - 1,
         canPrev: at > 0,
         now: performance.now(),
@@ -65,7 +65,7 @@ export function ViewNav<T extends string>({ label, title, items, active, onSelec
         setHint(null)
         pick(list[r.advance === 'next' ? at + 1 : at - 1].id)
       } else if (r.hint) {
-        setHint({ direction: r.hint.direction, label: list[r.hint.direction === 'next' ? at + 1 : at - 1].label })
+        setHint({ direction: r.hint.direction, label: list[r.hint.direction === 'next' ? at + 1 : at - 1].label, progress: r.hint.progress })
         clear = setTimeout(() => setHint(null), RESET_MS)
       } else {
         setHint(null)
@@ -103,14 +103,25 @@ export function ViewNav<T extends string>({ label, title, items, active, onSelec
       </nav>
       <div class="view-nav-content">
         <div class="view-nav-push view-nav-push-top" aria-hidden="true">
-          {hint?.direction === 'prev' && <span class="view-nav-push-pill">Keep scrolling for previous: {hint.label}</span>}
+          {hint?.direction === 'prev' && <PushPill text={`Keep scrolling for previous: ${hint.label}`} progress={hint.progress} />}
         </div>
         {children}
         <div class="view-nav-push view-nav-push-bottom" aria-hidden="true">
-          {hint?.direction === 'next' && <span class="view-nav-push-pill">Keep scrolling for next: {hint.label}</span>}
+          {hint?.direction === 'next' && <PushPill text={`Keep scrolling for next: ${hint.label}`} progress={hint.progress} />}
         </div>
       </div>
     </div>
+  )
+}
+
+/** The hint shown while pushing past either end of a view: what comes next, and how far along the
+ *  push is. */
+function PushPill({ text, progress }: { text: string; progress: number }) {
+  return (
+    <span class="view-nav-push-pill">
+      {text}
+      <span class="view-nav-push-bar"><span style={`width:${Math.round(Math.min(1, progress) * 100)}%`} /></span>
+    </span>
   )
 }
 

@@ -21,17 +21,22 @@ function feed(state: PushState, events: number, deltaY: number, everyMs: number,
 }
 
 suite('sectionScroll: scrolling hard at the end of a section', () => {
-  test('a push of enough travel at the bottom opens the next section', () => {
-    // 4 events of 100 px: 100, 200, 300, 400. The fourth reaches 360 and advances.
-    const r = feed(START, 4, 100, 30, 1000, bottom)
+  test('two mouse-wheel clicks at the bottom open the next section', () => {
+    // Two events of 100 px: 100, then 200, which is over the 180 px push.
+    const r = feed(START, 2, 100, 30, 1000, bottom)
     assert.strictEqual(r.advanced, 'next')
   })
 
-  test('a push short of the travel does not, and shows a hint with progress', () => {
-    const r = feed(START, 2, 100, 30, 1000, bottom)
+  test('one click is short of it: no advance, but a hint with progress right away', () => {
+    const r = feed(START, 1, 100, 30, 1000, bottom)
     assert.strictEqual(r.advanced, null)
     assert.strictEqual(r.last.hint?.direction, 'next')
-    assert.strictEqual(r.last.hint?.progress, 200 / PUSH_PX)
+    assert.strictEqual(r.last.hint?.progress, 100 / PUSH_PX)
+  })
+
+  test('a short trackpad flick adds up the same way', () => {
+    // 12 events of 20 px, 16 ms apart: 240 px, over the push.
+    assert.strictEqual(feed(START, 12, 20, 16, 1000, bottom).advanced, 'next')
   })
 
   test('a tiny nudge shows no hint', () => {
@@ -40,7 +45,7 @@ suite('sectionScroll: scrolling hard at the end of a section', () => {
   })
 
   test('scrolling hard at the top opens the previous section', () => {
-    assert.strictEqual(feed(START, 4, -100, 30, 1000, top).advanced, 'prev')
+    assert.strictEqual(feed(START, 2, -100, 30, 1000, top).advanced, 'prev')
   })
 
   test('nothing happens in the middle of a section', () => {
@@ -71,31 +76,32 @@ suite('sectionScroll: scrolling hard at the end of a section', () => {
   test('a fresh push after the fling has stopped does count', () => {
     let s = feed(START, 10, 100, 16, 1000, middle).state
     s = onWheel(s, { deltaY: 0, ...bottom, now: 2000 }).state
-    const r = feed(s, 4, 100, 30, 2000 + GESTURE_GAP_MS + 50, bottom)
+    const r = feed(s, 2, 100, 30, 2000 + GESTURE_GAP_MS + 50, bottom)
     assert.strictEqual(r.advanced, 'next')
   })
 
   test('slow mouse-wheel clicks add up while they stay within the reset window', () => {
-    // 4 clicks of 100 px, 300 ms apart: each pause is over the gesture gap, under the reset.
-    const r = feed(START, 4, 100, 300, 1000, bottom)
+    // 2 clicks of 100 px, 300 ms apart: the pause is over the gesture gap, under the reset.
+    const r = feed(START, 2, 100, 300, 1000, bottom)
     assert.strictEqual(r.advanced, 'next')
   })
 
   test('a long pause forgets a push that was under way', () => {
-    let r = feed(START, 3, 100, 30, 1000, bottom)
+    let r = feed(START, 1, 100, 30, 1000, bottom)
     assert.strictEqual(r.advanced, null)
-    // 300 of 360 pushed, then a pause longer than the reset window: the next click starts over.
-    r = feed(r.state, 1, 100, 30, 1060 + RESET_MS + 100, bottom)
+    // 100 of 180 pushed, then a pause longer than the reset window: the next click starts over.
+    r = feed(r.state, 1, 100, 30, 1030 + RESET_MS + 100, bottom)
     assert.strictEqual(r.advanced, null)
     assert.strictEqual(r.last.state.pushed, 100)
   })
 
   test('one fling opens one section: the cooldown ignores what follows', () => {
-    const first = feed(START, 4, 100, 30, 1000, bottom)
+    const first = feed(START, 2, 100, 30, 1000, bottom)
     assert.strictEqual(first.advanced, 'next')
-    const during = feed(first.state, 20, 100, 30, 1000 + 4 * 30, bottom)
+    // 15 more events, 30 ms apart: 450 ms, inside the 600 ms cooldown.
+    const during = feed(first.state, 15, 100, 30, 1000 + 2 * 30, bottom)
     assert.strictEqual(during.advanced, null)
-    assert.ok(COOLDOWN_MS > 20 * 30, 'the test covers less than the cooldown')
+    assert.ok(COOLDOWN_MS > 15 * 30, 'the test covers less than the cooldown')
   })
 
   test('reversing direction restarts the push', () => {
