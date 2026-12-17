@@ -1112,11 +1112,10 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation,
         </td>
 
         {/* Model */}
-        <td style="padding:4px 2px;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);max-width:100px;overflow:hidden;text-overflow:ellipsis" title={sess.model || undefined}>
+        <td style="padding:4px 2px;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);max-width:100px;overflow:hidden;text-overflow:ellipsis">
           {sess.model || '—'}
           {(sess.models?.length ?? 0) > 1 && (
             <span
-              title={`Multiple models used in this trace: ${sess.models!.join(', ')}`}
               style="margin-left:4px;padding:0 4px;border-radius:3px;background:var(--hover);color:var(--muted);font-size:var(--fs-xs);vertical-align:middle"
             >+{sess.models!.length - 1}</span>
           )}
