@@ -27,8 +27,12 @@ export interface StepMark {
   /** 1-based waterfall row number, as the evidence list on the Insights card shows it. */
   stepNo: number
   color: string
-  /** One per signal this row is evidence for (just the inspected one's, when one is). */
+  /** One per signal this row is evidence for (just the inspected one's, when one is). Listed when
+   *  the row is opened and in its tooltip. */
   notes: Array<{ name: string; note: string; color: string; role: 'trigger' | 'context' }>
+  /** The dots drawn on the row, one color per signal, when they are fewer than `notes` (only the
+   *  critical signals are dotted before one is picked). Absent: one dot per note. */
+  dots?: string[]
 }
 
 
@@ -369,10 +373,10 @@ export function StepRow({ step, idx, sessIdx, axis, sessionModel, tlIndex, mark 
         onKeyDown={activateOnKey(() => setOpen(v => !v))}
       >
         <div class="wf-label" title={(subtitle ? rowLabel + ': ' + subtitle : rowLabel) + (markTip ? '\n\n' + markTip : '')}>
-          {mark && mark.state !== 'dimmed' && mark.notes.length > 0
+          {mark && mark.state !== 'dimmed' && (mark.dots ?? mark.notes).length > 0
             ? (
               <span class="wf-ev-dots" aria-label={markTip}>
-                {mark.notes.slice(0, 3).map((n, i) => <span key={i} class="wf-ev-dot" style={'background:' + n.color} />)}
+                {(mark.dots ?? mark.notes.map(n => n.color)).slice(0, 3).map((color, i) => <span key={i} class="wf-ev-dot" style={'background:' + color} />)}
               </span>
             )
             : <span class="wf-indent" />}
