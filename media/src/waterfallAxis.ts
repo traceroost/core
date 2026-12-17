@@ -103,13 +103,58 @@ export function buildWaterfallAxis(
   }
 }
 
-/** The ruler's labels: six evenly spaced moments, minus any that would sit on or crowd a band
- *  (each band carries its own label, the length of the stretch it stands for). */
-export function rulerTicks(axis: WaterfallAxis): number[] {
-  const CLEAR = 7
-  return [0, 20, 40, 60, 80, 100].filter(p =>
-    !axis.gaps.some(g => p > g.fromPct - CLEAR && p < g.toPct + CLEAR),
-  )
+/** A collapsed stretch's label: how much time the band skips, short enough to fit over it. */
+export function formatGap(ms: number): string {
+  const min = ms / 60_000
+  if (min < 60) return '+' + Math.round(min) + 'm'
+  const h = min / 60
+  if (h < 10) return '+' + h.toFixed(1).replace(/\.0$/, '') + 'h'
+  if (h < 48) return '+' + Math.round(h) + 'h'
+  return '+' + Math.round(h / 24) + 'd'
+}
+
+export interface RulerLabel {
+  /** Percent of the bar area the label is anchored at. */
+  pct: number
+  text: string
+  /** 'tick': elapsed time since the trace started. 'gap': the length of the stretch a band skips. */
+  kind: 'tick' | 'gap'
+  align: 'start' | 'center' | 'end'
+  gap?: AxisGap
+}
+
+/**
+ * The ruler's labels for a bar area `widthPx` wide, none touching another. They are placed in
+ * order of importance and any that would touch one already placed is left out: the trace's start
+ * and end, then each band's label (longest stretch first). Evenly spaced elapsed-time ticks fill
+ * in only when there is no band: on a compressed axis they land on arbitrary times and, beside a
+ * band's "+3h", read as clutter. Widths are estimated from the text at `charPx` per character; the
+ * start and end keep a wider berth from a band's label so the two never read as one.
+ */
+export function layoutRuler(axis: WaterfallAxis, widthPx: number, formatTick: (ms: number) => string, charPx = 6.5, padPx = 10, tickGapPadPx = 36): RulerLabel[] {
+  const candidates: RulerLabel[] = [
+    { pct: 0, text: '0s', kind: 'tick', align: 'start' },
+    { pct: 100, text: formatTick(axis.durationMs), kind: 'tick', align: 'end' },
+    ...[...axis.gaps]
+      .sort((a, b) => (b.endMs - b.startMs) - (a.endMs - a.startMs))
+      .map((g): RulerLabel => ({ pct: (g.fromPct + g.toPct) / 2, text: formatGap(g.endMs - g.startMs), kind: 'gap', align: 'center', gap: g })),
+    ...(axis.gaps.length > 0 ? [] : [20, 40, 60, 80])
+      .map((p): RulerLabel => ({ pct: p, text: formatTick(axis.msAt(p)), kind: 'tick', align: 'center' })),
+  ]
+  const placed: Array<{ label: RulerLabel; from: number; to: number }> = []
+  for (const label of candidates) {
+    const w = label.text.length * charPx
+    const x = label.pct / 100 * widthPx
+    const from = label.align === 'start' ? x : label.align === 'end' ? x - w : x - w / 2
+    const to = from + w
+    if (from < -1 || to > widthPx + 1) continue
+    if (placed.some(p => {
+      const pad = p.label.kind !== label.kind ? tickGapPadPx : padPx
+      return from < p.to + pad && to > p.from - pad
+    })) continue
+    placed.push({ label, from, to })
+  }
+  return placed.map(p => p.label).sort((a, b) => a.pct - b.pct)
 }
 
 function clamp(n: number, lo: number, hi: number): number {

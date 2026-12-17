@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'preact/hooks'
+import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import {
   filteredSessions, sessionSummary, sessionTimelines, focusedSessionId, vscode,
 } from '../state'
@@ -10,7 +10,7 @@ import {
 import { calcEntryCost, fmtUsd, isPricedCallEntry } from '../sessionMetrics'
 import type { SessionSummaryCard, TimelineEntry, BackgroundSpanSummary } from '../types'
 import { scrollBehavior } from '../a11y'
-import { buildWaterfallAxis, rulerTicks, type AxisGap, type WaterfallAxis } from '../waterfallAxis'
+import { buildWaterfallAxis, formatGap, layoutRuler, type AxisGap, type WaterfallAxis } from '../waterfallAxis'
 
 export interface Step {
   entry: TimelineEntry
@@ -261,23 +261,33 @@ function LongTextSection({ heading, text, id: _id, isJson }: { heading: string; 
  * The waterfall's time ruler, laid over the same column as the rows' bars (past the 260px label,
  * short of the 90px info column, with the bar area's 8px margins), each label centred on its
  * moment, so a bar that starts at 2s starts under "2s". A stretch with no step running for more
- * than five minutes is a narrow hatched band (see waterfallAxis.ts) labelled with how long it was.
+ * than five minutes is a narrow hatched band (see waterfallAxis.ts) labelled with the time it skips
+ * ("+3h"). Labels that would touch are left out, so the ruler stays readable however narrow it is.
  */
 export function WfTimeRuler({ axis }: { axis: WaterfallAxis }) {
+  const areaRef = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(600)
+  useLayoutEffect(() => {
+    const el = areaRef.current
+    if (!el) return
+    setWidth(el.clientWidth || 600)
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth || 600))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const shift = { start: '0', center: '-50%', end: '-100%' } as const
   return (
     <div class="wf-time-ruler">
       <span class="wf-time-ruler-pad" />
-      <div class="wf-time-ruler-area">
-        {rulerTicks(axis).map(p => (
-          <span key={p} style={`left:${p}%;transform:translateX(${p === 0 ? '0' : p === 100 ? '-100%' : '-50%'})`}>{p === 0 ? '0s' : formatMs(axis.msAt(p))}</span>
-        ))}
-        {axis.gaps.map(g => (
+      <div class="wf-time-ruler-area" ref={areaRef}>
+        {layoutRuler(axis, width, formatMs).map(l => (
           <span
-            key={g.startMs}
-            class="wf-gap-label"
-            style={`left:${((g.fromPct + g.toPct) / 2).toFixed(2)}%;transform:translateX(-50%)`}
-            title={gapTitle(g)}
-          >{formatMs(g.endMs - g.startMs)}</span>
+            key={l.kind + l.pct}
+            class={l.kind === 'gap' ? 'wf-gap-label' : undefined}
+            style={`left:${l.pct.toFixed(2)}%;transform:translateX(${shift[l.align]})`}
+            title={l.gap ? gapTitle(l.gap) : undefined}
+          >{l.text}</span>
         ))}
       </div>
       <span class="wf-time-ruler-info" />
@@ -286,7 +296,7 @@ export function WfTimeRuler({ axis }: { axis: WaterfallAxis }) {
 }
 
 function gapTitle(g: AxisGap): string {
-  return `No step ran for ${formatMs(g.endMs - g.startMs)} (from ${formatMs(g.startMs)} to ${formatMs(g.endMs)} into the trace). `
+  return `${formatGap(g.endMs - g.startMs)}: no step ran for ${formatMs(g.endMs - g.startMs)} (from ${formatMs(g.startMs)} to ${formatMs(g.endMs)} into the trace). `
     + 'The waterfall shrinks stretches over five minutes so the steps around them stay readable.'
 }
 

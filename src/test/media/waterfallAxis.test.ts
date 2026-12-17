@@ -1,7 +1,10 @@
 import * as assert from 'assert'
-import { buildWaterfallAxis, rulerTicks } from '../../../media/src/waterfallAxis'
+import { buildWaterfallAxis, formatGap, layoutRuler } from '../../../media/src/waterfallAxis'
 
-const MIN = 60_000
+const fmt = (ms: number) => (ms / 1000).toFixed(0) + 's'
+
+const SEC = 1000
+const MIN = 60 * SEC
 const HOUR = 60 * MIN
 const step = (offsetMs: number, durationMs = 0) => ({ offsetMs, durationMs })
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≉ ${b}`)
@@ -12,7 +15,7 @@ suite('waterfallAxis', () => {
     assert.deepStrictEqual(axis.gaps, [])
     near(axis.x(3.5 * MIN), 50)
     near(axis.msAt(50), 3.5 * MIN)
-    assert.deepStrictEqual(rulerTicks(axis), [0, 20, 40, 60, 80, 100])
+    assert.deepStrictEqual(layoutRuler(axis, 800, fmt).map(l => l.pct), [0, 20, 40, 60, 80, 100])
   })
 
   test('a session left open overnight: the idle night becomes one narrow band and the work fills the rest', () => {
@@ -70,11 +73,59 @@ suite('waterfallAxis', () => {
     for (const t of [MIN, 3 * HOUR + 2 * MIN]) near(axis.msAt(axis.x(t)), t)
   })
 
-  test('ruler ticks stay clear of the bands, which carry their own label', () => {
-    // 10 minutes, then 5 hours idle, then 30 minutes: the band sits at 24% to 28%.
-    const axis = buildWaterfallAxis([step(0, 10 * MIN), step(5 * HOUR, 30 * MIN)], 5 * HOUR + 30 * MIN)
-    near(axis.gaps[0].fromPct, 24)
-    assert.deepStrictEqual(rulerTicks(axis), [0, 40, 60, 80, 100])
+  test('gap labels say how much time the band skips, short enough to sit over it', () => {
+    assert.strictEqual(formatGap(7 * MIN), '+7m')
+    assert.strictEqual(formatGap(40 * MIN), '+40m')
+    assert.strictEqual(formatGap(3 * HOUR), '+3h')
+    assert.strictEqual(formatGap(2.5 * HOUR), '+2.5h')
+    assert.strictEqual(formatGap(19.84 * HOUR), '+20h')
+    assert.strictEqual(formatGap(72 * HOUR), '+3d')
+  })
+
+  // Bursts separated by gaps of 3h, 12m, 40m, 8h and 7m: the case whose labels ran together.
+  const bursts = () => {
+    const offsets = [0, 3 * HOUR, 3 * HOUR + 14 * MIN, 3 * HOUR + 56 * MIN, 11 * HOUR + 58 * MIN, 12 * HOUR + 7 * MIN]
+    return buildWaterfallAxis(offsets.map(o => step(o, 2 * MIN)), 12 * HOUR + 9 * MIN)
+  }
+  const extents = (labels: ReturnType<typeof layoutRuler>, width: number) => labels.map(l => {
+    const w = l.text.length * 6.5
+    const x = l.pct / 100 * width
+    const from = l.align === 'start' ? x : l.align === 'end' ? x - w : x - w / 2
+    return { from, to: from + w }
+  })
+
+  for (const width of [900, 400, 160]) {
+    test(`ruler labels never touch, ${width}px wide`, () => {
+      const labels = layoutRuler(bursts(), width, fmt)
+      const ex = extents(labels, width)
+      for (let k = 1; k < ex.length; k++) assert.ok(ex[k].from >= ex[k - 1].to + 10, JSON.stringify(labels))
+      for (const e of ex) assert.ok(e.from >= -1 && e.to <= width + 1)
+    })
+  }
+
+  test('with bands, the ruler is the start, the label of each band and the end; narrow, start and end win', () => {
+    const axis = bursts()
+    const wide = layoutRuler(axis, 900, fmt)
+    assert.deepStrictEqual(wide.map(l => l.text), ['0s', '+3h', '+12m', '+40m', '+8h', '+7m', fmt(axis.durationMs)])
+    const narrow = layoutRuler(axis, 160, fmt)
+    assert.deepStrictEqual(narrow.filter(l => l.kind === 'tick').map(l => l.pct), [0, 100])
+    assert.ok(narrow.filter(l => l.kind === 'gap').length < 5, JSON.stringify(narrow))
+  })
+
+  test('when two band labels compete for the same room, the longer stretch keeps its label', () => {
+    // A 6h gap and a 9m gap with only a short burst between them.
+    const axis = buildWaterfallAxis([step(0, 30 * MIN), step(6 * HOUR + 30 * MIN, 30 * SEC), step(6 * HOUR + 40 * MIN, 30 * MIN)], 7 * HOUR + 10 * MIN)
+    assert.strictEqual(axis.gaps.length, 2)
+    const gaps = layoutRuler(axis, 600, fmt).filter(l => l.kind === 'gap').map(l => l.text)
+    assert.deepStrictEqual(gaps, ['+6h'])
+  })
+
+  test('the start and end labels keep a wide berth from a band label', () => {
+    const labels = layoutRuler(bursts(), 900, fmt)
+    const ex = extents(labels, 900)
+    for (let k = 1; k < labels.length; k++) {
+      if (labels[k].kind !== labels[k - 1].kind) assert.ok(ex[k].from >= ex[k - 1].to + 36, JSON.stringify(labels))
+    }
   })
 
   test('a zero or missing duration does not divide by zero', () => {

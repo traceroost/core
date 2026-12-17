@@ -27,7 +27,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ### Changed
 
-- **Waterfalls shrink idle stretches.** A trace left open between bursts of work used to squeeze every step into slivers at the edges of its waterfall. Now any stretch of more than five minutes with no step running (the same rule as idle time in Where the time went) becomes a narrow hatched band labelled with its length, and the steps around it share the rest of the width. Traces without such a stretch look as before
+- **Waterfalls shrink idle stretches.** A trace left open between bursts of work used to squeeze every step into slivers at the edges of its waterfall. Now any stretch of more than five minutes with no step running (the same rule as idle time in Where the time went) becomes a narrow hatched band labelled with the time it skips ("+3h"), and the steps around it share the rest of the width. The time ruler then shows the start, each band and the end, and leaves out any label that would run into another. Traces without such a stretch look as before
 - **Fewer dots on the waterfall.** Before you pick a signal, only the steps behind a critical one (an edit-revert cycle, a runaway, and the like) carry a dot and a tick on the time ruler. Milder findings such as context growth or low cache reuse stay in the Signal evidence strip, now ordered most severe first, and light up their steps when picked; opening a row still lists every signal it is part of
 
 ## [1.4.0] (2026-12-11)
