@@ -500,8 +500,8 @@ function AgentOtelSection() {
             <dt class="glossary-term">Cursor CLI</dt>
             <dd class="glossary-def" style="display:block">
               <p style="margin:0 0 6px"><strong style="color:var(--fg)">Format: </strong>The standalone terminal agent (<code style={codeStyle}>cursor-agent</code>), not Cursor the IDE, whose built-in Copilot Chat is read like any other VS Code-family IDE's. One transcript per session at <code style={codeStyle}>~/.cursor/projects/&lt;workspace&gt;/agent-transcripts/&lt;id&gt;/&lt;id&gt;.jsonl</code>. No OTel support.</p>
-              <p style="margin:0 0 6px"><strong style="color:var(--fg)">What's included: </strong>Prompt, tool calls (names, arguments, file paths touched), and session-level success or failure. Start and end times come from the transcript file's own timestamps.</p>
-              <p style="margin:0"><strong style="color:var(--fg)">Not available: </strong>Token counts, model name, workspace path, per-turn timestamps, and per-tool error detail: none of these are stored anywhere by Cursor CLI, so its traces show no cost rather than a guessed one. Cursor's OpenTelemetry export (enterprise accounts, or third-party hooks) isn't read by TraceRoost yet.</p>
+              <p style="margin:0 0 6px"><strong style="color:var(--fg)">What's included: </strong>Prompt, tool calls (names, arguments, file paths touched), and session-level success or failure. Each trace starts at the time Cursor stamps on its prompt (to the minute) and ends where the next one starts; the last ends at the transcript file's last write.</p>
+              <p style="margin:0"><strong style="color:var(--fg)">Not available: </strong>Token counts, model name, workspace path, and per-tool error detail: none of these are stored anywhere by Cursor CLI, so its traces show no cost rather than a guessed one. Cursor's OpenTelemetry export (enterprise accounts, or third-party hooks) isn't read by TraceRoost yet.</p>
             </dd>
           </div>
           <div class="glossary-item" style="flex-direction:column;gap:6px">
