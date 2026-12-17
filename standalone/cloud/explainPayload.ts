@@ -46,7 +46,8 @@ export const SESSION_FIELD_NOTE =
   'files_changed / lines_added / lines_removed are counts only: no paths, no file content, and not git stats; ' +
   'host_id is a random id generated once for this host\'s own store, never derived from the machine; ' +
   'repo_name appears only once you agreed to send repo names (traceroost org repo-names); ' +
-  'skills is counts and keyed skill hashes only, never a skill\'s name or text.'
+  'skills is counts and keyed skill hashes only, never a skill\'s name or text; ' +
+  'timing is milliseconds only: where duration_ms went (working, waiting on a permission prompt, idle).'
 
 /**
  * The per-session part of the output: one block per session, built by `buildPayloadForCard` — the

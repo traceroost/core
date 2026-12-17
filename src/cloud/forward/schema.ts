@@ -219,6 +219,9 @@ export interface SessionRollup {
   /** The agent's skills (claudeSkills.ts), counts and keyed hashes only, never a name. Sent only
    *  to a cloud that lists `skills` in accepts_session_fields. */
   skills?: WireSkills
+  /** Where duration_ms went (sessionTiming.ts), numbers only. Sent only to a cloud that lists
+   *  `timing` in accepts_session_fields. */
+  timing?: WireTiming
   outcome?: WireOutcome
   data_source?: WireDataSource
   initiator?: WireInitiator
@@ -433,4 +436,13 @@ export interface WireSkills {
   load_count: number
   own?: Array<{ skill_hash: string; scope: 'project' | 'user'; description_tokens: number }>
   loaded?: Array<{ skill_hash: string; scope: 'project' | 'user' | 'plugin' | 'builtin'; loads: number; tokens?: number }>
+}
+
+/** `session.timing` (schema/rollup.v1.json). active_ms + wait_ms + idle_ms = duration_ms. */
+export interface WireTiming {
+  active_ms: number
+  wait_ms: number
+  idle_ms: number
+  model_ms?: number
+  tool_ms?: number
 }

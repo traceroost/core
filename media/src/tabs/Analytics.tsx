@@ -28,6 +28,8 @@ import { NoTracesYet } from './GettingStarted'
 import { buildLanguageBreakdown, LANGUAGE_NOT_REPORTED_LABEL, type CodeChangeTotals, type LanguageBreakdownRow } from './languageBreakdown'
 import { languageLabel } from '../language'
 import { CloudNote } from './CloudNote'
+import { TimeSplit } from './TimeSplit'
+import { computeBreakdown, sumBreakdown, sharePct } from '../sessionTiming'
 
 // ── Agents: side-by-side comparison ─────────────────────────────────────────
 
@@ -204,6 +206,8 @@ export function Analytics() {
       if (!sessionTimelines.value[sess.sessionId]) requestSessionTimeline(sess.sessionId)
     })
   }
+
+  const timeSplit = sumBreakdown(chartSessions.map(s => computeBreakdown(timelines[s.sessionId] ?? s.timeline, s.durationMs)))
 
   const disclaimer = (
     <div style="font-size:11px;background:var(--hover);border:1px solid var(--border);border-radius:4px;padding:6px 10px;margin-bottom:8px;color:var(--muted)">
@@ -594,6 +598,19 @@ export function Analytics() {
       </ViewSection>
       <ViewSection id="analytics-hot-files" title="Hot files">
         <HotFiles sessions={sessions} />
+      </ViewSection>
+      <ViewSection id="analytics-time-split" title="Where the time goes" window={`Latest ${chartSessions.length} trace${chartSessions.length === 1 ? '' : 's'}`}>
+        {timeSplit
+          ? (
+            <>
+              <TimeSplit timing={timeSplit} />
+              <div style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.6">
+                {formatMs(timeSplit.modelMs)} model + {formatMs(timeSplit.toolMs)} tools + {formatMs(timeSplit.betweenMs)} between steps = {formatMs(timeSplit.activeMs)} working, and {formatMs(timeSplit.activeMs)} ÷ {formatMs(timeSplit.totalMs)} = {sharePct(timeSplit.activeMs, timeSplit.totalMs)}% of the time.
+                {' '}Across {timeSplit.traces} of {chartSessions.length} trace{chartSessions.length === 1 ? '' : 's'}; a trace is left out until its detail has loaded or when it has no timeline.
+              </div>
+            </>
+          )
+          : <ViewEmpty>No timing yet. It appears once the traces' details have loaded.</ViewEmpty>}
       </ViewSection>
       <ViewSection id="analytics-context-growth" title="Context growth" window={`Latest ${chartSessions.length} trace${chartSessions.length === 1 ? '' : 's'}`}>
         <ContextGrowthChart sessions={chartSessions} timelines={timelines} />
