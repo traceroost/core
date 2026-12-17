@@ -743,6 +743,10 @@ export function wirePayload(
     const { skills: _dropped, ...rest } = session
     session = rest
   }
+  if (session.timing !== undefined && !acceptsSessionField(creds, 'timing')) {
+    const { timing: _dropped, ...rest } = session
+    session = rest
+  }
   return session === original ? payload : { ...payload, session }
 }
 

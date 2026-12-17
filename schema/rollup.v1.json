@@ -209,6 +209,19 @@
             }
           }
         },
+        "timing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["active_ms", "wait_ms", "idle_ms"],
+          "description": "Where the trace's duration_ms went, in milliseconds, as numbers only. active_ms + wait_ms + idle_ms equals duration_ms. active_ms: the agent was working, or the gaps between events were short (five minutes or less). wait_ms: blocked on a permission prompt. idle_ms: gaps between events longer than five minutes. model_ms and tool_ms: of the whole, the time in model calls and in tool runs; absent when the agent logged no such durations (not reported, never zero). Omitted when the trace has no duration or no timeline to split it by.",
+          "properties": {
+            "active_ms": { "$ref": "#/$defs/count" },
+            "wait_ms": { "$ref": "#/$defs/count" },
+            "idle_ms": { "$ref": "#/$defs/count" },
+            "model_ms": { "$ref": "#/$defs/count" },
+            "tool_ms": { "$ref": "#/$defs/count" }
+          }
+        },
         "host_id": {
           "type": "string",
           "format": "uuid",

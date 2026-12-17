@@ -69,7 +69,7 @@ binary into plain Node. `env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electro
 ```sh
 cd desktop
 pnpm run pack        # arm64 + x64: dist/TraceRoost-<version>-mac-{arm64,x64}.dmg + SHA256SUMS
-pnpm run pack:host   # this machine's architecture only — quicker while iterating
+pnpm run pack:host   # this machine's architecture only: quicker while iterating
 pnpm run smoke       # launch the packaged app for this architecture and check it end to end
 ```
 
@@ -294,7 +294,7 @@ service for you.
 
 ```sh
 sha256sum -c TraceRoost-desktop-<v>-SHA256SUMS --ignore-missing
-minisign -Vm TraceRoost-desktop-<v>-SHA256SUMS -P <public key>      # once releases are signed — see below
+minisign -Vm TraceRoost-desktop-<v>-SHA256SUMS -P <public key>      # once releases are signed: see below
 ```
 
 The checksums file is the Linux integrity story: there is no package signature until an APT repository
@@ -557,8 +557,8 @@ runs exactly what its SIGTERM handler runs: save `spans.json` and the outcomes c
 data-dir lock, exit 0 ([`standalone/ownerChannel.ts`](../standalone/ownerChannel.ts),
 [`src/collector.ts`](src/collector.ts)). The app waits up to 10 seconds for that, and only then
 kills it. This exists because Windows has no SIGTERM (`child.kill()` there is TerminateProcess,
-which runs no handler, and is why owned mode used to be refused on Windows), but one path everywhere
-is simpler than two, and SIGTERM and Ctrl-C still work on the collector exactly as before.
+which runs no handler), and one path everywhere is simpler than two. SIGTERM and Ctrl-C still work
+on the collector.
 
 Why a pipe and not an HTTP endpoint: the channel is a pipe the app creates and only its child
 inherits (a socketpair on macOS and Linux; on Windows a single-instance named pipe that is already
@@ -721,21 +721,20 @@ Smaller, genuinely open items:
 
 - **The full edition, beyond CI.** A full desktop build is staged, packed, edition-checked and
   smoke-tested (`/api/org` unlinked, production-pinned), but linking a packaged app to a real org
-  end to end (the browser sign-in the collector opens, the loopback callback, the first upload)
-  has not been run on any platform. Two Org-panel limits are the standalone dashboard's, not the
-  shell's, and apply to `npx traceroost` too: `/api/org` replies once the action has finished, so
-  "Use a device code" never shows its code while it waits, and the "Browser didn't open?" fallback
-  never appears; and after a browser link succeeds the page's shim opens the (spent) sign-in URL
-  once more.
+  end to end (the collector's browser sign-in, the loopback callback, the first upload) has not
+  been run on any platform. Two Org-panel limits belong to the standalone dashboard and apply to
+  `npx traceroost` too: `/api/org` replies only once the action has finished, so "Use a device
+  code" never shows its code while it waits and the "Browser didn't open?" fallback never appears;
+  and after a browser link succeeds the page's shim opens the (spent) sign-in URL once more.
 
-- **Windows, beyond CI** ([what CI proves](#what-ci-proves)): code signing (the Azure Artifact
-  Signing account, profile and service-principal secrets exist, but signing is **paused** by the
-  owner's choice since 2026-10-26 with `TRACEROOST_WINDOWS_SIGNING=off`, after Azure began
-  answering `403 Forbidden`; releases attach the Windows builds unsigned until it is switched back
-  on; see [`WINDOWS_SIGNING.md`](../runbooks/WINDOWS_SIGNING.md)), a human check of the tray icon, menu
-  and close-to-tray on a real desktop, SmartScreen on a downloaded copy, the all-users install,
-  log-off with the app running, automatic updates, and a Microsoft Store listing. winget is
-  wired into releases but the first `microsoft/winget-pkgs` pull request has not been opened
+- **Windows, beyond CI** ([what CI proves](#what-ci-proves)): code signing is **paused**
+  (`TRACEROOST_WINDOWS_SIGNING=off`) by the owner's choice since 2026-10-26, after Azure Artifact
+  Signing began answering `403 Forbidden`. The account, profile and service-principal secrets
+  exist, and releases attach the Windows builds unsigned until signing is switched back on (see
+  [`WINDOWS_SIGNING.md`](../runbooks/WINDOWS_SIGNING.md)). Also open: a human check of the tray
+  icon, menu and close-to-tray on a real desktop, SmartScreen on a downloaded copy, the all-users
+  install, log-off with the app running, automatic updates, and a Microsoft Store listing. winget
+  is wired into releases but the first `microsoft/winget-pkgs` pull request has not been opened
   ([RELEASING.md → winget](../runbooks/RELEASING.md#winget)).
 - **Unverified in a GUI session:** clicking the window's close button (close-to-menu-bar), Dock
   reopen, the Launch at Login toggle actually registering a login item, sleep/wake, and how the

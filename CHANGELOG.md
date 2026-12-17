@@ -6,6 +6,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ### Added
 
+- **Where a trace's time went.** A trace's duration now splits into time working, time blocked on a permission prompt, and idle time (gaps of more than five minutes between events), plus the time in model calls and in tool runs where the agent logs it. The three parts add up to the duration, so a session left open overnight no longer reads as a very long task. Linked to TraceRoost Cloud, a trace sends only those millisecond counts, and only to a Cloud that accepts them. In the dashboard, a trace's Overview shows where its time went (model, tools, gaps between steps, waiting on you, idle) as a bar with its longest steps, and Analytics, Efficiency shows the same across your latest traces
 - **Scroll past the end of a view to open the next one.** On Analytics and Advisor, pushing the wheel hard at the bottom of a view opens the next view in the left menu, and at the top opens the previous one. A "keep scrolling" hint shows while you push. A scroll that only carries you to the edge never counts, and scrolling a table or code block that can still scroll stays inside it
 
 ## [1.4.0] (2026-12-11)
@@ -186,7 +187,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ### Fixed
 
-- **The desktop app linked to TraceRoost Cloud but never sent a trace**: the 1.0.0 macOS, Linux and Windows apps shipped their collector without `schema/rollup.v1.json`, the file the connector checks every payload against before queuing it. Linking worked and the app sent its trace manifest, so the cloud showed the machine as linked and "preparing its trace history" indefinitely, while the Org panel read *Synced* and the app's log filled with `could not locate schema/rollup.v1.json — the package is built incorrectly`. The schema now ships beside the collector, the staging step proves the collector can read it, and the packaging check refuses a full-edition app without it. `npx traceroost`, Homebrew, the VSIX and the Docker image were not affected (#417)
+- **The desktop app linked to TraceRoost Cloud but never sent a trace**: the 1.0.0 macOS, Linux and Windows apps shipped their collector without `schema/rollup.v1.json`, the file the connector checks every payload against before queuing it. Linking worked and the app sent its trace manifest, so the cloud showed the machine as linked and "preparing its trace history" indefinitely, while the Org panel read *Synced* and the app's log filled with `could not locate schema/rollup.v1.json`, saying the package is built incorrectly. The schema now ships beside the collector, the staging step proves the collector can read it, and the packaging check refuses a full-edition app without it. `npx traceroost`, Homebrew, the VSIX and the Docker image were not affected (#417)
 
 ### Changed
 

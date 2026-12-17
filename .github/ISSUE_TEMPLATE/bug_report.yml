@@ -44,6 +44,7 @@ body:
         - Codex CLI
         - OpenCode
         - Cursor CLI
+        - Antigravity CLI
         - Multiple / unsure
     validations:
       required: true

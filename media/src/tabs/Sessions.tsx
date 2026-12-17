@@ -26,6 +26,8 @@ import { CHANGE_COLOR } from './SessionCharts'
 import { LogIngestionNote } from './IngestionNote'
 import { AgentHealthBanner } from './AgentHealth'
 import { NoTracesYet } from './GettingStarted'
+import { TimeSplit } from './TimeSplit'
+import { computeBreakdown, slowestSteps } from '../sessionTiming'
 import type { SessionSummaryCard, FileOutcome, LoopSignal, LoopSignalType, Insight } from '../types'
 import { LOOP_SIGNAL_ICON_TYPE, SignalBadge } from '../signalIcons'
 import { SIGNAL_FORMULAS } from '../signalFormulas'
@@ -611,6 +613,26 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
               ))}
             </div>
 
+            {(() => {
+              // Needs the full timeline, so it appears once the trace's detail has loaded.
+              const timing = computeBreakdown(timeline, sess.durationMs)
+              if (!timing) return null
+              const slow = slowestSteps(timeline)
+              return (
+                <div style="margin-bottom:10px">
+                  <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.4px;color:var(--muted);margin-bottom:6px">Where the time went</div>
+                  <TimeSplit timing={timing} />
+                  {slow.length > 0 && (
+                    <div style="font-size:11px;color:var(--muted);margin-top:6px">
+                      Longest: {slow.map((s, i) => (
+                        <span key={s.name}>{i > 0 && ', '}{s.name} <span style="color:var(--fg);font-weight:600">{formatMs(s.ms)}</span></span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
+
             {burnRate && burnRate.sessionId === sess.sessionId && (
               <div style="margin-bottom:10px;padding:6px 10px;border-radius:4px;border-left:3px solid #56D364;background:var(--hover);font-size:11px">
                 <span style="color:var(--vscode-charts-green, #56D364);font-weight:600">{formatCompact(Math.round(burnRate.burnRate.tokensPerMinute))} tok/min</span>
@@ -907,8 +929,9 @@ function isSameIdSet(current: Set<string> | null, ids: string[]): boolean {
 }
 
 // The conversation column's header icon: two parts joined by a dashed line, i.e. one conversation
-// split into rows by a long gap. The viewBox is cropped to the glyph so it is exactly as wide as the
-// 5px marker bars below it and the column doesn't grow. Same drawing as cloud's traces-table.tsx.
+// split into rows by a long gap. The viewBox is cropped to the glyph so it is narrower than the
+// column and the column doesn't grow. Same drawing as cloud's traces-table.tsx; the row markers
+// below it are dots in the same colors.
 function ConversationGlyph() {
   return (
     <svg viewBox="3.5 0 5 12" width="5" height="12" aria-hidden="true" style="display:block;margin:0 auto">
@@ -928,9 +951,12 @@ function ConversationGlyph() {
 // for the id suffix within the column's own max-width.
 const PROMPT_PREVIEW_CHARS = 60
 
-function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation }: {
+function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation, linkAbove, linkBelow }: {
   sess: SessionSummaryCard; showWorkspace: boolean; showOutcome: boolean; showLimit: boolean
   conversation?: { color: string; index: number; total: number; memberIds: string[]; firstPrompt: string }
+  /** The neighbouring visible row is another part of this same conversation, so the line joining
+   *  their dots runs up / down through this row. Only set while the conversation is isolated. */
+  linkAbove?: boolean; linkBelow?: boolean
 }) {
   const [expanded, setExpanded] = useState(false)
   const isFocused = focusedSessionId.value === sess.sessionId
@@ -996,40 +1022,52 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation 
         onClick={toggle}
         style={`cursor:pointer;background:${rowBg};border-bottom:1px solid var(--vscode-panel-border)${stickyStyle}`}
       >
-        {/* Conversation-group marker — colored bar for sessions that are really one conversation
+        {/* Conversation-group marker — a colored dot for sessions that are really one conversation
             split into multiple cards by a long gap (see buildConversationInfo above). An empty
             <td> collapses to zero width under table-layout:auto regardless of the width style, so
-            the bar is a real child element instead of a background painted on the cell itself.
+            the cell always holds a real child element.
             Clicking it toggles isolating the conversation's sessions (stopPropagation so it
             doesn't also trigger the row's own expand-on-click) via the same evidenceSessionIds
             filter the Advisor tab's "View sessions" button already uses — click again (same
             gesture, same spot) to clear it, same as the banner's "×" but without needing to look
-            away to find it. A currently-active bar renders wider as a visible "you are here." */}
-        <td style={`padding:0;width:${isIsolatedToThisGroup ? 8 : 5}px`}>
-          {conversation ? (
-            <button
-              type="button"
-              class="conv-marker"
-              aria-pressed={isIsolatedToThisGroup}
-              aria-label={`Part ${conversation.index} of ${conversation.total} of the same conversation. Show just this conversation`}
-              title={isIsolatedToThisGroup
-                ? `Part ${conversation.index} of ${conversation.total}, showing just this conversation. Click again to clear.`
-                : `Part ${conversation.index} of ${conversation.total} of the same conversation, split into separate rows by a long gap. Click to show just this conversation.`}
-              onClick={(e: MouseEvent) => {
-                e.stopPropagation()
-                if (isIsolatedToThisGroup) {
-                  evidenceSessionIds.value = null
-                  evidenceSessionPrompt.value = null
-                } else {
-                  evidenceSessionIds.value = new Set(conversation.memberIds)
-                  evidenceSessionLabel.value = 'from this conversation'
-                  evidenceSessionPrompt.value = conversation.firstPrompt || null
-                }
-              }}
-              style={`display:block;width:${isIsolatedToThisGroup ? 8 : 5}px;height:100%;min-height:20px;padding:0;border:0;cursor:pointer;background:${conversation.color}`}
-            />
-          ) : (
-            <div style="width:5px;height:100%;min-height:20px" />
+            away to find it. The active conversation's dots render larger and are joined by a line, a
+            visible "you are here." */}
+        <td style="padding:0;width:8px;position:relative">
+          <div style="width:8px;height:100%;min-height:20px" />
+          {conversation && (
+            <>
+              {/* While the conversation is isolated its parts are the only rows, so the dots can be
+                  joined: a line from the dot up to the previous part and down to the next. */}
+              {isIsolatedToThisGroup && (linkAbove || linkBelow) && (
+                <span
+                  aria-hidden="true"
+                  style={`position:absolute;left:50%;width:2px;margin-left:-1px;top:${linkAbove ? '-1px' : '50%'};bottom:${linkBelow ? '-1px' : '50%'};background:${conversation.color}`}
+                />
+              )}
+              <button
+                type="button"
+                class="conv-marker"
+                aria-pressed={isIsolatedToThisGroup}
+                aria-label={`Part ${conversation.index} of ${conversation.total} of the same conversation. Show just this conversation`}
+                title={isIsolatedToThisGroup
+                  ? `Part ${conversation.index} of ${conversation.total}, showing just this conversation. Click again to clear.`
+                  : `Part ${conversation.index} of ${conversation.total} of the same conversation, split into separate rows by a long gap. Click to show just this conversation.`}
+                onClick={(e: MouseEvent) => {
+                  e.stopPropagation()
+                  if (isIsolatedToThisGroup) {
+                    evidenceSessionIds.value = null
+                    evidenceSessionPrompt.value = null
+                  } else {
+                    evidenceSessionIds.value = new Set(conversation.memberIds)
+                    evidenceSessionLabel.value = 'from this conversation'
+                    evidenceSessionPrompt.value = conversation.firstPrompt || null
+                  }
+                }}
+                style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:0;border:0;background:transparent;cursor:pointer"
+              >
+                <span style={`display:block;width:${isIsolatedToThisGroup ? 7 : 5}px;height:${isIsolatedToThisGroup ? 7 : 5}px;border-radius:50%;background:${conversation.color}`} />
+              </button>
+            </>
           )}
         </td>
 
@@ -1042,7 +1080,7 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation 
             (colors match the Outcome bar's own Source/From pills — see
             DATA_SOURCE_COLORS/INITIATOR_COLORS in utils.ts) */}
         <td style="padding:4px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-          <span style={`display:inline-block;width:6px;height:6px;border-radius:50%;background:${color};flex-shrink:0;vertical-align:middle`} title={getAgentSourceLabel(sess.source)} />
+          <span style={`display:inline-block;width:14px;height:8px;box-sizing:border-box;border-radius:999px;border:1.5px solid ${color};background:color-mix(in srgb, ${color} 35%, transparent);flex-shrink:0;vertical-align:middle`} title={getAgentSourceLabel(sess.source)} />
           <span style="margin-left:6px;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums">{formatSessionTime(sess)}</span>
           <span style="margin-left:6px" dangerouslySetInnerHTML={{ __html: getDataSourceBadgeHtml(sess.dataSource ?? 'otel') }} />
           <span dangerouslySetInnerHTML={{ __html: getInitiatorBadgeHtml(sess.initiator) }} />
@@ -1298,7 +1336,7 @@ export function Sessions() {
         </colgroup>
         <thead>
           <tr style="border-bottom:2px solid var(--vscode-panel-border)">
-            <th style="width:5px;padding:0;color:var(--muted)" tabIndex={0} aria-label="Conversation marker" title={`<b>Conversation marker</b>\nA colored bar marks traces that are really one conversation split into multiple rows by a long gap between them.`} data-tip-html>
+            <th style="width:5px;padding:0;color:var(--muted)" tabIndex={0} aria-label="Conversation marker" title={`<b>Conversation marker</b>\nA colored dot marks traces that are really one conversation split into multiple rows by a long gap between them. Click a dot to show just that conversation; the dots are then joined by a line.`} data-tip-html>
               <ConversationGlyph />
             </th>
             <th style="width:16px;padding:3px 2px 3px 4px" />
@@ -1337,9 +1375,18 @@ export function Sessions() {
         </thead>
         <tbody>
           {sessions.length === 0 && <tr><td colspan={12 + (showWorkspace ? 1 : 0) + (showOutcome ? 1 : 0) + (showLimit ? 1 : 0)}><div class="empty-state" role="status">{hasAny ? 'No traces match the active filters. Change a filter or use Clear Filters to show all traces.' : logIngestProgress.value ? 'Loading traces from local logs…' : <NoTracesYet />}</div></td></tr>}
-          {pageSessions.map(sess => (
-            <SessionRow key={sess.sessionId} sess={sess} showWorkspace={showWorkspace} showOutcome={showOutcome} showLimit={showLimit} conversation={conversationInfo.get(sess.sessionId)} />
-          ))}
+          {pageSessions.map((sess, i) => {
+            const conversation = conversationInfo.get(sess.sessionId)
+            const sameAs = (other: SessionSummaryCard | undefined) =>
+              !!conversation && !!other && conversationInfo.get(other.sessionId)?.memberIds === conversation.memberIds
+            return (
+              <SessionRow
+                key={sess.sessionId} sess={sess} showWorkspace={showWorkspace} showOutcome={showOutcome} showLimit={showLimit}
+                conversation={conversation}
+                linkAbove={sameAs(pageSessions[i - 1])} linkBelow={sameAs(pageSessions[i + 1])}
+              />
+            )
+          })}
         </tbody>
       </table>
       </div>

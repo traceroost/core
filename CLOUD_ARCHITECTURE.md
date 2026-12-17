@@ -38,7 +38,7 @@ in the repository a skeptical developer already trusts.
 
 ```mermaid
 graph TB
-    subgraph Machine["Developer machine — this repo"]
+    subgraph Machine["Developer machine: this repo"]
         PANEL["Org panel (webview)<br/>media/src/cloud/panels/OrgPanel.tsx"]
         CLI["CLI<br/>traceroost org link / status / leave"]
         LINK["src/cloud/org/link.ts<br/>PKCE + device flow"]
@@ -47,7 +47,7 @@ graph TB
         SCHEMA["src/cloud/forward/schema.ts + buildSessionRollup.ts<br/>hash everything, no free text"]
         QUEUE["src/cloud/forward/queue.ts<br/>~/.traceroost/forward-queue.jsonl"]
         SCHED["src/cloud/forward/scheduler.ts<br/>timer, only while linked"]
-        SEND["src/cloud/forward/sender.ts<br/>drainQueue — backoff, batch, dedupe"]
+        SEND["src/cloud/forward/sender.ts<br/>drainQueue: backoff, batch, dedupe"]
         LOCAL[("Local SQLite<br/>sessions, spans, attribution, turnover")]
     end
 

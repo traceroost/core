@@ -30,8 +30,10 @@ import {
   type WireLoopSignalEntry,
   type WireModelUse,
   type WireSkills,
+  type WireTiming,
 } from './schema'
 import type { TraceSkills } from '../../claudeSkills'
+import type { TraceTiming } from '../../sessionTiming'
 import {
   repoHash,
   branchHash,
@@ -87,6 +89,9 @@ export interface SessionRollupInput {
   /** The trace's skills (claudeSkills.ts). Names stay here: only their keyed hashes and counts
    *  are sent (wireSkills). Set by the caller only for a cloud that accepts `skills`. */
   skills?: TraceSkills
+  /** Where the duration went (sessionTiming.ts). Set by the caller only for a cloud that accepts
+   *  `timing`. */
+  timing?: TraceTiming
 }
 
 export interface BuildContext {
@@ -253,6 +258,9 @@ export function buildSessionRollup(input: SessionRollupInput, ctx: BuildContext)
   const skills = wireSkills(input.skills, rk)
   if (skills) rollup.skills = skills
 
+  const timing = wireTiming(input.timing, rollup.duration_ms)
+  if (timing) rollup.timing = timing
+
   return rollup
 }
 
@@ -323,5 +331,19 @@ export function wireSkills(s: TraceSkills | undefined, rk: RepoKeyContext | unde
     ...(e.known ? { tokens: nonNegInt(e.tokens) } : {}),
   }))
   if (loaded.length > 0) out.loaded = loaded
+  return out
+}
+
+/**
+ * `session.timing`: milliseconds only. The three parts are re-fitted to the rollup's own
+ * duration_ms here, so the sum holds on the wire even when the count clamp trimmed the duration.
+ */
+export function wireTiming(t: TraceTiming | undefined, durationMs: number): WireTiming | undefined {
+  if (!t || durationMs <= 0) return undefined
+  const idle = Math.min(nonNegInt(t.idleMs), durationMs)
+  const wait = Math.min(nonNegInt(t.waitMs), durationMs - idle)
+  const out: WireTiming = { active_ms: durationMs - idle - wait, wait_ms: wait, idle_ms: idle }
+  if (t.modelMs !== undefined) out.model_ms = Math.min(nonNegInt(t.modelMs), durationMs)
+  if (t.toolMs !== undefined) out.tool_ms = Math.min(nonNegInt(t.toolMs), durationMs)
   return out
 }
