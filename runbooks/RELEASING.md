@@ -101,7 +101,7 @@ To check a core package locally before tagging:
 node scripts/prepare-edition.mjs core
 pnpm run package:core
 npm pack --dry-run --ignore-scripts        # no cloud/ paths in the list
-node scripts/prepare-edition.mjs restore   # always restore — never commit the rewritten package.json
+node scripts/prepare-edition.mjs restore   # always restore; never commit the rewritten package.json
 ```
 
 **Flipping to `full` at launch:** set the repository variable `TRACEROOST_RELEASE_EDITION=full`
@@ -207,7 +207,7 @@ When the TraceRoost brand is established and you want the marketplace URL to say
 
    ```bash
    git add CHANGELOG.md package.json
-   git commit -m "chore: release vX.Y.Z — changelog and version bump"
+   git commit -m "chore: release vX.Y.Z: changelog and version bump"
    git push origin main
    ```
 

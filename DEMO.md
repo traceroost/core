@@ -79,7 +79,7 @@ pnpm run demo:gif -- --no-org-profile   # upload and update README.md, but leave
 pnpm run demo:gif -- --max-mb 4         # size budget (default 4.9 MB; GitHub's README image limit is 5)
 pnpm run demo:gif -- --force            # overwrite media/demo.gif if it already exists
 pnpm run demo:gif -- --out /tmp/x.gif   # write elsewhere instead, for review first
-pnpm run demo:gif -- --dry-run          # run the tour, skip recording — for tuning pause lengths
+pnpm run demo:gif -- --dry-run          # run the tour, skip recording; for tuning pause lengths
 pnpm run demo:gif -- --speed 2          # faster tour -> shorter capture
 pnpm run demo:gif -- --spread-days 0    # date every trace today (default: 9, see below)
 pnpm run demo:gif -- --replay-speed 1   # run the replay at the tour's speed (default: 2x)

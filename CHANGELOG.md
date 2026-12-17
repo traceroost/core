@@ -182,7 +182,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ### Fixed
 
-- **The desktop app linked to TraceRoost Cloud but never sent a trace**: the 1.0.0 macOS, Linux and Windows apps shipped their collector without `schema/rollup.v1.json`, the file the connector checks every payload against before queuing it. Linking worked and the app sent its trace manifest, so the cloud showed the machine as linked and "preparing its trace history" indefinitely, while the Org panel read *Synced* and the app's log filled with `could not locate schema/rollup.v1.json — the package is built incorrectly`. The schema now ships beside the collector, the staging step proves the collector can read it, and the packaging check refuses a full-edition app without it. `npx traceroost`, Homebrew, the VSIX and the Docker image were not affected (#417)
+- **The desktop app linked to TraceRoost Cloud but never sent a trace**: the 1.0.0 macOS, Linux and Windows apps shipped their collector without `schema/rollup.v1.json`, the file the connector checks every payload against before queuing it. Linking worked and the app sent its trace manifest, so the cloud showed the machine as linked and "preparing its trace history" indefinitely, while the Org panel read *Synced* and the app's log filled with `could not locate schema/rollup.v1.json`, saying the package is built incorrectly. The schema now ships beside the collector, the staging step proves the collector can read it, and the packaging check refuses a full-edition app without it. `npx traceroost`, Homebrew, the VSIX and the Docker image were not affected (#417)
 
 ### Changed
 
