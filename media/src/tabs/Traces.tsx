@@ -10,6 +10,7 @@ import {
 import { calcEntryCost, fmtUsd, isPricedCallEntry } from '../sessionMetrics'
 import type { SessionSummaryCard, TimelineEntry, BackgroundSpanSummary } from '../types'
 import { scrollBehavior } from '../a11y'
+import { buildWaterfallAxis, rulerTicks, type AxisGap, type WaterfallAxis } from '../waterfallAxis'
 
 export interface Step {
   entry: TimelineEntry
@@ -253,17 +254,26 @@ function LongTextSection({ heading, text, id: _id, isJson }: { heading: string; 
 }
 
 /**
- * The waterfall's time ruler: six marks from 0 to the trace's duration, laid over the same column
- * as the rows' bars (past the 260px label, short of the 90px info column, with the bar area's 8px
- * margins), each label centred on its moment, so a bar that starts at 2s starts under "2s".
+ * The waterfall's time ruler, laid over the same column as the rows' bars (past the 260px label,
+ * short of the 90px info column, with the bar area's 8px margins), each label centred on its
+ * moment, so a bar that starts at 2s starts under "2s". A stretch with no step running for more
+ * than five minutes is a narrow hatched band (see waterfallAxis.ts) labelled with how long it was.
  */
-export function WfTimeRuler({ sessionDur }: { sessionDur: number }) {
+export function WfTimeRuler({ axis }: { axis: WaterfallAxis }) {
   return (
     <div class="wf-time-ruler">
       <span class="wf-time-ruler-pad" />
       <div class="wf-time-ruler-area">
-        {Array.from({ length: 6 }, (_, t) => (
-          <span key={t} style={`left:${t * 20}%;transform:translateX(${t === 0 ? '0' : t === 5 ? '-100%' : '-50%'})`}>{t === 0 ? '0s' : formatMs(sessionDur * t / 5)}</span>
+        {rulerTicks(axis).map(p => (
+          <span key={p} style={`left:${p}%;transform:translateX(${p === 0 ? '0' : p === 100 ? '-100%' : '-50%'})`}>{p === 0 ? '0s' : formatMs(axis.msAt(p))}</span>
+        ))}
+        {axis.gaps.map(g => (
+          <span
+            key={g.startMs}
+            class="wf-gap-label"
+            style={`left:${((g.fromPct + g.toPct) / 2).toFixed(2)}%;transform:translateX(-50%)`}
+            title={gapTitle(g)}
+          >{formatMs(g.endMs - g.startMs)}</span>
         ))}
       </div>
       <span class="wf-time-ruler-info" />
@@ -271,8 +281,29 @@ export function WfTimeRuler({ sessionDur }: { sessionDur: number }) {
   )
 }
 
-export function StepRow({ step, idx, sessIdx, sessionDur, sessionModel, tlIndex, mark }: {
-  step: Step; idx: number; sessIdx: number; sessionDur: number; sessionModel: string
+function gapTitle(g: AxisGap): string {
+  return `No step ran for ${formatMs(g.endMs - g.startMs)} (from ${formatMs(g.startMs)} to ${formatMs(g.endMs)} into the trace). `
+    + 'The waterfall shrinks stretches over five minutes so the steps around them stay readable.'
+}
+
+/** The hatched bands in a row's bar area, under the bars, lined up with the ruler's. */
+export function WfGapBands({ axis }: { axis: WaterfallAxis }) {
+  return (
+    <>
+      {axis.gaps.map(g => (
+        <div
+          key={g.startMs}
+          class="wf-gap"
+          style={`left:${g.fromPct.toFixed(2)}%;width:${(g.toPct - g.fromPct).toFixed(2)}%`}
+          title={gapTitle(g)}
+        />
+      ))}
+    </>
+  )
+}
+
+export function StepRow({ step, idx, sessIdx, axis, sessionModel, tlIndex, mark }: {
+  step: Step; idx: number; sessIdx: number; axis: WaterfallAxis; sessionModel: string
   /** Position in the session's full timeline — what signal evidence points at; the row carries it
    *  as data-tl-index so SessionDetail can scroll to it. */
   tlIndex?: number
@@ -322,8 +353,8 @@ export function StepRow({ step, idx, sessIdx, sessionDur, sessionModel, tlIndex,
     ? 'Step ' + mark.stepNo + '\n' + mark.notes.map(n => n.name + ': ' + n.note).join('\n')
     : undefined
 
-  const left = sessionDur > 0 ? (step.offsetMs / sessionDur * 100) : 0
-  const width = sessionDur > 0 ? Math.max(step.durationMs / sessionDur * 100, 0.5) : 100
+  const left = axis.x(step.offsetMs)
+  const width = Math.max(axis.x(step.offsetMs + step.durationMs) - left, 0.5)
 
   return (
     <>
@@ -355,6 +386,7 @@ export function StepRow({ step, idx, sessIdx, sessionDur, sessionModel, tlIndex,
           </span>
         </div>
         <div class="wf-bar-area">
+          <WfGapBands axis={axis} />
           <div class="wf-bar" style={`left:${left.toFixed(2)}%;width:${width.toFixed(2)}%`}>
             <div class="wf-bar-inner" style={'background:' + barColor + ';opacity:' + (entry.isError ? '1' : '0.7')} />
           </div>
@@ -425,6 +457,7 @@ function SessionBlock({ sess, sessIdx, sessNum, isFirst }: {
     if (maxEnd > sessionDur) sessionDur = maxEnd
   }
   if (sessionDur <= 0) sessionDur = 1
+  const axis = buildWaterfallAxis(steps, sessionDur)
 
   const errorCount = sess.errors || 0
   const outcomeLabel = sess.outcome === 'text_response' ? 'Responded' : sess.outcome === 'tool_calls' ? 'Tool calls' : null
@@ -472,8 +505,8 @@ function SessionBlock({ sess, sessIdx, sessNum, isFirst }: {
             <div style="padding:12px 16px;font-size:11px;color:var(--muted)">Loading timeline…</div>
           ) : (
             <>
-              <WfTimeRuler sessionDur={sessionDur} />
-              {steps.map((step, si) => <StepRow key={step.entry.spanId + si} step={step} idx={si} sessIdx={sessIdx} sessionDur={sessionDur} sessionModel={sess.model ?? ''} />)}
+              <WfTimeRuler axis={axis} />
+              {steps.map((step, si) => <StepRow key={step.entry.spanId + si} step={step} idx={si} sessIdx={sessIdx} axis={axis} sessionModel={sess.model ?? ''} />)}
             </>
           )}
         </div>

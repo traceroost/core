@@ -19,6 +19,7 @@ import { fmtUsd } from './Cost'
 import { generateInsights, InsightCard, InsightIcon } from './Insights'
 import { buildDisplaySummary } from '../utils'
 import { Step, StepRow, WfTimeRuler, type StepMark } from './Traces'
+import { buildWaterfallAxis, type WaterfallAxis } from '../waterfallAxis'
 import { hasEvidence, insightColor, insightShortName, resolveStepIndex } from '../signalEvidence'
 import { FlowCanvas } from './Flow'
 import { ToolsChart } from './Tools'
@@ -457,6 +458,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
     if (maxEnd > sessionDur) sessionDur = maxEnd
   }
   if (sessionDur <= 0) sessionDur = 1
+  const axis = buildWaterfallAxis(steps, sessionDur)
 
   const tabIdBase = `trace-${sess.sessionId}`
   const sections: Section[] = ['overview', 'waterfall', 'flow', 'tools', 'files']
@@ -691,13 +693,13 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
                     />
                   )}
                   <div class="waterfall" ref={waterfallRef}>
-                    <WfTimeRuler sessionDur={sessionDur} />
+                    <WfTimeRuler axis={axis} />
                     {evidence.length > 0 && (
                       <EvidenceTrack
                         evidence={focused ? [focused] : evidence}
                         steps={steps}
                         visible={visible}
-                        sessionDur={sessionDur}
+                        axis={axis}
                         onPick={i => setScrollTarget({ index: i, nonce: Date.now() })}
                       />
                     )}
@@ -707,7 +709,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
                         step={step}
                         idx={si}
                         sessIdx={0}
-                        sessionDur={sessionDur}
+                        axis={axis}
                         sessionModel={sess.model ?? ''}
                         tlIndex={visible[si].i}
                         mark={markFor(visible[si].i, si + 1)}
@@ -801,18 +803,18 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
 // A thin track under the time ruler with a tick at each evidence step's moment, in its signal's
 // color, so a burst of retries reads as a cluster and a slow drift as a spread — the time-axis
 // view of what the row dots show row by row. Only the focused signal's ticks while one is chosen.
-function EvidenceTrack({ evidence, steps, visible, sessionDur, onPick }: {
+function EvidenceTrack({ evidence, steps, visible, axis, onPick }: {
   evidence: ResolvedEvidence[]
   steps: Step[]
   visible: Array<{ i: number }>
-  sessionDur: number
+  axis: WaterfallAxis
   onPick: (timelineIndex: number) => void
 }) {
   const rowOf = new Map(visible.map((v, n) => [v.i, n]))
   const ticks = evidence.flatMap(ev => ev.indices.flatMap(i => {
     const row = rowOf.get(i)
     if (row === undefined) return []
-    const left = sessionDur > 0 ? (steps[row].offsetMs / sessionDur) * 100 : 0
+    const left = axis.x(steps[row].offsetMs)
     const n = ev.notes.get(i)
     return [{ i, left, color: ev.color, tip: `Step ${row + 1} · ${ev.name}${n ? ': ' + n.note : ''}` }]
   }))

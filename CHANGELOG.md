@@ -25,6 +25,10 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 - **Three experimental signals are off by default.** Chronic Tool Unreliability and Context Flooding Risk never reached their thresholds across the 236 real sessions they were checked against, and Model Tier Mismatch is an untuned cost tip, so they no longer show unless you turn them on: the new `traceRoost.experimentalSignals` setting in VS Code, or `TRACEROOST_EXPERIMENTAL_SIGNALS=1` for npx, Homebrew, the desktop app and Docker. With them off, ten signals show by default. While they're off they aren't stored or sent to TraceRoost Cloud, so turning them on applies to traces detected after that
 - **Correction prompts moved onto their alerts.** The Alerts panel's Automation tab is gone. Context Compaction, Loop Breaker, Error Cascade Stop and Turn Limit Wrap-up are now a **Send a correction prompt** option on the alert that watches the same thing (context window, identical tool repeat, error spike, turns), in the Configure tab, with the same thresholds, prompts and prompts file as before. Your saved automation settings carry over, and Enable All, Disable All and Reset to Defaults cover them too
 
+### Changed
+
+- **Waterfalls shrink idle stretches.** A trace left open between bursts of work used to squeeze every step into slivers at the edges of its waterfall. Now any stretch of more than five minutes with no step running (the same rule as idle time in Where the time went) becomes a narrow hatched band labelled with its length, and the steps around it share the rest of the width. Traces without such a stretch look as before
+
 ## [1.4.0] (2026-12-11)
 
 ### Added

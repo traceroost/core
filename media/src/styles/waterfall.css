@@ -39,6 +39,9 @@
   min-width: 3px; cursor: default; transition: opacity 0.15s;
 }
 .wf-bar:hover { opacity: 1 !important; }
+/* A stretch of more than five minutes with no step running, shrunk to a band (waterfallAxis.ts). */
+.wf-gap { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 18%, transparent) 0 2px, transparent 2px 5px); border-left: 1px dashed color-mix(in srgb, var(--muted) 45%, transparent); border-right: 1px dashed color-mix(in srgb, var(--muted) 45%, transparent); }
+.wf-time-ruler-area .wf-gap-label { font-style: italic; cursor: help; }
 .wf-bar-inner { height: 100%; border-radius: 3px; }
 .wf-info { width: 90px; min-width: 90px; text-align: right; padding-right: 8px; font-size: var(--fs-xs); color: var(--muted); }
 
