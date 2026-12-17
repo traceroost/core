@@ -212,14 +212,29 @@
         "timing": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["active_ms", "wait_ms", "idle_ms"],
-          "description": "Where the trace's duration_ms went, in milliseconds, as numbers only. active_ms + wait_ms + idle_ms equals duration_ms. active_ms: the agent was working, or the gaps between events were short (five minutes or less). wait_ms: blocked on a permission prompt. idle_ms: gaps between events longer than five minutes. model_ms and tool_ms: of the whole, the time in model calls and in tool runs; absent when the agent logged no such durations (not reported, never zero). Omitted when the trace has no duration or no timeline to split it by.",
+          "required": ["active_ms", "idle_ms"],
+          "description": "Where the trace's duration_ms went, in milliseconds, as numbers only. active_ms + wait_ms + idle_ms equals duration_ms (wait_ms counted as 0 when absent). active_ms: the agent was working, or the gaps between events were short (five minutes or less). wait_ms: blocked on a permission prompt; absent when the agent's record can't show prompts (a log-file trace), so active_ms then includes any waiting (not reported, never zero). idle_ms: gaps between events longer than five minutes. model_ms and tool_ms: of the whole, the time in model calls and in tool runs; absent when the agent logged no such durations (not reported, never zero). Omitted when the trace has no duration or no timeline to split it by.",
           "properties": {
             "active_ms": { "$ref": "#/$defs/count" },
             "wait_ms": { "$ref": "#/$defs/count" },
             "idle_ms": { "$ref": "#/$defs/count" },
             "model_ms": { "$ref": "#/$defs/count" },
             "tool_ms": { "$ref": "#/$defs/count" }
+          }
+        },
+        "capture_gaps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "description": "Where this trace's own record is damaged or cut short, so its numbers are lower bounds: a fixed code and a count each, never text. unreadable_lines: log lines that didn't parse (a write cut off, or a damaged file). unfinished_steps: steps that started and never finished (the agent, app or machine stopped mid-step; while the trace is still running this is normal). missing_usage: model calls with no token counts. Omitted when the capture is whole or the agent's record can't tell.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "count"],
+            "properties": {
+              "code": { "type": "string", "enum": ["unreadable_lines", "unfinished_steps", "missing_usage"] },
+              "count": { "type": "integer", "minimum": 1, "maximum": 1000000 }
+            }
           }
         },
         "host_id": {

@@ -2,7 +2,7 @@ import { signal } from '@preact/signals'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import {
   sessionSummary, toolCalls,
-  selectedAgentFilter, availableAgents, showAgentFilter, languageFilter, availableLanguages, initiatorFilter, dataSourceFilter, sessionLimit, activeTab,
+  selectedAgentFilter, availableAgents, showAgentFilter, languageFilter, availableLanguages, initiatorFilter, dataSourceFilter, captureFilter, sessionLimit, activeTab,
   receiveSessionTimeline, gitOutcomes, outcomeFilter, preOutcomeFilteredSessions, requestGitOutcomesFor, gitOutcomeRequestSettled,
   runningGitCommands, deferredGitOutcomeSessionIds, actionLog,
   repoInfo,
@@ -25,7 +25,7 @@ import { isHostMessage, getAgentColorVar } from './utils'
 import { LANGUAGE_LABELS } from './language'
 import {
   msToTimeInput, timeRangeLabel, clearTraceFilters, activeSecondaryFilters,
-  OUTCOME_FILTER_OPTIONS, DATA_SOURCE_FILTER_OPTIONS, INITIATOR_FILTER_OPTIONS,
+  OUTCOME_FILTER_OPTIONS, DATA_SOURCE_FILTER_OPTIONS, INITIATOR_FILTER_OPTIONS, CAPTURE_FILTER_OPTIONS,
 } from './traceFilters'
 
 // Tab components
@@ -1585,6 +1585,7 @@ function FilterActionsBar() {
     languageFilter.value !== 'all' ||
     initiatorFilter.value !== 'all' ||
     dataSourceFilter.value !== 'all' ||
+    captureFilter.value !== 'all' ||
     workspaceFilter.value !== '' ||
     outcomeFilter.value !== 'all' ||
     sessionLimit.value !== 25 ||
@@ -1902,6 +1903,14 @@ function FiltersPopover({ anchor }: { anchor: { current: HTMLElement | null } })
             options={DATA_SOURCE_FILTER_OPTIONS.map(o => ({ ...o, title: o.value === 'all' ? 'Show all data sources' : o.value === 'otel' ? 'OpenTelemetry traces only' : 'Log-file traces only' }))}
             value={dataSourceFilter.value}
             onChange={v => { dataSourceFilter.value = v }}
+          />
+
+          <span id="tr-filter-capture-label">Capture</span>
+          <FilterPills
+            labelledBy="tr-filter-capture-label"
+            options={CAPTURE_FILTER_OPTIONS}
+            value={captureFilter.value}
+            onChange={v => { captureFilter.value = v }}
           />
 
           <span id="tr-filter-from-label">From</span>

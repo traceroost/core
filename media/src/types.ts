@@ -1,6 +1,7 @@
 // Browser-side type definitions for TraceRoost dashboard
 // These mirror the backend types from src/types.ts and src/summarizers/summarizerTypes.ts
 
+import type { CaptureGap } from './captureGaps'
 import type { SessionLanguage, SecondaryLanguage } from './language'
 
 export interface Span {
@@ -155,6 +156,9 @@ export interface SessionSummaryCard {
   /** Mirrors src/claudeSkills.ts's TraceSkills (Claude Code only). Absent = not reported, never
    *  "no skills". */
   skills?: TraceSkills
+  /** Mirrors src/captureGaps.ts: where this trace's own record is damaged or cut short. Absent =
+   *  whole (or stored before this existed). See media/src/captureGaps.ts. */
+  captureGaps?: CaptureGap[]
 }
 
 /** Mirrors src/claudeSkills.ts. */

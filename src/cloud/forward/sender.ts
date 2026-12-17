@@ -747,6 +747,10 @@ export function wirePayload(
     const { timing: _dropped, ...rest } = session
     session = rest
   }
+  if (session.capture_gaps !== undefined && !acceptsSessionField(creds, 'capture_gaps')) {
+    const { capture_gaps: _dropped, ...rest } = session
+    session = rest
+  }
   return session === original ? payload : { ...payload, session }
 }
 
