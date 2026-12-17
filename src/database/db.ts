@@ -404,6 +404,9 @@ export const KEPT_TABLE_COLUMNS: readonly ColumnMigration[] = [
   // The skills listed and loaded in the turn, as JSON (SessionSummaryCard.skills, claudeSkills.ts).
   // NULL = not reported. Kept from the transcript when an OTEL card replaces its row.
   { table: 'sessions', column: 'skills', ddl: 'TEXT' },
+  // Where the trace's own record is damaged or cut short, as JSON (SessionSummaryCard.captureGaps,
+  // captureGaps.ts). NULL = whole, or written before this existed.
+  { table: 'sessions', column: 'capture_gaps', ddl: 'TEXT' },
 ]
 
 function applyMigrations(db: SqlDatabase, log: (msg: string) => void = () => { /* silent */ }): void {

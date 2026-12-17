@@ -32,10 +32,10 @@ const INSERT_SESSION_SQL = `INSERT OR REPLACE INTO sessions (
         files_read, files_changed, files_written, files_searched, files_changed_note, cost_usd,
         data_source, models, one_shot_stats, initiator, conversation_id,
         language, language_secondary, files_changed_count, lines_added, lines_removed,
-        derived, source_rank, subagent_count, git_branch, skills
+        derived, source_rank, subagent_count, git_branch, skills, capture_gaps
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
         COALESCE(?, (SELECT git_branch FROM sessions WHERE session_id = ?)),
-        COALESCE(?, (SELECT skills FROM sessions WHERE session_id = ?)))`
+        COALESCE(?, (SELECT skills FROM sessions WHERE session_id = ?)), ?)`
 
 // sessions.created_at's column default (schema.ts) — what every INSERT OR REPLACE of a row sets.
 const CREATED_AT_NOW_SQL = "CAST(strftime('%s', 'now') AS INTEGER) * 1000"
@@ -470,6 +470,9 @@ export class DatabaseWriter {
       // Likewise the skills (claudeSkills.ts): only the transcript reports them.
       card.skills ? JSON.stringify(card.skills) : null,
       card.sessionId,
+      // Not carried over: a card read again after its trace finished has no gaps left, and that
+      // must clear the ones it had while it ran (captureGaps.ts).
+      card.captureGaps && card.captureGaps.length > 0 ? JSON.stringify(card.captureGaps) : null,
     ]
   }
 

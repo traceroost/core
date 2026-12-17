@@ -222,6 +222,9 @@ export interface SessionRollup {
   /** Where duration_ms went (sessionTiming.ts), numbers only. Sent only to a cloud that lists
    *  `timing` in accepts_session_fields. */
   timing?: WireTiming
+  /** Where the trace's own record is damaged or cut short (captureGaps.ts): codes and counts only.
+   *  Sent only to a cloud that lists `capture_gaps` in accepts_session_fields. */
+  capture_gaps?: WireCaptureGap[]
   outcome?: WireOutcome
   data_source?: WireDataSource
   initiator?: WireInitiator
@@ -438,11 +441,19 @@ export interface WireSkills {
   loaded?: Array<{ skill_hash: string; scope: 'project' | 'user' | 'plugin' | 'builtin'; loads: number; tokens?: number }>
 }
 
-/** `session.timing` (schema/rollup.v1.json). active_ms + wait_ms + idle_ms = duration_ms. */
+/** `session.timing` (schema/rollup.v1.json). active_ms + wait_ms + idle_ms = duration_ms, wait_ms
+ *  counted as 0 when absent. */
 export interface WireTiming {
   active_ms: number
-  wait_ms: number
+  /** Absent when the trace's record can't show permission prompts (a log-file trace). */
+  wait_ms?: number
   idle_ms: number
   model_ms?: number
   tool_ms?: number
+}
+
+/** One entry of `session.capture_gaps` (schema/rollup.v1.json). */
+export interface WireCaptureGap {
+  code: 'unreadable_lines' | 'unfinished_steps' | 'missing_usage'
+  count: number
 }

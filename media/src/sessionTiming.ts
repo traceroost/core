@@ -65,6 +65,13 @@ export interface TimingBreakdown extends TraceTiming {
   toolMs: number
   /** Working time with neither a model call nor a tool open: the gaps between steps. */
   betweenMs: number
+  /** Working time that can't be broken down, because the agent logged when its steps started but
+   *  not how long they ran (Claude Code's local transcripts, for one). Without it that time would
+   *  all land in betweenMs and read as "100% between steps". */
+  unsplitMs: number
+  /** False when the trace's model calls or tools carry no durations, so only working vs idle is
+   *  known (and a permission prompt can't be told apart from work either). */
+  stepsTimed: boolean
 }
 
 /** Seconds of the trace under each activity. Overlapping spans are counted once; where a tool,
@@ -93,35 +100,55 @@ function activityMs(timeline: readonly TimingEntry[]): { model: number; tool: nu
   return { model, tool }
 }
 
-/** Undefined where `computeTraceTiming` is. */
+/** Whether the trace's steps carry durations. Every kind of step that appears (model calls,
+ *  tools) needs at least one timed entry: if only tools were timed, the untimed model calls would
+ *  silently fall into the gaps between steps. */
+function hasStepDurations(timeline: readonly TimingEntry[]): boolean {
+  let llm = 0, llmTimed = 0, tool = 0, toolTimed = 0
+  for (const e of timeline) {
+    if (e.type === 'llm') { llm++; if (ms(e.durationMs) > 0) llmTimed++ }
+    else if (e.type === 'tool') { tool++; if (ms(e.durationMs) > 0) toolTimed++ }
+  }
+  if (llm + tool === 0) return false
+  return (llm === 0 || llmTimed > 0) && (tool === 0 || toolTimed > 0)
+}
+
+/** Undefined where `computeTraceTiming` is. `modelMs + toolMs + betweenMs + unsplitMs === activeMs`. */
 export function computeBreakdown(timeline: readonly (TimingEntry & { ttft?: number })[] | undefined, durationMs: number): TimingBreakdown | undefined {
   const t = computeTraceTiming(timeline, durationMs)
   if (!t || !timeline) return undefined
+  if (!hasStepDurations(timeline)) {
+    return { ...t, modelMs: 0, ttftMs: 0, toolMs: 0, betweenMs: 0, unsplitMs: t.activeMs, stepsTimed: false }
+  }
   const a = activityMs(timeline)
   const toolMs = Math.min(a.tool, t.activeMs)
   const modelMs = Math.min(a.model, t.activeMs - toolMs)
   let ttft = 0
   for (const e of timeline) if (e.type === 'llm') ttft += ms(e.ttft ?? 0)
-  return { ...t, modelMs, ttftMs: Math.min(ttft, modelMs), toolMs, betweenMs: t.activeMs - toolMs - modelMs }
+  return { ...t, modelMs, ttftMs: Math.min(ttft, modelMs), toolMs, betweenMs: t.activeMs - toolMs - modelMs, unsplitMs: 0, stepsTimed: true }
 }
 
 export interface TimingTotals extends TimingBreakdown {
   totalMs: number
   /** Traces that had a timeline to split; the rest are left out, not counted as zero. */
   traces: number
+  /** Of `traces`, those whose steps carry no durations (their working time is unsplitMs). */
+  untimedTraces: number
 }
 
 /** Adds up the traces that could be split. Undefined when none could. */
 export function sumBreakdown(parts: ReadonlyArray<TimingBreakdown | undefined>): TimingTotals | undefined {
-  const sum = { activeMs: 0, waitMs: 0, idleMs: 0, modelMs: 0, ttftMs: 0, toolMs: 0, betweenMs: 0 }
+  const sum = { activeMs: 0, waitMs: 0, idleMs: 0, modelMs: 0, ttftMs: 0, toolMs: 0, betweenMs: 0, unsplitMs: 0 }
   let traces = 0
+  let untimedTraces = 0
   for (const p of parts) {
     if (!p) continue
     for (const k of Object.keys(sum) as Array<keyof typeof sum>) sum[k] += p[k]
     traces++
+    if (!p.stepsTimed) untimedTraces++
   }
   if (traces === 0) return undefined
-  return { ...sum, totalMs: sum.activeMs + sum.waitMs + sum.idleMs, traces }
+  return { ...sum, totalMs: sum.activeMs + sum.waitMs + sum.idleMs, traces, untimedTraces, stepsTimed: untimedTraces < traces }
 }
 
 export interface SlowStep {

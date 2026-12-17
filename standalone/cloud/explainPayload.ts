@@ -47,7 +47,8 @@ export const SESSION_FIELD_NOTE =
   'host_id is a random id generated once for this host\'s own store, never derived from the machine; ' +
   'repo_name appears only once you agreed to send repo names (traceroost org repo-names); ' +
   'skills is counts and keyed skill hashes only, never a skill\'s name or text; ' +
-  'timing is milliseconds only: where duration_ms went (working, waiting on a permission prompt, idle).'
+  'timing is milliseconds only: where duration_ms went (working, waiting on a permission prompt, idle; no wait_ms for a log-file trace, whose record has no prompts); ' +
+  'capture_gaps is fixed codes with counts only: where the trace\'s own record is damaged or cut short.'
 
 /**
  * The per-session part of the output: one block per session, built by `buildPayloadForCard` — the

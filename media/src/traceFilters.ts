@@ -4,12 +4,13 @@
 
 import {
   timeRange, TIME_PRESETS, selectedAgentFilter, evidenceSessionIds, evidenceSessionPrompt, evidenceSessionLabel,
-  sessionTextFilter, languageFilter, workspaceFilter, outcomeFilter, dataSourceFilter, initiatorFilter,
+  sessionTextFilter, languageFilter, workspaceFilter, outcomeFilter, dataSourceFilter, initiatorFilter, captureFilter,
   sessionLimit, sessionSortKey, sessionSortDir, sessionsPage, type TimeRange,
 } from './state'
 import type { InitiatorFilter, DataSourceFilter, OutcomeFilter } from './types'
 import { DATA_SOURCE_COLORS, INITIATOR_COLORS, getAgentSourceLabel } from './utils'
 import { LANGUAGE_LABELS } from './language'
+import type { CaptureFilter } from './captureGaps'
 
 // Blank unless `ms` carries a time other than its edge's own day-boundary default — so reopening
 // a date-only custom range shows an empty (not misleadingly "00:00"/"23:59") time field, matching
@@ -45,6 +46,14 @@ export const DATA_SOURCE_FILTER_OPTIONS: Array<{ value: DataSourceFilter; label:
   { value: 'all',  label: 'All',  color: DATA_SOURCE_COLORS.all },
   { value: 'otel', label: 'OTel', color: DATA_SOURCE_COLORS.otel },
   { value: 'log',  label: 'Log',  color: DATA_SOURCE_COLORS.log },
+]
+
+// Partial capture (captureGaps.ts): "Whole" leaves out traces whose record is damaged or cut short,
+// so their missing tokens, cost and time don't skew a total or an average.
+export const CAPTURE_FILTER_OPTIONS: Array<{ value: CaptureFilter; label: string; color: string; title: string }> = [
+  { value: 'all',     label: 'All',     color: 'var(--fg)', title: 'Show every trace' },
+  { value: 'whole',   label: 'Whole',   color: 'var(--fg)', title: 'Leave out traces whose record is damaged or cut short (the agent or app stopped mid-step, unreadable log lines, calls without token counts)' },
+  { value: 'partial', label: 'Partial', color: 'var(--vscode-editorWarning-foreground, #cca700)', title: 'Only traces whose record is damaged or cut short' },
 ]
 
 export const INITIATOR_FILTER_OPTIONS: Array<{ value: InitiatorFilter; label: string; color: string }> = [
@@ -92,6 +101,10 @@ export function activeSecondaryFilters(): ActiveFilterChip[] {
     const v = dataSourceFilter.value
     chips.push({ key: 'source', label: 'Source', value: DATA_SOURCE_FILTER_OPTIONS.find(o => o.value === v)?.label ?? v, clear: () => { dataSourceFilter.value = 'all' } })
   }
+  if (captureFilter.value !== 'all') {
+    const v = captureFilter.value
+    chips.push({ key: 'capture', label: 'Capture', value: CAPTURE_FILTER_OPTIONS.find(o => o.value === v)?.label ?? v, clear: () => { captureFilter.value = 'all' } })
+  }
   if (initiatorFilter.value !== 'all') {
     const v = initiatorFilter.value
     chips.push({ key: 'from', label: 'From', value: INITIATOR_FILTER_OPTIONS.find(o => o.value === v)?.label ?? v, clear: () => { initiatorFilter.value = 'all' } })
@@ -126,6 +139,7 @@ export function clearTraceFilters(): void {
   languageFilter.value = 'all'
   initiatorFilter.value = 'all'
   dataSourceFilter.value = 'all'
+  captureFilter.value = 'all'
   workspaceFilter.value = ''
   outcomeFilter.value = 'all'
   sessionLimit.value = 25

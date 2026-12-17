@@ -1,3 +1,4 @@
+import { matchesCaptureFilter, type CaptureFilter } from './captureGaps'
 import { signal, computed } from '@preact/signals'
 import { calcSessionCost } from './sessionMetrics'
 import { formatTraceIdHash } from './hash'
@@ -335,6 +336,8 @@ export function matchesLanguageFilter(s: Pick<SessionSummaryCard, 'language' | '
 }
 export const initiatorFilter = signal<InitiatorFilter>('all')
 export const dataSourceFilter = signal<DataSourceFilter>('all')
+// Partial capture filter (captureGaps.ts): leave damaged traces out of every count, or show only them.
+export const captureFilter = signal<CaptureFilter>('all')
 export const insightFilter = signal<InsightFilter>('all')
 export const workspaceFilter = signal<WorkspaceFilter>('')
 // The one real folder open in this VS Code window (dashboardPanel.ts's 'update' message,
@@ -765,6 +768,11 @@ export const agentFilteredSessions = computed<SessionSummaryCard[]>(() => {
   if (lang !== 'all') all = all.filter(s => matchesLanguageFilter(s, lang))
   const dsFilter = dataSourceFilter.value
   if (dsFilter !== 'all') all = all.filter(s => (s.dataSource ?? 'otel') === dsFilter)
+  const capFilter = captureFilter.value
+  if (capFilter !== 'all') {
+    const now = Date.now()
+    all = all.filter(s => matchesCaptureFilter(s, capFilter, now))
+  }
   const wsFilter = workspaceFilter.value.trim()
   if (wsFilter !== '') {
     const info = repoInfo.value

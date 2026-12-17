@@ -31,9 +31,11 @@ import {
   type WireModelUse,
   type WireSkills,
   type WireTiming,
+  type WireCaptureGap,
 } from './schema'
 import type { TraceSkills } from '../../claudeSkills'
 import type { TraceTiming } from '../../sessionTiming'
+import { CAPTURE_GAP_CODES, type CaptureGap } from '../../captureGaps'
 import {
   repoHash,
   branchHash,
@@ -92,6 +94,12 @@ export interface SessionRollupInput {
   /** Where the duration went (sessionTiming.ts). Set by the caller only for a cloud that accepts
    *  `timing`. */
   timing?: TraceTiming
+  /** False when the trace's record can't show permission prompts (a log-file trace): its timing
+   *  then goes without wait_ms. Default true. */
+  waitMeasured?: boolean
+  /** Where the trace's own record is damaged or cut short (captureGaps.ts). Set by the caller only
+   *  for a cloud that accepts `capture_gaps`. */
+  captureGaps?: CaptureGap[]
 }
 
 export interface BuildContext {
@@ -258,8 +266,11 @@ export function buildSessionRollup(input: SessionRollupInput, ctx: BuildContext)
   const skills = wireSkills(input.skills, rk)
   if (skills) rollup.skills = skills
 
-  const timing = wireTiming(input.timing, rollup.duration_ms)
+  const timing = wireTiming(input.timing, rollup.duration_ms, input.waitMeasured ?? true)
   if (timing) rollup.timing = timing
+
+  const gaps = wireCaptureGaps(input.captureGaps)
+  if (gaps) rollup.capture_gaps = gaps
 
   return rollup
 }
@@ -337,13 +348,36 @@ export function wireSkills(s: TraceSkills | undefined, rk: RepoKeyContext | unde
 /**
  * `session.timing`: milliseconds only. The three parts are re-fitted to the rollup's own
  * duration_ms here, so the sum holds on the wire even when the count clamp trimmed the duration.
+ * Without `waitMeasured` (a log-file trace, whose record has no permission prompts) wait_ms is left
+ * out rather than sent as 0, and active_ms holds whatever waiting there was.
  */
-export function wireTiming(t: TraceTiming | undefined, durationMs: number): WireTiming | undefined {
+export function wireTiming(t: TraceTiming | undefined, durationMs: number, waitMeasured = true): WireTiming | undefined {
   if (!t || durationMs <= 0) return undefined
   const idle = Math.min(nonNegInt(t.idleMs), durationMs)
+  if (!waitMeasured) {
+    const out: WireTiming = { active_ms: durationMs - idle, idle_ms: idle }
+    if (t.modelMs !== undefined) out.model_ms = Math.min(nonNegInt(t.modelMs), durationMs)
+    if (t.toolMs !== undefined) out.tool_ms = Math.min(nonNegInt(t.toolMs), durationMs)
+    return out
+  }
   const wait = Math.min(nonNegInt(t.waitMs), durationMs - idle)
   const out: WireTiming = { active_ms: durationMs - idle - wait, wait_ms: wait, idle_ms: idle }
   if (t.modelMs !== undefined) out.model_ms = Math.min(nonNegInt(t.modelMs), durationMs)
   if (t.toolMs !== undefined) out.tool_ms = Math.min(nonNegInt(t.toolMs), durationMs)
   return out
+}
+
+const MAX_GAP_COUNT = 1_000_000
+
+/** `session.capture_gaps`: the known codes only, once each, counts clamped to the schema's range. */
+export function wireCaptureGaps(gaps: readonly CaptureGap[] | undefined): WireCaptureGap[] | undefined {
+  if (!gaps || gaps.length === 0) return undefined
+  const out: WireCaptureGap[] = []
+  for (const code of CAPTURE_GAP_CODES) {
+    const g = gaps.find(x => x.code === code)
+    if (!g) continue
+    const count = Math.min(MAX_GAP_COUNT, nonNegInt(g.count))
+    if (count > 0) out.push({ code, count })
+  }
+  return out.length > 0 ? out : undefined
 }
