@@ -1,3 +1,89 @@
+## 1.0.129 - 2026-12-18
+
+- Save folder access for future sessions in the same repository with `/add-dir <dir> --save` or eligible permission prompts. View saved folders with `/list-dirs` and revoke access with `/remove-dir`.
+- Load project skills from `.copilot/skills/` and MCP servers from `.copilot/mcp-config.json` in trusted workspaces.
+- Disable built-in Computer Use by default when MCP sandboxing is enabled, and add `sandbox.computerUseBypass` (with managed settings and `/sandbox` dialog support) to opt in to running Computer Use unsandboxed.
+- When you switch accounts, sandbox settings and --no-sandbox warnings no longer reflect the previous account's policy.
+- Copilot CLI's built-in Node.js trust store no longer includes the eMudhra emSign Root CA - G1 root certificate
+- Load Agent Plugins skills that use Copilot-specific frontmatter fields, and warn about unknown fields instead of skipping the skill.
+- Ensure `/logout` clears the signed-out account's sandbox rules while keeping device-managed protections in place, even when the device policy can't be read.
+- Show actionable errors for malformed settings.json and warnings for invalid settings. Non-interactive runs now exit with an error instead of silently ignoring malformed JSON.
+- Programmatic tool calling handles MCP tools that return arrays or scalars and distinguishes an explicit JSON null from a missing result.
+- Copilot Fusion shows progress messages and tool activity while the timeline is collapsed, so you can see the context before answering a question.
+- Fix OAuth sign-in for Figma MCP and support custom callback paths via `auth.redirectPath` for remote MCP servers.
+- Tool search recognizes already-loaded MCP tools and reports when MCP servers are still starting instead of treating their tools as unavailable.
+- Prevent Copilot CLI from hanging or running out of memory when an MCP configuration points to an idle named pipe or a device file.
+- Show a sandbox policy hint when a PowerShell pipeline reports success despite a blocked file read.
+- Keep Anthropic prompt caching adaptive and show one-hour cache-write pricing where available, even when the CLI receives no experiment assignment.
+- Copilot Fusion tries another available model instead of failing a turn when the selected model isn't supported for your account.
+- With a BYOK Anthropic-compatible provider such as DeepSeek and thinking enabled, the turn that starts when a background shell command finishes no longer fails with `400 The content[].thinking in the thinking mode must be passed back to the API`.
+- Autopilot with Assisted Permissions directs you to interactive confirmation instead of asking you to approve in chat when a blocked action requires it.
+- PowerShell commands with ambiguous quoting or parsing now go through permission review instead of being automatically approved as read-only.
+- Assisted Permissions prompts for confirmation before deleting a remote Git branch or tag when it can't verify that the deletion is recoverable.
+- On macOS, the sandbox applies the most restrictive filesystem rule when multiple paths listed in your sandbox policy point to the same file.
+- On Windows, Deno commands in the Copilot CLI sandbox can download and cache remote modules without setting DENO_DIR.
+- After an interrupted managed MCP policy refresh, sending another prompt can recover the session without restarting once the policy is successfully applied.
+- Conversations with mislabeled image attachments no longer fail when switching to Claude or resuming a session with Claude.
+- Copilot Fusion runs fewer unnecessary repair passes by recovering valid review results that were previously discarded.
+- The Environments screen now explains when your organization's remote-control policy blocks registering or adding an environment.
+- Fix an “Access is denied” error when Copilot CLI launches PowerShell or Git inside a Windows AppContainer.
+- The suggested resume command now reflects the permissions active when you exit, without restoring permissions you turned off.
+- After you switch away from a session and return to approve a plan, Copilot implements it with the session model instead of the plan model.
+- Plan mode more consistently blocks in-place edits to workspace files by GNU sed.
+- Switching GitHub accounts with /user switch keeps other CLI sessions and their in-progress requests on their original accounts.
+- Make Team plugin skills and agents available for the first prompt when they finish loading in time, and warn when plugins fail to load
+- Prevent sandboxed processes from accessing the host SSH agent and give them a private temporary directory when no custom one is configured on Linux and macOS.
+- Tool schemas that key a map by pattern usually keep their value types when sent to the model, instead of degrading to a text description; maps that already constrain their values another way still degrade as before
+- Copilot Fusion can switch to another model instead of failing when the system prompt and tool definitions don't fit the selected model's context budget.
+- Assisted Permissions can review MCP and custom tool calls that don't match an enterprise permission rule. Explicit ask rules still require your approval.
+- In shared CLI sessions, Assisted Permissions can approve eligible MCP and custom tool requests without prompting when enterprise policy defaults to ask.
+- On Windows, Assisted Permissions reviews ambiguous PowerShell commands instead of treating them as definitely read-only or relying on uncertain Git arguments.
+- `copilot sessions list` displays a table that fits your terminal, and `--local` lists sessions faster when you have a large session history.
+- When the sandbox blocks a host, Copilot now names the blocked host so you can allow it, instead of a bare proxy 403 from tools like NuGet.
+- Copilot Fusion can ask for feedback when you switch tiers, and you can add written feedback after giving a thumbs-down.
+- HydraFusion starts processing prompts sooner, with a shorter wait before the first model call.
+- Show when MCP tools are waiting for sign-in or authorization, and time out unanswered sign-in requests sooner.
+- When single sign-on (SSO) blocks all Connectors, the CLI explains how to authorize your GitHub token and reconnects automatically after you update your credentials.
+- Request GitHub code search indexing only when a search needs it, not at session startup. Copilot can search a local checkout while the index is unavailable.
+
+## 1.0.128 - 2026-12-16
+
+- Add Agent Plugins 1.1 support, including portable hooks and skills, plus MCP profiles and extensions.
+- Attach WAV, MP3, M4A, WebM, and Ogg recordings to prompts when using GPT-6.3 Astra.
+- Let organizations configure new CLI sessions to prefer a user's saved model over the organization's default.
+- Switch to an available Copilot model when your current model is retired or disabled for your account.
+- Wait until active `!` shell commands finish before responding to background task completions.
+- Avoid a second approval prompt in Assisted Permissions when you approve an eligible shell command that accesses paths outside your workspace.
+- Copilot CLI can save and vote on memories even when a valid memory scope or vote direction matches a redacted value.
+- Prevent repeated automatic context compaction when it does not free up space, and skip compaction when switching models in sessions without enough conversation history.
+- Stop recurring schedules after eight consecutive access denials or invalid request bodies, with a warning that explains why
+- Remote CLI sessions follow the host's approval and plugin policies instead of applying policies from your local machine.
+- With device policy, Copilot enters the alternate screen after settings load. Terminal hosts that wait for alternate-screen entry must also handle process exit.
+- PowerShell commands start faster on Windows. On PowerShell 7.6 and later, Copilot-launched shells no longer support debugger attachment through the default named pipe.
+- The /model picker shows when models are loading and lets you retry if they fail to load.
+- Improve pasting non-PNG images from the clipboard, including Windows bitmaps
+- Assisted shell approval prompts summarize what long or compound commands do before you decide whether to run them.
+- Assisted Permissions prompts less often for eligible read-only PowerShell commands and Git commands that use `git -C` to inspect workspace directories.
+- Replace RUNNER_LOG_LEVEL_NONE, RUNNER_LOG_LEVEL_ERROR, RUNNER_LOG_LEVEL_WARNING, RUNNER_LOG_LEVEL_INFO, and RUNNER_LOG_LEVEL_DEBUG with RunnerLogLevel values.
+
+## 1.0.127 - 2026-12-15
+
+- Fix inflated context usage estimates after GPT's hosted tool search loads MCP tools.
+- Restarting `copilot --host-environment` keeps projects added by connected clients available under the same IDs in the same workspace.
+- .NET builds with SourceLink work in sandboxed shell commands without requiring access to your global Git config.
+- Keep queued prompts from getting stuck when your organization's MCP policy refreshes successfully while a subagent is running.
+- In manual permission mode, ACP sessions ask before running read-only shell commands (marked with `_meta["github.com/copilot"].readOnly: true`) unless a rule approves them or the client opts in with `approveReadOnlyShellCommands: true`, without prompting on built-in file reads.
+- Preserve indentation and whitespace outside the requested changes when Copilot edits part of a line, including in files with Windows line endings
+- Changing reasoning effort on newer GPT models keeps cached conversation context when supported and no longer interrupts the conversation if the update is rejected.
+- Pending `run_program` calls with a description resume correctly after restarting Copilot CLI.
+- Approving a tool for the session or a location dismisses other pending permission prompts covered by that approval.
+- Autopilot no longer stalls on plugin launch prompts when Assisted permissions are enabled.
+- Non-interactive runs no longer fail just because the model returns an empty final response after successfully using tools.
+- On Windows, Assisted Permissions avoids unnecessary approval prompts for eligible PowerShell commands that use temporary files and folders.
+- Show why Assisted Permissions automatic reviews fail in the session timeline and in non-interactive prompt mode (`-p`).
+- When you sign in with Microsoft 365 Copilot, the /model picker no longer lists models disabled for selection.
+- Use updated time zone rules for scheduled runs and displayed quota reset times in regions where local offsets changed.
+
 ## 1.0.126 - 2026-12-14
 
 - Add GPT-6.3 Astra to the model picker for accounts with access.
