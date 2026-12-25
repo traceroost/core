@@ -23,15 +23,17 @@ Two things it does that a usage dashboard doesn't:
 
 Each developer links their TraceRoost to a shared org on [TraceRoost Cloud](https://traceroost.com), and you see the whole team in one place: what your coding agents cost by developer, agent, model and repo, whether each change to your instruction files made the work cheaper and smoother, and the Advisor across everyone's traces. **Free for up to 3 developers, every feature, no card**; more developers are a paid seat each ([pricing](https://traceroost.com/pricing)). Linked machines send per-trace counts, timings and hashed IDs, plus each repo's name if you agree, never your code, prompts or file names ([exactly what's sent](https://traceroost.com/privacy)). To link, click the cloud icon in the dashboard's top bar.
 
-**Quick start: pick one.**
+**Quick start: the desktop app is the recommended way to run TraceRoost.** TraceRoost records live traces only while it is running: agents send their telemetry once and don't queue or retry, so anything they send while TraceRoost is closed is lost. The desktop app keeps collecting in the background behind its menu bar or tray icon after you close its window. Turn on **Launch at Login** in that menu once, and it also starts with your computer.
 
 | Way to run | Get it | Then |
 | --- | --- | --- |
-| **VS Code extension** (also Cursor, Windsurf, VSCodium, …) | [Install from the Marketplace](https://marketplace.visualstudio.com/items?itemName=agentlens.agentlens-dashboard) or [Open VSX](https://open-vsx.org/extension/agentlens/agentlens-dashboard) (Cursor, Windsurf, VSCodium) (listed as `agentlens.agentlens-dashboard`; that's TraceRoost, the id was kept from the rename) | Open the **TraceRoost** view in the Activity Bar, then its graph icon (or **TraceRoost: Open Dashboard**) for the full dashboard |
-| **Desktop app** (macOS, Linux, Windows; no Node.js needed) | [Download from the latest release](https://github.com/traceroost/core/releases/latest) | Open TraceRoost like any other app |
-| **Terminal** (Node.js 22+, or Homebrew on macOS/Linux) | `npx traceroost@latest`, or `brew install traceroost/tap/traceroost`, then `traceroost` | The dashboard opens at <http://localhost:4315> (another port: add `--ui-port <port>`; [more](#moving-the-dashboard-to-another-port)) |
+| **Desktop app** (recommended; macOS, Linux, Windows; no Node.js needed) | [Download from the latest release](https://github.com/traceroost/core/releases/latest) | Open TraceRoost like any other app, then turn on **Launch at Login** in its menu bar or tray menu |
+| **VS Code extension** (also Cursor, Windsurf, VSCodium, …) | [Install from the Marketplace](https://marketplace.visualstudio.com/items?itemName=agentlens.agentlens-dashboard) or [Open VSX](https://open-vsx.org/extension/agentlens/agentlens-dashboard) (Cursor, Windsurf, VSCodium) (listed as `agentlens.agentlens-dashboard`; that's TraceRoost, the id was kept from the rename) | Open the **TraceRoost** view in the Activity Bar, then its graph icon (or **TraceRoost: Open Dashboard**) for the full dashboard. It collects only while your editor is open |
+| **Terminal** (servers, VMs and SSH-only boxes, or if you prefer a terminal; Node.js 22+, or Homebrew on macOS/Linux) | `npx traceroost@latest`, or `brew install traceroost/tap/traceroost`, then `traceroost` | The dashboard opens at <http://localhost:4315> (another port: add `--ui-port <port>`; [more](#moving-the-dashboard-to-another-port)). Install it as a background service, below |
 
-Each one asks before it sets your agents up. History appears immediately; restart your agents for live traces.
+Each one asks before it sets your agents up. Say yes (**Set up agents**), so your agents send their telemetry to TraceRoost on this computer. History appears immediately; restart your agents for live traces.
+
+Run TraceRoost on the same computer as your agents. They send it their prompts, tool output and file diffs over plain HTTP, unencrypted and, on the default address, with no password, which is safe only because nothing outside your computer can reach it. [Why TraceRoost runs on your machine](#why-traceroost-runs-on-your-machine) explains this.
 
 **Keep it running** (terminal installs). A terminal run stops when you close the terminal, and if TraceRoost isn't running when an agent sends OTel data, that data has nowhere to go and is lost, no retry. Install it as a background service that starts at login instead (the recommended way to run it from a terminal):
 
@@ -69,7 +71,7 @@ Manage it later with `traceroost service status`, `service stop`, `service unins
   - [Claude Code](#claude-code-1)
   - [Codex](#codex)
 - [Local Mode Options](#local-mode-options)
-  - [Native process (recommended for local use)](#native-process-recommended-for-local-use)
+  - [Native process (terminal)](#native-process-terminal)
   - [Background Service (macOS / Windows / Linux)](#background-service-macos--windows--linux)
   - [Headless forwarder (servers, VMs, SSH-only boxes)](#headless-forwarder-servers-vms-ssh-only-boxes)
   - [Moving the dashboard to another port](#moving-the-dashboard-to-another-port)
@@ -77,6 +79,7 @@ Manage it later with `traceroost service status`, `service stop`, `service unins
   - [Node.js (from source)](#nodejs-from-source)
   - [Editions](#editions)
 - [Network](#network)
+- [Why TraceRoost runs on your machine](#why-traceroost-runs-on-your-machine)
 - [Uninstall](#uninstall)
 - [Automation Prompts File](#automation-prompts-file)
   - [How it works](#how-it-works)
@@ -364,6 +367,8 @@ Works in **VS Code, Cursor, Windsurf, VSCodium, Trae, and Kiro**. Install from y
 3. TraceRoost asks whether to set up Copilot, Claude Code, and Codex. Choose **Set up agents**, then restart any running agents to start streaming traces (skipped it? run **TraceRoost: Set Up Agents…** from the Command Palette)
 4. Past trace history loads automatically from local log files, with no extra setup needed
 
+The extension's receiver runs inside your editor, so it collects live traces only while the editor is open: an agent you run in a terminal while the editor is closed sends to nothing, and that telemetry is lost. To collect all the time, use the [desktop app](#desktop-app-macos-linux-windows) or the [background service](#background-service-macos--windows--linux); the extension then leaves agent setup to them.
+
 ### Desktop app (macOS, Linux, Windows)
 
 The same local collector and dashboard as a normal desktop app with a menu bar / tray icon: no terminal and no Node.js to install. Download it from the [latest release](https://github.com/traceroost/core/releases/latest):
@@ -376,9 +381,11 @@ The same local collector and dashboard as a normal desktop app with a menu bar /
 
 It uses the same `~/.traceroost` data and settings as `npx traceroost` and the background service, and uses a running background service instead of starting a second collector. On macOS it doesn't open projects kept in OneDrive, Dropbox, Google Drive or Box unless you turn that on (see [Projects in OneDrive, Dropbox, Google Drive or Box](#projects-in-onedrive-dropbox-google-drive-or-box-macos)). Check a download with the release's `TraceRoost-desktop-<version>-SHA256SUMS`. Details, including uninstalling: [desktop/README.md](desktop/README.md).
 
+**Keep it collecting.** Closing the window doesn't stop TraceRoost: it keeps running behind its menu bar or tray icon (on a Linux desktop with no tray, closing the window asks whether to keep it running). **Launch at Login** in that menu is off until you turn it on; once it's on, TraceRoost starts with your computer, so it is collecting again after every restart. **Quit** in that menu stops collecting. If a [background service](#background-service-macos--windows--linux) is already running, the app uses it and Quit leaves it running.
+
 ### Docker (OTel only)
 
-> **Docker is the least capable way to run TraceRoost. Prefer the [background service](#background-service-macos--windows--linux) or the [VS Code extension](#vs-code-extension-otel-and-log-files).** The container is isolated from your host, so:
+> **Docker is the least capable way to run TraceRoost. Prefer the [desktop app](#desktop-app-macos-linux-windows), or the [background service](#background-service-macos--windows--linux) on a machine with no desktop.** The container is isolated from your host, so:
 >
 > - **No log file ingestion:** it receives OTel traces only, with no log-file backfill of past history or of sessions sent while it wasn't running.
 > - **No agent auto-configuration:** auto-config writes to the *container's* filesystem, not your host's agent configs. Run the [setup scripts](#configuring-agents-for-local--docker) or follow [Manual Configuration](#manual-configuration).
@@ -543,9 +550,9 @@ trace_exporter = { otlp-http = { endpoint = "http://localhost:4318", protocol = 
 
 TraceRoost runs as a local web server outside VS Code, useful for CI, remote machines, or when you prefer a browser tab over the VS Code sidebar.
 
-### Native process (recommended for local use)
+### Native process (terminal)
 
-Runs directly on your machine, with no Docker required. Gives the server full access to the local filesystem, which is required for log file ingestion. Quick-start commands are in [Ways to Run](#local-otel-and-log-files) above.
+Runs directly on your machine, with no Docker required. Gives the server full access to the local filesystem, which is required for log file ingestion. Quick-start commands are in [Ways to Run](#local-otel-and-log-files) above. On a computer with a desktop, the [desktop app](#desktop-app-macos-linux-windows) runs this same server for you; from a terminal, install it as the [background service](#background-service-macos--windows--linux) so it keeps running.
 
 Environment variables (the first five predate the `TRACEROOST_` prefix and keep their unprefixed names). A terminal run also takes the common ones as flags (`traceroost --ui-port 3100 --otlp-port 4400 --mcp-port 4401 --data-dir <path> --no-open`), and a flag wins over its variable; `traceroost --help` lists both:
 
@@ -773,7 +780,7 @@ docker run --pull=always -p 127.0.0.1:3001:3000 -p 127.0.0.1:4319:4318 \
 Then point your agents at `http://localhost:4319` and open <http://localhost:3001>.
 
 Mounting `~/.traceroost` shares that data directory with any native TraceRoost server on the host,
-and [only one server may use a data directory](#native-process-recommended-for-local-use): the
+and [only one server may use a data directory](#native-process-terminal): the
 container refuses to start while the host's background service or `npx traceroost` holds it (and
 vice versa). Stop that one first, or mount a different directory. A container that was killed
 rather than stopped (`docker rm -f`, a crash) leaves its lock behind; since a new container has a
@@ -818,6 +825,29 @@ dashboard can tell you when a newer release is out. It sends nothing from your t
 settings; it's a plain request for the public package's latest version, so npm sees only what
 any web request shows: your IP address and a generic Node.js user agent. Set
 `TRACEROOST_NO_UPDATE_CHECK=1` to turn it off.
+
+## Why TraceRoost runs on your machine
+
+Your agents send TraceRoost what it shows you, including your prompts, tool output and file diffs
+(the agent setup turns those on: `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_CONTENT` and Codex's
+`log_user_prompt`). They send it over plain HTTP (OTLP `http/json`) to `http://localhost:4318`.
+That traffic isn't encrypted, and on the default `127.0.0.1` address it isn't authenticated
+either: the receiver, the dashboard and the MCP endpoint need no token there. That is safe because
+nothing outside your computer can reach `127.0.0.1`, and the servers refuse requests from web pages
+open in your browser (a foreign `Origin` or `Host` header, or an OTLP body sent as `text/plain` or
+form data). So TraceRoost belongs on the same computer as your agents, which is how the desktop
+app, the background service and the VS Code extension all run it.
+
+Binding it beyond loopback (`BIND_HOST=0.0.0.0`, as the Docker image does inside its container)
+makes the access token mandatory on every request, but the token and your traces still cross the
+network unencrypted, because TraceRoost has no HTTPS option. Do that only on a network you trust.
+To send from another machine without that, keep TraceRoost on its default address and forward the
+port over SSH from the agents' machine: `ssh -N -L 4318:localhost:4318 <user>@<traceroost-host>`,
+then point the agents at `http://localhost:4318` as usual.
+
+The one path that leaves your computer is [TraceRoost Cloud](#for-teams-traceroost-cloud), and only
+once you link it: it sends hashed rollups (counts, timings and hashes, never prompts or code) over
+HTTPS with this machine's own credential ([CLOUD_ARCHITECTURE.md](CLOUD_ARCHITECTURE.md)).
 
 ## Uninstall
 
