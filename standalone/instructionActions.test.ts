@@ -53,6 +53,29 @@ suite('standalone instruction actions', () => {
     assert.strictEqual((again.messages[0].records as unknown[]).length, 1)
   })
 
+  test('apply offers an undo; removing right after puts the file back exactly, or deletes a file Apply created', () => {
+    const file = path.join(ws, 'CLAUDE.md')
+    const r = handleInstructionMessage(apply(), host())
+    assert.strictEqual(r.messages[1].undoUntil, Date.parse('2026-10-01T12:30:00Z'))
+    handleInstructionMessage({ type: 'removeInstructionSuggestion', id: 'hot_file:a', workspace: ws }, host())
+    assert.ok(!fs.existsSync(file), 'Apply created the file, so undo removes it')
+
+    fs.writeFileSync(file, '# Rules\nKeep it short.')
+    handleInstructionMessage(apply(), host())
+    handleInstructionMessage({ type: 'removeInstructionSuggestion', id: 'hot_file:a', workspace: ws }, host())
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '# Rules\nKeep it short.')
+  })
+
+  test('once the file has changed since Apply, removing takes out only the block', () => {
+    const file = path.join(ws, 'CLAUDE.md')
+    fs.writeFileSync(file, '# Rules\n')
+    handleInstructionMessage(apply(), host())
+    fs.appendFileSync(file, '\nA line written after Apply.\n')
+    handleInstructionMessage({ type: 'removeInstructionSuggestion', id: 'hot_file:a', workspace: ws }, host())
+    const text = fs.readFileSync(file, 'utf8')
+    assert.ok(text.includes('A line written after Apply.') && !text.includes('Always read a.ts first.'))
+  })
+
   test('re-applying the same id replaces the record rather than duplicating it', () => {
     handleInstructionMessage(apply(), host())
     const r = handleInstructionMessage(apply({ appliedText: 'Edited.' }), host())
@@ -117,7 +140,8 @@ suite('standalone instruction actions', () => {
       [[ws, 'hot_file:a'], [other, 'hot_file:a']].sort())
     const removed = handleInstructionMessage({ type: 'removeInstructionSuggestion', id: 'hot_file:a', workspace: other }, h)
     assert.deepStrictEqual(removed.messages, [{ type: 'appliedSuggestions', workspace: other, records: [] }])
-    assert.strictEqual(fs.readFileSync(path.join(other, 'AGENTS.md'), 'utf8'), '')
+    // Removed straight after Apply, which created the file: undo deletes it again.
+    assert.strictEqual(fs.existsSync(path.join(other, 'AGENTS.md')), false)
     const left = handleInstructionMessage({ type: 'getAppliedSuggestions', workspace: ws }, h)
     assert.deepStrictEqual((left.messages[0].records as Array<{ id: string }>).map(a => a.id), ['hot_file:a'])
 

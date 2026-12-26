@@ -12,6 +12,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 - The Advisor now lists the MCP servers set up for Claude Code in each repo and how often traces called them. A server that goes uncalled across 20 or more traces in 30 days becomes a recommendation, since its tool definitions are sent with every request. Only server names are read from `.mcp.json` and `~/.claude.json`.
 - Analytics → Output shows cost per landed trace (merged or committed) and per merged trace, by agent and by model: the figure TraceRoost Cloud shows a team, now on your own machine.
 - The Traces tab opens with a one-line summary of how your applied instruction changes are doing (for example 2 measured better, 1 about the same), linking to Advisor › Results. It appears once a change has enough traces to measure, and Dismiss hides it until the summary changes.
+- Undo for the Advisor's Apply: for 30 minutes after you apply a recommendation, Undo puts the instruction file back exactly as it was, or deletes it if Apply created it. If the file has changed since, Undo removes just the added block, as Remove always has.
 
 ### Changed
 
