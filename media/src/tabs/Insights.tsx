@@ -4,7 +4,7 @@ import { filteredSessions, sessionSummary, insightFilter, ignoredInsightKeys } f
 import { buildDisplaySummary, getAgentSourceLabel, getSessionGlobalNumber, formatSessionTime, plural } from '../utils'
 import type { Insight, InsightFilter, SessionSummaryCard, SignalStep, TimelineEntry } from '../types'
 import { LOOP_SIGNAL_ICON_TYPE, SIGNAL_ICON, SignalBadge } from '../signalIcons'
-import { SIGNAL_FORMULAS } from '../signalFormulas'
+import { formulaFor } from '../signalFormulas'
 import { capSteps, evidenceStep, evidenceClipboardLines, InsightEvidence } from '../signalEvidence'
 
 type EffSummary = ReturnType<typeof buildDisplaySummary>['efficiency']
@@ -78,9 +78,7 @@ const HELP_WHY: Record<string, string> = {
   'help-unverified-submission': 'A session that ends on a failing check looks finished. The failure surfaces later, in CI or in review, after the context that would have made it a one-line fix is gone.',
   'help-tool-call-cycle':      'Each repeat of the sequence appends the same results to context again. The agent is reacting to identical feedback without new information, so the cycle only ends when something external changes.',
   'help-file-reread':          'Each re-read appends the full file to context again. Three avoidable re-reads of a large file cost about one extra full LLM call.',
-  'help-cache-miss':           'Saving context to the cache costs 1.25× the normal token price; reusing it from the cache costs 0.1×. One changed character near the start of the context means everything after it is saved again.',
-  'help-ttl-expiry':           'The cache keeps context for an hour on a subscription and five minutes on an API key or usage credits. After a longer pause, the next turn saves the whole context again at the higher price, whatever the prompt did.',
-  'help-low-cache-hit-ratio':  'Tokens reused from the cache cost roughly 10× less than tokens processed fresh. A trace that reuses little is paying full price for the same context on every turn.',
+  'help-cache-miss':           'Saving context to the cache costs 1.25× the normal token price; reusing it from the cache costs 0.1×. One changed character near the start of the context means everything after it is saved again, and so does any turn after a pause longer than the cache keeps it (an hour on a subscription, five minutes on an API key).',
   'help-budget-overrun':       'A cap you set is the one signal whose threshold is yours. Crossing it mid-session is the moment to look for the loop that is driving the cost, not after the bill.',
   'help-model-tier-mismatch':  'Read-only research (grep, read, list) produces short output a smaller model handles as well. On a premium model that stretch costs 5–10× what it needs to.',
 }
@@ -272,8 +270,8 @@ export function generateInsights(
       tool_call_cycle:         'help-tool-call-cycle',
       file_reread:             'help-file-reread',
       cache_miss:              'help-cache-miss',
-      ttl_expiry:              'help-ttl-expiry',
-      low_cache_hit_ratio:     'help-low-cache-hit-ratio',
+      ttl_expiry:              'help-cache-miss',
+      low_cache_hit_ratio:     'help-cache-miss',
       budget_overrun:          'help-budget-overrun',
       model_tier_mismatch:     'help-model-tier-mismatch',
     }
@@ -286,7 +284,7 @@ export function generateInsights(
         title: '[Trace ' + globalNum + '] ' + sig.patternName + ': ' + sig.evidence,
         detail: examplesText.trim(),
         action: sig.action ?? sig.evidence,
-        agentPrompt: SIGNAL_FORMULAS[sig.type]?.prompt,
+        agentPrompt: formulaFor(sig.type)?.prompt,
         _loopType: sig.type,
         trigger: sig.trigger,
         steps: sig.steps,

@@ -1,4 +1,4 @@
-import type { LoopSignalType } from './types'
+import type { CatalogSignalType, LoopSignalType } from './types'
 
 // Hand-copied mirror of `SIGNAL_FORMULAS` in ../../src/loopDetector.ts — that file is the source
 // of truth; keep this in sync with it by hand.
@@ -21,7 +21,7 @@ import type { LoopSignalType } from './types'
 // sources, even under OTel. `dataSourceNote` states the real per-source gap. See the comment on
 // this map in ../../src/loopDetector.ts for the full reasoning.
 export const SIGNAL_FORMULAS: Record<
-  LoopSignalType,
+  CatalogSignalType,
   { bullets: string[]; caveat?: string; short: string; tip: string; prompt: string; dataSource: 'otel' | 'both'; dataSourceNote: string }
 > = {
   exact_tool_repeat: {
@@ -170,44 +170,19 @@ export const SIGNAL_FORMULAS: Record<
   },
   cache_miss: {
     bullets: [
-      'Warning when a model call saves at least 2,000 tokens of context to the cache again, and that is more than 5% of everything it sent. (The cache keeps context the model has already processed, so later calls can reuse it for far less than saving it again costs.)',
-      'A model’s first call doesn’t count: nothing is stored yet, so saving then is normal.',
-      'Critical once the re-saved tokens reach 90,000 across the trace.',
+      'Warning when the trace paid to save its context to the cache again, for any of three causes. The signal names each cause that applied.',
+      'Re-saved mid-task: a model call saves at least 2,000 tokens of context to the cache again, and that is more than 5% of everything it sent. A model’s first call doesn’t count, since nothing is stored yet.',
+      'Pause past the cache’s lifetime: such a re-save comes more than 1 hour after the previous model call, so the stored copy had expired.',
+      'Little reused: under 30% of the tokens sent across the trace were reused from the cache, once it has 2+ turns and at least 2,000 tokens saved to or reused from the cache.',
+      'Critical once the re-saved tokens reach 90,000, at 3+ pauses past the lifetime, or under 10% reused.',
     ],
-    caveat: 'Tuned on real sessions. This is a cost signal, not a sign the session went wrong: sessions where it fires don’t end badly more often than others.',
-    short: 'A call re-saved context to the cache instead of reusing the stored copy.',
-    tip: 'Keep tools, the system prompt and thinking/effort settings unchanged mid-task; changing them forces a re-save.',
-    prompt: 'Finish this task without changing model, effort or thinking settings, permission mode, or the set of MCP tools; each of those rebuilds the cached context and costs more than the work itself.',
+    caveat: 'The mid-task re-save test is tuned on real sessions; the pause and reuse tests aren’t yet. This is a cost signal, not a sign the session went wrong. The pause test assumes a Claude Code subscription’s 1-hour cache lifetime, because TraceRoost can’t tell a subscription from an API key.',
+    short: 'The trace paid to save its context to the cache again.',
+    tip: 'Keep tools and settings unchanged mid-task, and work in bursts rather than with long pauses.',
+    prompt: 'Finish this task without changing model, effort or thinking settings, permission mode, or the set of MCP tools, and do the remaining steps in one go; each change or long pause rebuilds the cached context and costs more than the work itself.',
     dataSource: 'both',
     dataSourceNote:
-      'Needs cache token counts for each call, like Context Runaway: works from Claude Code log files (less precisely) and OpenCode’s log. Codex, Copilot CLI/Chat and Cursor logs don’t record them.',
-  },
-  ttl_expiry: {
-    bullets: [
-      'Warning when, more than 1 hour after the previous model call, a call re-saves at least 2,000 tokens and more than 5% of what it sent (the same test as Avoidable Cache Miss). By then the stored copy has expired.',
-      'Critical at 3+ such pauses in one trace.',
-    ],
-    caveat: 'Experimental: not tuned on real sessions yet. It assumes a Claude Code subscription’s 1-hour cache lifetime, because TraceRoost can’t tell a subscription from an API key. With an API key the cache lasts only 5 minutes, so some expiries go unflagged, but a cache that’s still live is never called expired.',
-    short: 'The cache expired during a long pause, so context was saved again.',
-    tip: 'Work in tighter bursts, or accept the extra cost when turns are far apart.',
-    prompt: 'There was a long pause and the cached context expired. Finish the remaining steps in one go rather than one at a time, and if you need my input, ask all your questions at once.',
-    dataSource: 'both',
-    dataSourceNote:
-      'Same limits as Avoidable Cache Miss: needs cache token counts and times for each call. Works from Claude Code log files (less precisely) and OpenCode’s log; not from Codex, Copilot CLI/Chat or Cursor logs.',
-  },
-  low_cache_hit_ratio: {
-    bullets: [
-      'Warning when under 30% of the tokens sent to the model across the trace were reused from the cache.',
-      'Only checked once the trace has 2+ turns (a single call has nothing to reuse yet) and at least 2,000 tokens saved to or reused from the cache (so a source that never reports caching isn’t mistaken for poor caching).',
-      'Critical under 10%.',
-    ],
-    caveat: 'Experimental: the 30% and 10% cutoffs and the 2,000-token floor aren’t tuned on real sessions yet.',
-    short: 'Little of this trace’s context was reused from the cache.',
-    tip: 'Check what changes near the start of the context from turn to turn.',
-    prompt: 'Little of your context is being served from cache. Keep the start of the conversation stable: do not change tools or settings mid-task, and batch your questions to me instead of asking one per turn.',
-    dataSource: 'both',
-    dataSourceNote:
-      'Only needs a trace’s total cache counts, which every OTel source and the Claude Code and OpenCode log readers record. The 2,000-token floor exists because sources that never report caching (Cursor, Copilot CLI/Chat) would otherwise look like 0% reuse, and "no data" isn’t "nothing reused".',
+      'Needs cache token counts for each call: works from Claude Code log files (less precisely) and OpenCode’s log. Codex, Copilot CLI/Chat and Cursor logs don’t record them. The little-reused test needs only a trace’s total cache counts, which every OTel source records.',
   },
   budget_overrun: {
     bullets: [
@@ -241,4 +216,15 @@ export const SIGNAL_FORMULAS: Record<
 /** Renders a signal's bullets as the `<ul>` HTML string LoopBlock's `why` prop expects. */
 export function formulaHtml(bullets: string[]): string {
   return `<ul class="glossary-def-list">${bullets.map((b) => `<li>${b}</li>`).join('')}</ul>`
+}
+
+/** The catalog entry a signal type reads from. A type that was folded into another signal (the two
+ *  cache types merged into Cache Waste) reads its successor's entry, so a stored signal of the old
+ *  type never finds nothing. */
+export function catalogType(type: LoopSignalType): CatalogSignalType {
+  return type === 'ttl_expiry' || type === 'low_cache_hit_ratio' ? 'cache_miss' : type
+}
+
+export function formulaFor(type: LoopSignalType): (typeof SIGNAL_FORMULAS)[CatalogSignalType] {
+  return SIGNAL_FORMULAS[catalogType(type)]
 }
