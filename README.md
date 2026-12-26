@@ -93,7 +93,7 @@ Manage it later with `traceroost service status`, `service stop`, `service unins
 - **Files changed and git outcome:** before/after diffs per file, and whether each change was merged, committed or left uncommitted
 - **Language and change size:** each trace's main language, and the lines the agent added and removed
 - **One-shot rate:** how often edited files were right on the first pass
-- **Analytics:** cost, output, efficiency and a side-by-side comparison of agents over any time range
+- **Analytics:** cost, output (including cost per landed trace by agent and model), efficiency and a side-by-side comparison of agents over any time range
 - **Advisor:** the biggest ways to spend less, ready-to-paste additions to CLAUDE.md or AGENTS.md, and whether each change you applied worked
 - **Plan limits:** how full your Claude or ChatGPT plan's 5-hour and weekly windows are (off by default, because the readings are approximate)
 - **Cost estimation:** estimated cost per trace and model for the agents that record token counts
