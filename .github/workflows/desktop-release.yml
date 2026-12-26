@@ -1,7 +1,7 @@
 name: Desktop release
 
 # Attaches the desktop app's installers to a `v*` tag's GitHub release. release.yml calls it (its
-# `desktop` job) after `package` has passed and created the release, the way it calls docker.yml.
+# `desktop` job) after `package` has passed and created the release.
 # It is a separate job, so a desktop failure never holds back the VSIX, npm package or Docker image.
 #
 # It publishes nothing new: it calls desktop-macos.yml, desktop-linux.yml and desktop-windows.yml

@@ -41,20 +41,9 @@ npm deprecate traceroost@X.Y.Z "Broken: <one line>. Use <last-good> or later."
 dist-tag, so this stops new installs and update prompts at once. Unpublishing is possible only
 within 72 hours and only if nothing depends on it; prefer deprecate.
 
-## 3. Docker → re-point the moving tags
+## 3. Docker
 
-The release pushed `X.Y.Z`, `X.Y`, `X` and `latest` to both `traceroost/traceroost` (Docker Hub)
-and `ghcr.io/traceroost/core`. Point the moving ones back at the last good image (log in to both
-registries first):
-
-```bash
-for img in traceroost/traceroost ghcr.io/traceroost/core; do
-  docker buildx imagetools create -t $img:latest -t $img:X.Y -t $img:X $img:<last-good>
-done
-```
-
-(If the bad release opened a new minor, `X.Y` points only at the bad version: leave it, or delete
-that tag in the registry UI.) Leave `X.Y.Z` itself in place; someone may have pinned it.
+No Docker image is published after 1.4.0, so there is nothing to re-point for a later release.
 
 ## 4. Homebrew → revert the formula
 
@@ -96,6 +85,5 @@ want it listed again; usually leave it.
 ## Verify
 
 - `npm view traceroost dist-tags` shows `latest: <last-good or fix>`.
-- `docker buildx imagetools inspect traceroost/traceroost:latest` shows the good digest.
 - traceroost.com's download strip names the good version (it revalidates hourly).
 - `brew info traceroost/tap/traceroost` shows the good version.
