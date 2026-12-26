@@ -1,4 +1,4 @@
-The **Traces** tab continuously scans your traces for fourteen stuck-agent and waste signals. The five most common are below (the Help tab's Signals section lists them all). Expand any trace and open the **Overview** sub-tab to see Insights:
+The **Traces** tab continuously scans your traces for thirteen stuck-agent and waste signals. The five most common are below (the Help tab's Signals section lists them all). Expand any trace and open the **Overview** sub-tab to see Insights:
 
 | Signal | What it detects |
 | --- | --- |

@@ -76,7 +76,6 @@ const HELP_WHY: Record<string, string> = {
   'help-context-flooding-risk': 'Tool results are appended to context in full. A 50 KB file read adds ~12,500 tokens to every subsequent call in that trace, not just the call that read it.',
   'help-fabricated-dependency': 'An import of a package that isn\'t installed fails several steps later, at install or at runtime, with an error that looks unrelated, and the agent then spends turns chasing the wrong cause.',
   'help-unverified-submission': 'A session that ends on a failing check looks finished. The failure surfaces later, in CI or in review, after the context that would have made it a one-line fix is gone.',
-  'help-tool-call-cycle':      'Each repeat of the sequence appends the same results to context again. The agent is reacting to identical feedback without new information, so the cycle only ends when something external changes.',
   'help-file-reread':          'Each re-read appends the full file to context again. Three avoidable re-reads of a large file cost about one extra full LLM call.',
   'help-cache-miss':           'Saving context to the cache costs 1.25× the normal token price; reusing it from the cache costs 0.1×. One changed character near the start of the context means everything after it is saved again, and so does any turn after a pause longer than the cache keeps it (an hour on a subscription, five minutes on an API key).',
   'help-budget-overrun':       'A cap you set is the one signal whose threshold is yours. Crossing it mid-session is the moment to look for the loop that is driving the cost, not after the bill.',
@@ -267,7 +266,7 @@ export function generateInsights(
       // into Help's Signals section. Keep this map exhaustive over LoopSignalType.
       hallucinated_import:     'help-fabricated-dependency',
       failed_check_submission: 'help-unverified-submission',
-      tool_call_cycle:         'help-tool-call-cycle',
+      tool_call_cycle:         'help-tool-deadlock',
       file_reread:             'help-file-reread',
       cache_miss:              'help-cache-miss',
       ttl_expiry:              'help-cache-miss',

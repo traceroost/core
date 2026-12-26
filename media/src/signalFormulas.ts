@@ -27,16 +27,17 @@ export const SIGNAL_FORMULAS: Record<
   exact_tool_repeat: {
     bullets: [
       'Warning when the same tool is called with the same arguments (and gets the same result whenever both runs recorded one) 30+ times with no file edit in between. Other calls in between don’t reset the count.',
+      'Also a warning when a sequence of 2 to 5 tool calls (run tests → read log → run tests → read log) repeats 5+ times back to back, with the same calls and results each round and no file edit in between.',
       'A call whose arguments weren’t recorded never counts as a repeat on its tool name alone: different Bash commands are different calls, not one call made many times.',
-      'Critical at 50+ times.',
+      'Critical at 50+ repeats of one call, or 10+ rounds of a sequence.',
     ],
-    caveat: 'Tuned on real sessions: 30 and 50 sit near the top of how long these repeats normally run.',
-    short: 'The same tool call, with the same arguments, ran 30+ times with no edit in between.',
-    tip: 'Stop it and try a different approach; repeating it won’t change the result.',
-    prompt: 'You have called the same tool with the same arguments many times and the result has not changed. Stop repeating it. State what you learned from the last result, then take a different action or tell me what you are missing.',
+    caveat: 'The one-call test is tuned on real sessions: 30 and 50 sit near the top of how long these repeats normally run. The sequence test isn’t yet; its 5 and 10 cutoffs come from Gemini CLI’s own default.',
+    short: 'The same tool call, or the same short sequence of calls, kept repeating with no edit in between.',
+    tip: 'Stop it and try a different approach, or step in with the missing information; repeating won’t change the result.',
+    prompt: 'You have repeated the same tool call, or the same sequence of calls, many times and the result has not changed. Stop repeating it. State what you learned from the last result and what changed between attempts, then take a different action or tell me what you are missing.',
     dataSource: 'both',
     dataSourceNote:
-      'Needs each call’s arguments (OTel with tool details on, or OpenCode’s log) or its recorded result. A source that records only the tool name can’t show two calls were the same, so this never fires from it. Codex, Copilot CLI and Copilot Chat logs don’t record individual tool calls, so those agents need live OTel telemetry for this.',
+      'Needs each call’s arguments (OTel with tool details on, or OpenCode’s log) or its recorded result. A source that records only the tool name can’t show two calls were the same, so this never fires from it. Works from Claude Code, OpenCode and Cursor log files; Codex, Copilot CLI and Copilot Chat logs don’t record individual tool calls, so those agents need live OTel telemetry for this.',
   },
   edit_revert_cycle: {
     bullets: [
@@ -142,19 +143,6 @@ export const SIGNAL_FORMULAS: Record<
     dataSourceNote:
       'Needs the tool’s output, which Claude Code, Codex, Copilot CLI/Chat, Cursor and Antigravity logs don’t record. OpenCode’s log is the one exception; other agents need live OTel telemetry.',
   },
-  tool_call_cycle: {
-    bullets: [
-      'Warning when a sequence of 2 to 5 tool calls repeats 5+ times back to back, with the same calls (same tools with the same arguments, and the same results where recorded) each round and no file edit in between.',
-      'Critical at 10+ rounds.',
-    ],
-    caveat: 'Experimental: not tuned on real sessions yet. The 5 and 10 cutoffs come from Gemini CLI’s own default.',
-    short: 'A sequence of steps (e.g. run tests → read log → run tests → read log) repeated 5+ times.',
-    tip: 'Explain what changed between attempts, or step in with the missing information.',
-    prompt: 'You are repeating the same sequence of actions and getting the same result. Explain what changed between the last two attempts. If nothing did, stop and tell me what information you need from me.',
-    dataSource: 'both',
-    dataSourceNote:
-      'Reads the same data as Tool Call Deadlock, so the same limits apply: works from Claude Code, OpenCode and Cursor log files. Codex, Copilot CLI and Copilot Chat logs don’t record individual tool calls.',
-  },
   file_reread: {
     bullets: [
       'Warning when the same file is read 3+ times with no edit to it in between. Reads are matched by file path, so reading a different part of the file still counts.',
@@ -219,10 +207,11 @@ export function formulaHtml(bullets: string[]): string {
 }
 
 /** The catalog entry a signal type reads from. A type that was folded into another signal (the two
- *  cache types merged into Cache Waste) reads its successor's entry, so a stored signal of the old
+ *  cache types merged into Cache Waste, oscillation merged into Tool Call Deadlock) reads its successor's entry, so a stored signal of the old
  *  type never finds nothing. */
 export function catalogType(type: LoopSignalType): CatalogSignalType {
-  return type === 'ttl_expiry' || type === 'low_cache_hit_ratio' ? 'cache_miss' : type
+  if (type === 'ttl_expiry' || type === 'low_cache_hit_ratio') { return 'cache_miss' }
+  return type === 'tool_call_cycle' ? 'exact_tool_repeat' : type
 }
 
 export function formulaFor(type: LoopSignalType): (typeof SIGNAL_FORMULAS)[CatalogSignalType] {

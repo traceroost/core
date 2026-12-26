@@ -1,7 +1,7 @@
 /**
  * Loop and malfunction detector for agent sessions.
  *
- * Detects 12 signal types that indicate an agent is stuck, spiraling, or working unreliably or
+ * Detects 11 signal types that indicate an agent is stuck, spiraling, or working unreliably or
  * wastefully:
  *
  *   1. exact_tool_repeat     — the same tool call (same tool, same arguments — toolCallIdentity.ts) executed 30+ times with no edit in between
@@ -11,7 +11,8 @@
  *   5. token_runaway         — context growing rapidly while output stays flat/declines
  *   6. chronic_tool_failures — an unusually high share of tool calls in the session failed
  *   7. context_flooding_risk — a tool call returned a result too large for the model to use well
- *   8. tool_call_cycle       — a 2-5-step tool-call sequence oscillates 5+ times (run tests → read log → run tests → read log)
+ *   8. tool_call_cycle       — a 2-5-step tool-call sequence oscillates 5+ times (run tests → read log → run tests → read log).
+ *                              Shown as part of Tool Call Deadlock (exact_tool_repeat); see mergeRepeatSignals below.
  *   9. file_reread           — the same file read 3+ times with no write in between
  *  10. cache_miss            — Cache Waste: the trace paid to save its context to the cache again,
  *                              for one or more of three causes (a mid-task re-save, a pause past
@@ -55,7 +56,7 @@ import { toolCallKey, describeToolCall } from './toolCallIdentity'
 
 /** Signal types that appear in the catalog (Help, the docs' count, SIGNAL_FORMULAS). Types folded
  *  into another signal stay in LoopSignalType for stored traces but are no longer listed. */
-export type CatalogSignalType = Exclude<LoopSignalType, 'ttl_expiry' | 'low_cache_hit_ratio'>
+export type CatalogSignalType = Exclude<LoopSignalType, 'ttl_expiry' | 'low_cache_hit_ratio' | 'tool_call_cycle'>
 
 // ── Pattern taxonomy names ───────────────────────────────────────────────────
 
@@ -202,16 +203,17 @@ export const SIGNAL_FORMULAS: Record<
   exact_tool_repeat: {
     bullets: [
       'Warning when the same tool is called with the same arguments (and gets the same result whenever both runs recorded one) 30+ times with no file edit in between. Other calls in between don’t reset the count.',
+      'Also a warning when a sequence of 2 to 5 tool calls (run tests → read log → run tests → read log) repeats 5+ times back to back, with the same calls and results each round and no file edit in between.',
       'A call whose arguments weren’t recorded never counts as a repeat on its tool name alone: different Bash commands are different calls, not one call made many times.',
-      'Critical at 50+ times.',
+      'Critical at 50+ repeats of one call, or 10+ rounds of a sequence.',
     ],
-    caveat: 'Tuned on real sessions: 30 and 50 sit near the top of how long these repeats normally run.',
-    short: 'The same tool call, with the same arguments, ran 30+ times with no edit in between.',
-    tip: 'Stop it and try a different approach; repeating it won’t change the result.',
-    prompt: 'You have called the same tool with the same arguments many times and the result has not changed. Stop repeating it. State what you learned from the last result, then take a different action or tell me what you are missing.',
+    caveat: 'The one-call test is tuned on real sessions: 30 and 50 sit near the top of how long these repeats normally run. The sequence test isn’t yet; its 5 and 10 cutoffs come from Gemini CLI’s own default.',
+    short: 'The same tool call, or the same short sequence of calls, kept repeating with no edit in between.',
+    tip: 'Stop it and try a different approach, or step in with the missing information; repeating won’t change the result.',
+    prompt: 'You have repeated the same tool call, or the same sequence of calls, many times and the result has not changed. Stop repeating it. State what you learned from the last result and what changed between attempts, then take a different action or tell me what you are missing.',
     dataSource: 'both',
     dataSourceNote:
-      'Needs each call’s arguments (OTel with tool details on, or OpenCode’s log) or its recorded result. A source that records only the tool name can’t show two calls were the same, so this never fires from it. Codex, Copilot CLI and Copilot Chat logs don’t record individual tool calls, so those agents need live OTel telemetry for this.',
+      'Needs each call’s arguments (OTel with tool details on, or OpenCode’s log) or its recorded result. A source that records only the tool name can’t show two calls were the same, so this never fires from it. Works from Claude Code, OpenCode and Cursor log files; Codex, Copilot CLI and Copilot Chat logs don’t record individual tool calls, so those agents need live OTel telemetry for this.',
   },
   edit_revert_cycle: {
     bullets: [
@@ -316,19 +318,6 @@ export const SIGNAL_FORMULAS: Record<
     dataSource: 'otel',
     dataSourceNote:
       'Needs the tool’s output, which Claude Code, Codex, Copilot CLI/Chat, Cursor and Antigravity logs don’t record. OpenCode’s log is the one exception; other agents need live OTel telemetry.',
-  },
-  tool_call_cycle: {
-    bullets: [
-      'Warning when a sequence of 2 to 5 tool calls repeats 5+ times back to back, with the same calls (same tools with the same arguments, and the same results where recorded) each round and no file edit in between.',
-      'Critical at 10+ rounds.',
-    ],
-    caveat: 'Experimental: not tuned on real sessions yet. The 5 and 10 cutoffs come from Gemini CLI’s own default.',
-    short: 'A sequence of steps (e.g. run tests → read log → run tests → read log) repeated 5+ times.',
-    tip: 'Explain what changed between attempts, or step in with the missing information.',
-    prompt: 'You are repeating the same sequence of actions and getting the same result. Explain what changed between the last two attempts. If nothing did, stop and tell me what information you need from me.',
-    dataSource: 'both',
-    dataSourceNote:
-      'Reads the same data as Tool Call Deadlock, so the same limits apply: works from Claude Code, OpenCode and Cursor log files. Codex, Copilot CLI and Copilot Chat logs don’t record individual tool calls.',
   },
   file_reread: {
     bullets: [
@@ -444,10 +433,44 @@ export function mergeCacheSignals(signals: LoopSignal[]): LoopSignal[] {
   return out
 }
 
+/**
+ * Folds Multi-Step Oscillation (`tool_call_cycle`) into Tool Call Deadlock (`exact_tool_repeat`).
+ * Both catch the agent repeating calls with no edit in between and read the same data; one is a
+ * single call repeated, the other a short sequence. Each keeps its own detector and thresholds, and
+ * the merged signal names whichever patterns fired, takes the worse severity and unions the steps.
+ * A sequence on its own becomes a Tool Call Deadlock that describes the sequence. Idempotent.
+ */
+export function mergeRepeatSignals(signals: LoopSignal[]): LoopSignal[] {
+  const cycle = signals.find(s => s.type === 'tool_call_cycle')
+  if (!cycle) { return signals }
+  const repeat = signals.find(s => s.type === 'exact_tool_repeat')
+  const parts = repeat ? [repeat, cycle] : [cycle]
+  const merged: LoopSignal = {
+    type: 'exact_tool_repeat',
+    severity: parts.some(s => s.severity === 'critical') ? 'critical' : 'warning',
+    evidence: parts.map(s => s.evidence).join('; '),
+    count: repeat ? repeat.count : cycle.count,
+    examples: parts.flatMap(s => s.examples).slice(0, 3),
+    patternName: PATTERN_NAMES.exact_tool_repeat,
+    action: repeat ? `${LOOP_SIGNAL_ACTIONS.exact_tool_repeat} ${LOOP_SIGNAL_ACTIONS.tool_call_cycle}` : LOOP_SIGNAL_ACTIONS.tool_call_cycle,
+    ...withSteps(parts.flatMap(s => s.steps ?? []), parts.map(s => s.trigger).filter((t): t is string => !!t).join(' ')),
+  }
+  const out: LoopSignal[] = []
+  let placed = false
+  for (const s of signals) {
+    if (s.type === 'exact_tool_repeat' || s.type === 'tool_call_cycle') {
+      if (!placed) { out.push(merged); placed = true }
+    } else {
+      out.push(s)
+    }
+  }
+  return out
+}
+
 /** Brings a stored trace's signals up to the current catalog: signals saved before a merge read the
  *  way they would if detected today. Safe to call on any list, any number of times. */
 export function normalizeLoopSignals(signals: LoopSignal[]): LoopSignal[] {
-  return mergeCacheSignals(signals)
+  return mergeRepeatSignals(mergeCacheSignals(signals))
 }
 
 export function detectLoopSignals(session: SessionSummaryCard): LoopSignal[] {

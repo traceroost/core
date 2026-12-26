@@ -669,7 +669,7 @@ function SignalsSection() {
             caveat={SIGNAL_FORMULAS.exact_tool_repeat.caveat}
             dataSource={SIGNAL_FORMULAS.exact_tool_repeat.dataSource}
             dataSourceNote={SIGNAL_FORMULAS.exact_tool_repeat.dataSourceNote}
-            example={`The agent ran <code style="font-size:var(--fs-xs);background:var(--panel-bg);padding:1px 3px;border-radius:2px">read_file src/types.ts</code> forty times in one trace, unchanged each time.`}
+            example={`The agent ran <code style="font-size:var(--fs-xs);background:var(--panel-bg);padding:1px 3px;border-radius:2px">read_file src/types.ts</code> forty times in one trace, unchanged each time. Or it alternated <code style="font-size:var(--fs-xs);background:var(--panel-bg);padding:1px 3px;border-radius:2px">bash npm test</code> → <code style="font-size:var(--fs-xs);background:var(--panel-bg);padding:1px 3px;border-radius:2px">read_file test.log</code> six times in a row, with no edit in between.`}
             steps={`<li>Add: <em>"After reading a file, do not read it again unless you have modified it."</em></li><li>Scope the task so fewer files are needed.</li><li>If the repeated call is a command whose output changes on its own (a clock, a live log, a poll), it isn't a loop, so <strong>Ignore</strong> it.</li><li>Otherwise stop the trace and restart with what was already read.</li>`}
             impact="Stopping this pattern prevents runaway token accumulation. 200K tokens looping → 20K tokens with a direct prompt."
           />
@@ -744,15 +744,6 @@ function SignalsSection() {
             example="The trace ends immediately after `pnpm test` prints 3 failing specs; no edits follow."
             steps={`<li>Ask the agent to re-run the check and confirm it passes before considering the task done.</li><li>Review the failure yourself before accepting the change.</li>`}
             impact="Catches work that looks finished but silently failed its own validation step."
-          />
-          <LoopBlock id="help-tool-call-cycle" title="Multi-Step Oscillation" signalType="tool_call_cycle"
-            why={formulaHtml(SIGNAL_FORMULAS.tool_call_cycle.bullets)}
-            caveat={SIGNAL_FORMULAS.tool_call_cycle.caveat}
-            dataSource={SIGNAL_FORMULAS.tool_call_cycle.dataSource}
-            dataSourceNote={SIGNAL_FORMULAS.tool_call_cycle.dataSourceNote}
-            example={`The agent alternated <code style="font-size:var(--fs-xs);background:var(--panel-bg);padding:1px 3px;border-radius:2px">bash npm test</code> → <code style="font-size:var(--fs-xs);background:var(--panel-bg);padding:1px 3px;border-radius:2px">read_file test.log</code> six times in a row, with no edit in between, without changing approach.`}
-            steps={`<li>Ask the agent to explain what changed between attempts before trying again.</li><li>Supply the missing information yourself: a stack trace, an expected value, a spec.</li><li>Interrupt and restart with a more specific instruction.</li>`}
-            impact="Catching the cycle at 5 repeats instead of letting it run to 15+ saves ten or more redundant tool round-trips."
           />
           <LoopBlock id="help-file-reread" title="Redundant Context Reload" signalType="file_reread"
             why={formulaHtml(SIGNAL_FORMULAS.file_reread.bullets)}

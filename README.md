@@ -16,7 +16,7 @@ TraceRoost supports **Claude Code, Codex, GitHub Copilot, OpenCode, Cursor CLI, 
 
 Two things it does that a usage dashboard doesn't:
 
-- **Catches agents that are stuck.** Fourteen named signals (repeated tool calls, oscillating edits, recurring errors, runaway scope, hallucinated dependencies, unverified test runs, cache waste, and more), each with a correction prompt you can paste straight into the session. [See the full list →](#recommendations--signals)
+- **Catches agents that are stuck.** Thirteen named signals (repeated tool calls, oscillating edits, recurring errors, runaway scope, hallucinated dependencies, unverified test runs, cache waste, and more), each with a correction prompt you can paste straight into the session. [See the full list →](#recommendations--signals)
 - **Tells you what to fix in your instructions file.** The Advisor reads across traces and suggests concrete additions to your CLAUDE.md or AGENTS.md, including hot files the agent rediscovers from scratch on every run. [More →](#features)
 
 ### For teams: TraceRoost Cloud
@@ -97,7 +97,7 @@ Manage it later with `traceroost service status`, `service stop`, `service unins
 - **Advisor:** the biggest ways to spend less, ready-to-paste additions to CLAUDE.md or AGENTS.md, and whether each change you applied worked
 - **Plan limits:** how full your Claude or ChatGPT plan's 5-hour and weekly windows are (off by default, because the readings are approximate)
 - **Cost estimation:** estimated cost per trace and model for the agents that record token counts
-- **Signals, alerts and automations:** context bloat, redundant tool calls, cache waste and fourteen signals with suggested prompts, plus threshold alerts and automatic correction prompts
+- **Signals, alerts and automations:** context bloat, redundant tool calls, cache waste and thirteen signals with suggested prompts, plus threshold alerts and automatic correction prompts
 - **Export and import:** filtered traces as JSON, CSV or Markdown, and import of a TraceRoost JSON export
 - **MCP server:** lets Claude Code (or any MCP agent) query your own trace history before it starts a task. Register it with `claude mcp add --transport http --scope user traceroost http://localhost:4316/mcp`
 
@@ -293,7 +293,7 @@ The **Traces** tab (Overview sub-tab) and **Analytics** tab surface two categori
 
 | Signal | Fires when | What to do |
 | ------ | ---------- | ---------- |
-| **Tool Call Deadlock** | The same tool call (same arguments, same result) ran 30+ times with no file edit in between; other calls in between don't reset the count (critical at 50+) | Stop the session; tell the agent what the last result said and to change approach. A command whose output changes by itself (a clock, a live log) isn't a loop, so Ignore it |
+| **Tool Call Deadlock** | The same tool call (same arguments, same result) ran 30+ times with no file edit in between, other calls in between not resetting the count (critical at 50+); or a 2–5-step tool sequence (run tests → read log → …) repeated 5+ times with no edit (critical at 10+) | Stop the session; tell the agent what the last result said, ask what changed between attempts, and supply the missing stack trace, value or spec. A command whose output changes by itself (a clock, a live log) isn't a loop, so Ignore it |
 | **Edit Reverted** | A file's edit is exactly undone by a later edit (critical if that revert was the file's last edit) | State the one final result you want, with priorities, rather than iterating; check whether two tests contradict each other |
 | **Repeated Error** | The same error message (temp paths, timestamps and hashes stripped) recurs 3+ times (critical at 5+) | Find the cause yourself and tell the agent what actually exists; after two failed fixes, stop retrying |
 | **Ambiguous Success / Escalating Scope** | More LLM + tool steps than a task of that size should take (45 / 110 / 250 by inferred complexity; critical at 2×) | Add a stopping condition and a scope (files, functions); split the task |
@@ -302,7 +302,6 @@ The **Traces** tab (Overview sub-tab) and **Analytics** tab surface two categori
 | **Context Flooding Risk** | One tool result over 10,000 characters (critical when such results total 300 KB) | Read with line ranges, tighten searches, filter long command output |
 | **Fabricated Dependency** | An edit imports a package that is in no package.json or requirements.txt between the file and the workspace root, and not installed | Check the package exists and is spelled right; add it to the manifest if intended |
 | **Unverified Submission** | The session's last tool call ran a test or build and it failed (a "0 failed" summary doesn't count), with nothing after it | Re-run the check and fix it before treating the work as done |
-| **Multi-Step Oscillation** | A 2–5-step tool sequence (run tests → read log → …) repeats 5+ times with no edit (critical at 10+) | Ask what changed between attempts; supply the missing stack trace, value or spec |
 | **Redundant Context Reload** | The same file read 3+ times with no write to it in between (critical at 6+) | Have the agent summarize what it knows; paste small stable files into the prompt; split long sessions |
 | **Cache Waste** | The trace paid to save its context to the cache again, and the signal names each cause: a call re-saved at least 2,000 tokens and more than 5% of what it sent mid-task (a model's first call doesn't count); a pause longer than the cache keeps a stored copy (1 hour assumed); or under 30% of input read from cache across 2+ calls. Critical at 90,000 re-saved tokens, 3+ such pauses, or under 10% reused | Don't switch model, effort, permission mode or MCP servers mid-task; look for a timestamp stamped into the prompt; work in bursts (on an API key the cache lives 5 minutes unless you choose the 1-hour TTL) |
 | **Budget Overrun** | Trace cost exceeds `TRACEROOST_BUDGET_CAP_USD` (critical at 2×; off unless set) | Look for a loop elsewhere in the list; raise the cap if the task needed it |
