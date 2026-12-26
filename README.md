@@ -16,7 +16,7 @@ TraceRoost supports **Claude Code, Codex, GitHub Copilot, OpenCode, Cursor CLI, 
 
 Two things it does that a usage dashboard doesn't:
 
-- **Catches agents that are stuck.** Sixteen named signals (repeated tool calls, oscillating edits, recurring errors, runaway scope, hallucinated dependencies, unverified test runs, avoidable cache misses, and more), each with a correction prompt you can paste straight into the session. [See the full list →](#recommendations--signals)
+- **Catches agents that are stuck.** Fourteen named signals (repeated tool calls, oscillating edits, recurring errors, runaway scope, hallucinated dependencies, unverified test runs, cache waste, and more), each with a correction prompt you can paste straight into the session. [See the full list →](#recommendations--signals)
 - **Tells you what to fix in your instructions file.** The Advisor reads across traces and suggests concrete additions to your CLAUDE.md or AGENTS.md, including hot files the agent rediscovers from scratch on every run. [More →](#features)
 
 ### For teams: TraceRoost Cloud
@@ -97,7 +97,7 @@ Manage it later with `traceroost service status`, `service stop`, `service unins
 - **Advisor:** the biggest ways to spend less, ready-to-paste additions to CLAUDE.md or AGENTS.md, and whether each change you applied worked
 - **Plan limits:** how full your Claude or ChatGPT plan's 5-hour and weekly windows are (off by default, because the readings are approximate)
 - **Cost estimation:** estimated cost per trace and model for the agents that record token counts
-- **Signals, alerts and automations:** context bloat, redundant tool calls, cache misses and sixteen signals with suggested prompts, plus threshold alerts and automatic correction prompts
+- **Signals, alerts and automations:** context bloat, redundant tool calls, cache waste and fourteen signals with suggested prompts, plus threshold alerts and automatic correction prompts
 - **Export and import:** filtered traces as JSON, CSV or Markdown, and import of a TraceRoost JSON export
 - **MCP server:** lets Claude Code (or any MCP agent) query your own trace history before it starts a task. Register it with `claude mcp add --transport http --scope user traceroost http://localhost:4316/mcp`
 
@@ -304,9 +304,7 @@ The **Traces** tab (Overview sub-tab) and **Analytics** tab surface two categori
 | **Unverified Submission** | The session's last tool call ran a test or build and it failed (a "0 failed" summary doesn't count), with nothing after it | Re-run the check and fix it before treating the work as done |
 | **Multi-Step Oscillation** | A 2–5-step tool sequence (run tests → read log → …) repeats 5+ times with no edit (critical at 10+) | Ask what changed between attempts; supply the missing stack trace, value or spec |
 | **Redundant Context Reload** | The same file read 3+ times with no write to it in between (critical at 6+) | Have the agent summarize what it knows; paste small stable files into the prompt; split long sessions |
-| **Avoidable Cache Miss** | A call re-saved context to the model's cache instead of reusing the stored copy: at least 2,000 tokens and more than 5% of what it sent. A model's first call doesn't count; critical once the total reaches 90,000 tokens | Don't switch model, effort, permission mode or MCP servers mid-task; look for a timestamp stamped into the prompt |
-| **Cache TTL Expiry** | After a pause longer than the cache keeps a stored copy (1 hour assumed), the context had to be saved again (critical at 3+ such pauses) | Work in bursts; on an API key the cache lives 5 minutes unless you choose the 1-hour TTL. A timing effect, not a prompt problem |
-| **Poor Cache Utilization** | 2+ LLM calls, 2,000+ tokens of real cache activity, and under 30% of input read from cache (critical under 10%) | Find what changes near the top of the prompt turn to turn; see the two cache signals above |
+| **Cache Waste** | The trace paid to save its context to the cache again, and the signal names each cause: a call re-saved at least 2,000 tokens and more than 5% of what it sent mid-task (a model's first call doesn't count); a pause longer than the cache keeps a stored copy (1 hour assumed); or under 30% of input read from cache across 2+ calls. Critical at 90,000 re-saved tokens, 3+ such pauses, or under 10% reused | Don't switch model, effort, permission mode or MCP servers mid-task; look for a timestamp stamped into the prompt; work in bursts (on an API key the cache lives 5 minutes unless you choose the 1-hour TTL) |
 | **Budget Overrun** | Trace cost exceeds `TRACEROOST_BUDGET_CAP_USD` (critical at 2×; off unless set) | Look for a loop elsewhere in the list; raise the cap if the task needed it |
 | **Model Tier Mismatch** | No edits, 3+ tool calls of which 90%+ are read-only, an Opus-class model (above $3/M input; Sonnet doesn't count), under 300 output tokens per call | Send research to a smaller model (a `model: haiku` subagent in Claude Code); keep the premium model for edits. Warning only: a cost tip, not a fault |
 

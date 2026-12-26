@@ -6,7 +6,7 @@ import { getCostSavingActions, type CostSavingAction } from '../costSavingAction
 import { planUsage, forAgentFilter, chart2Rollups } from '../planUsage'
 import { showLimitTraces, PlanFixesChart } from './PlanLimits'
 import { LOOP_SIGNAL_ICON_TYPE, SIGNAL_ICON, SignalBadge } from '../signalIcons'
-import { SIGNAL_FORMULAS } from '../signalFormulas'
+import { formulaFor } from '../signalFormulas'
 import { ViewNav, ViewHeader, ViewSection, type ViewNavItem } from '../ViewNav'
 import { SkillsSection } from './Skills'
 
@@ -65,7 +65,7 @@ function ActionIcon({ a }: { a: CostSavingAction }) {
 // rate, hot file) have no per-signal formula to draw from, so they're left without a tooltip.
 function actionTipFor(a: CostSavingAction): string | null {
   if (a.kind !== 'loop_signal' || !a.loopSignalType) return null
-  const f = SIGNAL_FORMULAS[a.loopSignalType]
+  const f = formulaFor(a.loopSignalType)
   if (!f) return null
   return `<b>${a.title}</b>\n${f.short}\n<b>What to do:</b> ${f.tip}`
 }
