@@ -62,7 +62,7 @@ node esbuild.js        # Bundle: outputs to dist/ and media/
 
 ### Editions
 
-The same sources build two editions (README → Editions): **full** (the default: what `F5`,
+The same sources build two editions (released builds are full since 1.0.0): **full** (the default: what `F5`,
 `pnpm run local`, `pnpm run package` and the unit tests use) and **core**, which contains no
 TraceRoost Cloud (org link + upload) code. The split is made at build time, not with a runtime flag:
 

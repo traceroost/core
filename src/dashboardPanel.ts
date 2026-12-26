@@ -4,6 +4,7 @@ import { SidebarPanel } from './sidebarPanel'
 import { SessionRepository } from './sessionRepository'
 import { InstructionRepository } from './database/instructionRepository'
 import { detectInstructionFiles, appendSuggestion, removeSuggestion, instructionTargetPath } from './instructionFiles'
+import { configuredMcpServers } from './mcpConfig'
 import { computeBaseline } from './instructionEffectiveness'
 import { autoConfigureCopilot, autoConfigureClaudeCode, autoConfigureCodex } from './autoConfig'
 import { writeAgentSetupAnswer } from './agentSetupConsent'
@@ -307,7 +308,7 @@ export class DashboardPanel {
         const files = detectInstructionFiles(wsRoot)
         // Replies name the workspace they answer for, so the webview can key its state by it
         // (the standalone server's replies do the same for every repo it serves).
-        this.panel.webview.postMessage({ type: 'instructionFiles', workspace: msg.workspace, files })
+        this.panel.webview.postMessage({ type: 'instructionFiles', workspace: msg.workspace, files, mcpServers: configuredMcpServers(wsRoot) })
       } else if (msg.type === 'getAppliedSuggestions' && msg.workspace && this.instructionRepo) {
         const records = this.instructionRepo.getApplied(msg.workspace as string)
         this.panel.webview.postMessage({ type: 'appliedSuggestions', workspace: msg.workspace, records })

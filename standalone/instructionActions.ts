@@ -19,6 +19,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { detectInstructionFiles, appendSuggestion, removeSuggestion, instructionTargetPath } from '../src/instructionFiles'
+import { configuredMcpServers } from '../src/mcpConfig'
 import { computeBaseline } from '../src/instructionEffectiveness'
 import type { AppliedSuggestion } from '../src/database/instructionRepository'
 import type { SessionSummaryCard } from '../src/summarizers/summarizerTypes'
@@ -127,7 +128,7 @@ export function handleInstructionMessage(msg: unknown, host: InstructionHost): I
     if (!mayTouchProject(workspace)) return ok([{ type: 'instructionFiles', workspace, files: [], cloudStorage: true }])
     // A repo that has since been moved or deleted: nothing to list, and the page hides Apply.
     if (!folderExists(workspace)) return ok([{ type: 'instructionFiles', workspace, files: [], missing: true }])
-    return ok([{ type: 'instructionFiles', workspace, files: detectInstructionFiles(workspace) }])
+    return ok([{ type: 'instructionFiles', workspace, files: detectInstructionFiles(workspace), mcpServers: configuredMcpServers(workspace) }])
   }
   if (type === 'getAppliedSuggestions') {
     if (!workspace) return fail(400, 'workspace is required')

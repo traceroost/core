@@ -32,7 +32,7 @@ import { TimeSplit } from './TimeSplit'
 import { computeBreakdown, slowestSteps } from '../sessionTiming'
 import type { SessionSummaryCard, FileOutcome, LoopSignal, LoopSignalType, Insight } from '../types'
 import { LOOP_SIGNAL_ICON_TYPE, SignalBadge } from '../signalIcons'
-import { SIGNAL_FORMULAS } from '../signalFormulas'
+import { formulaFor as catalogFormula, catalogType } from '../signalFormulas'
 import { isNonCodeCategory, languageAbbreviation, languageLabel } from '../language'
 import { planUsage, showLimitColumn } from '../planUsage'
 import { LimitUsedCell, LimitHitBanner, PlanLimitDetail } from './PlanLimits'
@@ -128,8 +128,8 @@ function SignalsCell({ signals }: { signals: LoopSignal[] }) {
   // signal's own trigger text, which quotes tool labels and error lines from the session and so
   // goes through esc().
   const formulaFor = (e: { signalTypes: Set<LoopSignalType>; triggers: string[] }) =>
-    [...e.signalTypes]
-      .map(t => SIGNAL_FORMULAS[t] ? `${SIGNAL_FORMULAS[t].short}\n<b>What to do:</b> ${SIGNAL_FORMULAS[t].tip}` : undefined)
+    [...new Set([...e.signalTypes].map(catalogType))]
+      .map(t => catalogFormula(t) ? `${catalogFormula(t).short}\n<b>What to do:</b> ${catalogFormula(t).tip}` : undefined)
       .filter(Boolean)
       .join('\n\n')
     + (e.triggers.length > 0 ? `\n\n<b>In this trace:</b> ${e.triggers.map(esc).join('\n')}` : '')
@@ -188,7 +188,7 @@ function SignalList({ signals }: { signals: LoopSignal[] }) {
       <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.4px;color:var(--muted);margin-bottom:6px">Signals</div>
       <ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px">
         {rows.map(([type, e]) => {
-          const f = SIGNAL_FORMULAS[type]
+          const f = catalogFormula(type)
           return (
             <li key={type} style="display:flex;gap:8px;align-items:flex-start;font-size:11px;line-height:1.5">
               <SignalBadge type={type} severity={e.severity} aria-hidden="true" />

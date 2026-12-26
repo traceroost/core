@@ -25,7 +25,7 @@ import { LogReader, findClaudeTranscripts } from './logReader'
 import { ClaudeTurnJoiner, setClaudeTurnJoiner, joinHoldMsFromEnv } from './claudeTurnJoin'
 import { ClaudeJoinRepository } from './database/claudeJoinRepository'
 import { restoreLogFileState, writeLogFileState } from './logFileState'
-import { detectLoopSignals } from './loopDetector'
+import { detectLoopSignals, setExperimentalSignals } from './loopDetector'
 import { computeOneShotStats } from './oneShotRate'
 import { startMcpHttpServer } from './mcpServer'
 import { InstructionRepository } from './database/instructionRepository'
@@ -161,6 +161,7 @@ export async function activate(context: vscode.ExtensionContext) {
   // in macOS cloud storage (OneDrive, Dropbox…) — only the desktop app / standalone server skips
   // them (src/projectAccess.ts).
   configureProjectAccess({ host: 'extension' })
+  setExperimentalSignals(vscode.workspace.getConfiguration('traceRoost').get<boolean>('experimentalSignals', false))
   outputChannel = vscode.window.createOutputChannel('TraceRoost')
   context.subscriptions.push(outputChannel)
   DashboardPanel.log = (msg) => outputChannel?.appendLine(msg)
@@ -1231,6 +1232,11 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration(e => {
       const cfg = vscode.workspace.getConfiguration('traceRoost')
+      if (e.affectsConfiguration('traceRoost.experimentalSignals')) {
+        // Applies to traces detected or read from now on; a trace already on screen keeps its list
+        // until it is next loaded.
+        setExperimentalSignals(cfg.get<boolean>('experimentalSignals', false))
+      }
       if (e.affectsConfiguration('traceRoost.enableOtelIngestion') && collector) {
         collector.setIngestionEnabled(cfg.get<boolean>('enableOtelIngestion', true))
       }
