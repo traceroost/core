@@ -65,6 +65,11 @@ async function main() {
     process.exitCode = await runAgentsCli(args.slice(1))
     return
   }
+  if (args[0] === 'guard') {
+    const { runGuardCli } = await import('./guardCli.js')
+    process.exitCode = await runGuardCli(args.slice(1))
+    return
+  }
   if (args[0] === 'doctor') {
     const { runDoctorCli } = await import('./doctorCli.js')
     process.exitCode = await runDoctorCli(args.slice(1))

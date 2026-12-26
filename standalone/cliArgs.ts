@@ -42,6 +42,8 @@ function commandEntries(cloud: boolean): UsageEntry[] {
       description: 'Run TraceRoost as a background service that starts at login; `install` also updates it. `service install --ui-port <port>` sets its dashboard port.' },
     { usage: AGENTS_USAGE,
       description: 'Set up Claude Code, Codex and Copilot to send traces here, or remove only what TraceRoost added.' },
+    { usage: 'traceroost guard <install --stop-at <dollars> [--warn-at <dollars>]|uninstall|status>',
+      description: 'Stop Claude Code sessions whose estimated cost reaches a cap, with an optional warning first.' },
     { usage: 'traceroost doctor [--report <agent> [--open]]',
       description: 'Check that TraceRoost recognizes what each agent writes here; exits 1 if it doesn\'t.' },
     { usage: commandUsage('find', cloud),
