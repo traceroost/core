@@ -317,6 +317,18 @@ The **Traces** tab (Overview sub-tab) and **Analytics** tab surface two categori
 
 Not every signal can fire from every source: most need live OpenTelemetry, and the Help tab's Signals section says for each one which agents' local logs are enough. It also states how well each threshold has been checked against real sessions: some are calibrated, several are still first guesses that have rarely fired. Use **Ignore** to dismiss a signal that represents intentional behavior.
 
+### Spend cap (Claude Code)
+
+The signals tell you after the fact. To stop a Claude Code session while it runs, set a spend cap:
+
+```bash
+traceroost guard install --stop-at 15 --warn-at 5   # with npx: npx traceroost@latest guard install …
+traceroost guard status
+traceroost guard uninstall
+```
+
+This adds a `PreToolUse` hook to `~/.claude/settings.json` (beside any hooks of your own). Before each tool call it prices the session's transcript, subagents included, with the same rates as the dashboard. Past `--warn-at` you get one notice; past `--stop-at` the tool call is refused and Claude Code tells the agent the cap stopped it, so it wraps up and reports what's left. It runs locally, needs no running server, and lets the call through if it can't read the transcript. Install TraceRoost globally or with Homebrew first: a hook pointing into npx's cache stops working when npm clears it.
+
 ## Ways to Run
 
 ### Local (OTel and log files)

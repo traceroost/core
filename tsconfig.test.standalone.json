@@ -37,6 +37,8 @@
     "standalone/agentsCli.ts",
     "standalone/doctorCli.ts",
     "standalone/doctorCli.test.ts",
+    "standalone/guardCli.ts",
+    "standalone/guardCli.test.ts",
     "standalone/agentsCli.test.ts",
     "standalone/serviceOwnership.test.ts",
     "standalone/promptsFile.ts",
