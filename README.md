@@ -841,9 +841,6 @@ app, the background service and the VS Code extension all run it.
 Binding it beyond loopback (`BIND_HOST=0.0.0.0`, as the Docker image does inside its container)
 makes the access token mandatory on every request, but the token and your traces still cross the
 network unencrypted, because TraceRoost has no HTTPS option. Do that only on a network you trust.
-To send from another machine without that, keep TraceRoost on its default address and forward the
-port over SSH from the agents' machine: `ssh -N -L 4318:localhost:4318 <user>@<traceroost-host>`,
-then point the agents at `http://localhost:4318` as usual.
 
 The one path that leaves your computer is [TraceRoost Cloud](#for-teams-traceroost-cloud), and only
 once you link it: it sends hashed rollups (counts, timings and hashes, never prompts or code) over
