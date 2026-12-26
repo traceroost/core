@@ -13,6 +13,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 ### Changed
 
 - **Three cache signals are now one, Cache Waste.** Avoidable Cache Miss, Cache TTL Expiry and Poor Cache Utilization all said the cache was wasted, and a trace often showed two or three of them at once. A trace now shows one Cache Waste signal that names each cause that applied (a mid-task re-save, a pause past the cache's lifetime, little reused), with the worst severity of the three and the dollar estimate from the re-saves. Traces you already have read the same way, and the signal still reaches TraceRoost Cloud as the same kind of waste. The catalog goes from sixteen signals to fourteen
+- **Multi-Step Oscillation is now part of Tool Call Deadlock.** Both caught the agent repeating calls with no edit in between, from the same data; one counted a single call, the other a short sequence of calls. Tool Call Deadlock now covers both, keeps each test's own thresholds, and names which pattern it saw. Traces you already have read the same way. Linked to TraceRoost Cloud, a repeated sequence now arrives as a repeated call rather than as oscillation. The catalog goes to thirteen signals
 
 ## [1.4.0] (2026-12-11)
 

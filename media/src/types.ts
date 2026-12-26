@@ -54,7 +54,7 @@ export type LoopSignalType =
 /** Signal types listed in the catalog (Help, SIGNAL_FORMULAS). Mirrors CatalogSignalType in
  *  ../../src/loopDetector.ts: types folded into another signal stay in LoopSignalType for stored
  *  traces only. */
-export type CatalogSignalType = Exclude<LoopSignalType, 'ttl_expiry' | 'low_cache_hit_ratio'>
+export type CatalogSignalType = Exclude<LoopSignalType, 'ttl_expiry' | 'low_cache_hit_ratio' | 'tool_call_cycle'>
 
 export interface LoopSignal {
   type: LoopSignalType
