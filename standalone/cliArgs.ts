@@ -86,6 +86,7 @@ const ENVIRONMENT: Array<[string, string]> = [
   ['TRACEROOST_NO_UPDATE_CHECK=1', 'skip the check for a newer version on npm'],
   ['TRACEROOST_MAX_SPANS', 'cap on stored spans (default 50000)'],
   ['TRACEROOST_BUDGET_CAP_USD', 'per-trace dollar cap for the Budget Overrun signal (off unless set)'],
+  ['TRACEROOST_EXPERIMENTAL_SIGNALS=1', 'show the experimental signals that are off by default'],
   ['TRACEROOST_LOG_LEVEL=debug', 'more detail in the log, e.g. one line per OTLP payload'],
 ]
 
