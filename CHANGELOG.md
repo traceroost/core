@@ -10,6 +10,10 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 - **Partial capture.** A trace whose own record is damaged or cut short is marked, so its numbers aren't read as the whole story: a step that started and never finished (the agent, the app or the machine stopped mid-step), log lines that couldn't be read, or model calls without token counts. Claude Code, Codex, Copilot CLI and OpenCode traces are checked. The Traces table shows a P in the first column, now named Agent / Start / Indicators, whose tooltip explains each badge; a trace's Overview says what is missing and which numbers it affects; a new Capture filter (All, Whole, Partial) applies to every tab; and Analytics says how many traces in view are partial, with a way to leave them out. A trace still running isn't marked until it has been quiet for 15 minutes. Linked to TraceRoost Cloud, a trace sends only the codes and counts, and only to a Cloud that accepts them
 - **Scroll past the end of a view to open the next one.** On Analytics and Advisor, pushing the wheel hard at the bottom of a view opens the next view in the left menu, and at the top opens the previous one. A "keep scrolling" hint shows while you push. A scroll that only carries you to the edge never counts, and scrolling a table or code block that can still scroll stays inside it
 
+### Changed
+
+- **Correction prompts moved onto their alerts.** The Alerts panel's Automation tab is gone. Context Compaction, Loop Breaker, Error Cascade Stop and Turn Limit Wrap-up are now a **Send a correction prompt** option on the alert that watches the same thing (context window, identical tool repeat, error spike, turns), in the Configure tab, with the same thresholds, prompts and prompts file as before. Your saved automation settings carry over, and Enable All, Disable All and Reset to Defaults cover them too
+
 ## [1.4.0] (2026-12-11)
 
 ### Added

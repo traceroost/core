@@ -60,9 +60,9 @@ test('Alerts panel tabs work from the keyboard; Escape closes it and returns foc
   await page.waitForTimeout(300) // the drawer's 0.2s slide-in
   await page.screenshot({ path: testInfo.outputPath('alerts-configure.png') })
 
-  await page.keyboard.press('ArrowRight')
-  await expect(panel.getByRole('tab', { name: 'Automation' })).toHaveAttribute('aria-selected', 'true')
-  await expect(panel.locator('#automation-content')).toBeVisible()
+  // Correction prompts live on their alert's card now; there is no Automation tab.
+  await expect(panel.getByRole('tab', { name: 'Automation' })).toHaveCount(0)
+  await expect(panel.getByRole('checkbox', { name: 'Loop Breaker correction prompt enabled' })).toHaveCount(1)
 
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
@@ -74,7 +74,7 @@ test('Settings no longer holds Alerts or Automation', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   const settings = page.getByRole('dialog', { name: 'Settings' })
   await expect(settings).toBeVisible()
-  await expect(settings.locator('#alerts-content, #automation-content')).toHaveCount(0)
+  await expect(settings.locator('#alerts-content, .automation-option')).toHaveCount(0)
   await expect(settings.getByRole('button', { name: 'Alerts', exact: true })).toHaveCount(0)
 })
 
@@ -86,10 +86,11 @@ test('"View Alert" from a notification opens the Configure tab at that alert', a
   await expect(panel.getByRole('tab', { name: 'Configure' })).toHaveAttribute('aria-selected', 'true')
   await expect(panel.locator('#alert-card-tool_loop')).toBeInViewport()
 
-  // An automation notification's "Configure" lands on the Automation tab.
+  // An automation notification's "Configure" lands on Configure, where the correction prompts are.
   await page.keyboard.press('Escape')
   await page.evaluate(() => window.postMessage({ type: 'switchTab', tab: 'settings-automation' }, '*'))
-  await expect(panel.getByRole('tab', { name: 'Automation' })).toHaveAttribute('aria-selected', 'true')
+  await expect(panel.getByRole('tab', { name: 'Configure' })).toHaveAttribute('aria-selected', 'true')
+  await expect(panel.locator('#alert-card-context_window')).toBeInViewport()
 })
 
 test('per-agent thresholds list only the agents with traces', async ({ page }) => {
@@ -103,7 +104,8 @@ test('per-agent thresholds list only the agents with traces', async ({ page }) =
   }
   await expect(content.locator('input[aria-label^="Cursor "]')).toHaveCount(0)
 
-  await panel.getByRole('tab', { name: 'Automation' }).click()
-  await expect(panel.locator('#automation-content input[aria-label^="Codex "]').first()).toBeVisible()
-  await expect(panel.locator('#automation-content input[aria-label^="Cursor "]')).toHaveCount(0)
+  await panel.getByRole('checkbox', { name: 'Loop Breaker correction prompt enabled' }).check()
+  const option = panel.locator('#alert-card-tool_loop .automation-option')
+  await expect(option.locator('input[aria-label^="Codex "]').first()).toBeVisible()
+  await expect(option.locator('input[aria-label^="Cursor "]')).toHaveCount(0)
 })
