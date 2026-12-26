@@ -19,7 +19,9 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { detectInstructionFiles, appendSuggestion, removeSuggestion, instructionTargetPath } from '../src/instructionFiles'
+import { configuredMcpServers } from '../src/mcpConfig'
 import { computeBaseline } from '../src/instructionEffectiveness'
+import { contentBeforeApply, recordApply, undoApply } from '../src/instructionUndo'
 import type { AppliedSuggestion } from '../src/database/instructionRepository'
 import type { SessionSummaryCard } from '../src/summarizers/summarizerTypes'
 import { isStrictlyInside } from './pathGuard'
@@ -127,7 +129,7 @@ export function handleInstructionMessage(msg: unknown, host: InstructionHost): I
     if (!mayTouchProject(workspace)) return ok([{ type: 'instructionFiles', workspace, files: [], cloudStorage: true }])
     // A repo that has since been moved or deleted: nothing to list, and the page hides Apply.
     if (!folderExists(workspace)) return ok([{ type: 'instructionFiles', workspace, files: [], missing: true }])
-    return ok([{ type: 'instructionFiles', workspace, files: detectInstructionFiles(workspace) }])
+    return ok([{ type: 'instructionFiles', workspace, files: detectInstructionFiles(workspace), mcpServers: configuredMcpServers(workspace) }])
   }
   if (type === 'getAppliedSuggestions') {
     if (!workspace) return fail(400, 'workspace is required')
@@ -157,8 +159,10 @@ export function handleInstructionMessage(msg: unknown, host: InstructionHost): I
       return fail(400, `TraceRoost: Refusing to apply suggestion: ${String(targetFile)} is not an instruction file of this workspace.`)
     }
     try {
+      const before = contentBeforeApply(targetPath)
       appendSuggestion(targetPath, appliedText, id)
       const nowMs = host.now?.() ?? Date.now()
+      const undoBy = recordApply(workspace, id, targetPath, before, nowMs)
       const sessions = host.sessions().filter(s => (s.workspace ?? '') === workspace)
       const baseline = computeBaseline(sessions, nowMs)
       const appliedAt = new Date(nowMs).toISOString()
@@ -179,7 +183,7 @@ export function handleInstructionMessage(msg: unknown, host: InstructionHost): I
       host.save(state)
       return ok([
         { type: 'appliedSuggestions', workspace, records: appliedFor(state, workspace) },
-        { type: 'instructionApplied', id },
+        { type: 'instructionApplied', id, workspace, appliedTo: targetFile, undoUntil: undoBy },
       ], workspace)
     } catch (err) {
       return fail(500, `TraceRoost: Failed to apply suggestion: ${err}`)
@@ -210,7 +214,10 @@ export function handleInstructionMessage(msg: unknown, host: InstructionHost): I
     // keep the record rather than forget text that may still be in it.
     if (!folderExists(workspace)) return missingFolder(workspace)
     try {
-      removeSuggestion(path.resolve(workspace, applied.appliedTo), id, applied.appliedText)
+      // Within the undo window and untouched since Apply: put the file back exactly as it was.
+      if (undoApply(workspace, id, host.now?.() ?? Date.now()) !== 'restored') {
+        removeSuggestion(path.resolve(workspace, applied.appliedTo), id, applied.appliedText)
+      }
     } catch (err) {
       return fail(500, `TraceRoost: Failed to remove suggestion: ${err}`)
     }

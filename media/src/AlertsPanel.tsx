@@ -1,13 +1,13 @@
 import { alertsOpen, alertsPanelTab, displaySessions, openTrace, type AlertsPanelTab } from './state'
 import { useDialog, scrollBehavior } from './a11y'
 import { Alerts, alertCardId, getTriggeredAlerts, type TriggeredAlert } from './tabs/Alerts'
-import { Automation } from './tabs/Automation'
 
 /**
  * The Alerts panel — a slide-in drawer opened from the header bell, in place of the old bell
  * popover plus the Alerts and Automation sections that used to sit at the bottom of Settings.
- * Three tabs: Active (what's firing now, with a way to the trace behind each), Configure (every
- * alert's switch and thresholds — Alerts.tsx) and Automation (Automation.tsx).
+ * Two tabs: Active (what's firing now, with a way to the trace behind each) and Configure (every
+ * alert's switch and thresholds — Alerts.tsx — with the four alerts that have one carrying their
+ * correction-prompt option, which used to be a separate Automation tab).
  */
 
 const SEV_COLOR: Record<string, string> = {
@@ -19,7 +19,6 @@ const SEV_COLOR: Record<string, string> = {
 const PANEL_TABS: Array<{ id: AlertsPanelTab; label: string }> = [
   { id: 'active',     label: 'Active' },
   { id: 'configure',  label: 'Configure' },
-  { id: 'automation', label: 'Automation' },
 ]
 
 /** Opens the Alerts panel on `tab`. */
@@ -154,7 +153,6 @@ export function AlertsPanel() {
       <div id="alerts-panel-body" role="tabpanel" aria-labelledby={`alerts-panel-tab-${tab}`}>
         {open && tab === 'active' && <ActiveAlerts alerts={alerts} />}
         {open && tab === 'configure' && <div style="padding:12px 14px"><Alerts /></div>}
-        {open && tab === 'automation' && <div style="padding:12px 14px"><Automation /></div>}
       </div>
     </div>
   )
