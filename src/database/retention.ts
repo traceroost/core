@@ -7,6 +7,16 @@ interface RetentionDb {
   exec(sql: string): Array<{ columns: string[]; values: unknown[][] }>
 }
 
+/** Searchable text whose session is gone (src/conversationSearch.ts): it has no foreign key, so
+ *  retention clears it here. */
+export function deleteConversationTextOrphans(db: Pick<RetentionDb, 'run'>, log: (msg: string) => void): void {
+  try {
+    db.run('DELETE FROM conversation_text WHERE session_id NOT IN (SELECT session_id FROM sessions)')
+  } catch (err) {
+    log(`TraceRoost retention: conversation text prune error: ${err}`)
+  }
+}
+
 export async function runRetention(
   db: RetentionDb,
   retentionDays: number,
@@ -34,6 +44,7 @@ export async function runRetention(
   }
 
   pruneOrphanedOutcomeRows(db, log)
+  deleteConversationTextOrphans(db, log)
   compactTraceSends(db, Date.now(), log)
 
   // The blob sweep below reads every timeline row (over a second on a large history), so it runs

@@ -24,7 +24,7 @@ export const TRACE_STORE_VERSION = 2
 /** Every table keyed by a trace's key, or holding one — children before their parent
  *  (timeline_entries cascades from sessions, edit_details from timeline_entries). */
 export const TRACE_TABLES = [
-  'edit_details', 'timeline_entries', 'sessions',
+  'edit_details', 'timeline_entries', 'conversation_text', 'sessions',
   'git_outcome', 'git_outcome_key', 'trace_revision', 'commit_attribution', 'limit_hits', 'claude_join',
 ] as const
 

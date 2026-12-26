@@ -242,6 +242,7 @@ export class DatabaseWriter {
         const rows = this.db.exec(`SELECT 1 FROM sessions WHERE session_id = ? AND data_source = 'log'`, [key])
         if ((rows[0]?.values.length ?? 0) === 0) continue
         this.db.run(`DELETE FROM sessions WHERE session_id = ? AND data_source = 'log'`, [key])
+        this.db.run('DELETE FROM conversation_text WHERE session_id = ?', [key])
         this.writtenFingerprints.delete(key)
         removed.push(key)
       } catch (err) {

@@ -285,9 +285,11 @@ CREATE INDEX IF NOT EXISTS idx_edit_details_entry ON edit_details (timeline_entr
 
 -- Searchable conversation text, one row per field per step (see src/conversationSearch.ts): the
 -- agent's replies, thinking, tool inputs and results, and errors, each cut to 8,000 characters.
--- Rewritten with the session's timeline; removed with the session.
+-- Rewritten with the session's timeline, and removed with the session by the writer and retention
+-- (deleteConversationTextOrphans). No foreign key: the extension-host run of an OTEL card replacing
+-- a log card's row failed its constraint check, and search only ever reads it joined to sessions.
 CREATE TABLE IF NOT EXISTS conversation_text (
-  session_id  TEXT    NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+  session_id  TEXT    NOT NULL,
   position    INTEGER NOT NULL,
   kind        TEXT    NOT NULL,
   text        TEXT    NOT NULL
