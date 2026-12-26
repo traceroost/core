@@ -12,7 +12,7 @@ export interface InstructionFileStatus {
   agent: 'claude_code' | 'copilot' | 'codex' | 'cursor'
   /** Every agent that reads the file — AGENTS.md is shared by Codex, OpenCode, the Cursor CLI and
    *  Antigravity (agy also reads a legacy GEMINI.md, which TraceRoost doesn't check). */
-  agents: Array<'claude_code' | 'copilot' | 'codex' | 'opencode' | 'cursor' | 'antigravity'>
+  agents: Array<'claude_code' | 'copilot' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'gemini' | 'cline'>
   label: string
   filePath: string        // absolute path
   relativePath: string    // relative to workspace root

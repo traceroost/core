@@ -75,7 +75,7 @@ export const DEFAULT_AUTOMATION_CONFIGS: AutomationConfig[] = [
     min: 10000,
     max: 1000000,
     step: 1000,
-    agentThresholds: { claude_code: 140000, copilot: 89600, codex: 280000, opencode: 140000, cursor: 140000, antigravity: 700000 },
+    agentThresholds: { claude_code: 140000, copilot: 89600, codex: 280000, opencode: 140000, cursor: 140000, antigravity: 700000, gemini: 700000, cline: 140000 },
   },
   {
     id: 'loop_break',
@@ -137,6 +137,8 @@ function cloneAgentThresholds(thresholds?: AgentThresholdMap): AgentThresholdMap
     opencode: thresholds.opencode,
     cursor: thresholds.cursor,
     antigravity: thresholds.antigravity,
+    gemini: thresholds.gemini,
+    cline: thresholds.cline,
   }
 }
 
@@ -155,6 +157,8 @@ function fallbackAgentThresholds(threshold: number): AgentThresholdMap {
     opencode: threshold,
     cursor: threshold,
     antigravity: threshold,
+    gemini: threshold,
+    cline: threshold,
   }
 }
 

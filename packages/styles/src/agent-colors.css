@@ -19,6 +19,8 @@
   --tr-agent-cursor: #B39DDB;
   /* Antigravity CLI (agy). VS Code's dark charts.green; Cloud's light theme uses #388a34. */
   --tr-agent-antigravity: #89d185;
+  --tr-agent-gemini: #f14c4c;
+  --tr-agent-cline: #29b8db;
   /* Fallback for an unrecognized/unset agent source. */
   --tr-agent-default: #90a4ae;
 }

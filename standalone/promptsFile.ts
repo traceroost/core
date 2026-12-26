@@ -10,6 +10,8 @@ const AGENTS: Record<string, { slug: string; name: string }> = {
   opencode:    { slug: 'opencode', name: 'OpenCode' },
   cursor:      { slug: 'cursor',   name: 'Cursor' },
   antigravity: { slug: 'antigravity', name: 'Antigravity' },
+  gemini: { slug: 'gemini', name: 'Gemini CLI' },
+  cline: { slug: 'cline', name: 'Cline' },
 }
 
 export function promptsFileFor(agent: unknown): { filename: string; agentName: string } {

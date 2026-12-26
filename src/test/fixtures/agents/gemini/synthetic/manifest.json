@@ -1,0 +1,12 @@
+{
+  "source": "synthetic",
+  "captured": null,
+  "os": null,
+  "redaction": "none needed: every value is invented",
+  "adapter": "gemini",
+  "agentVersion": "unknown",
+  "mirrors": "Gemini CLI's chat recording service (session-*.json), from its source; the file records no version",
+  "files": [
+    { "path": "files/.gemini/tmp/ddc5e473a09bd156b4eb7c426367aa59c37909a35241b49fbfa0631b9b532a39/chats/session-2026-12-20T10-00-9f2c1a7e.json", "logKey": "gemini" }
+  ]
+}

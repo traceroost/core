@@ -29,6 +29,8 @@
   --agent-cursor:   var(--vscode-charts-yellow, #cca700);
   /* VS Code's charts.green: #388a34 in Light Modern, #89d185 in Dark Modern — Cloud's values. */
   --agent-antigravity: var(--vscode-charts-green, #89d185);
+  --agent-gemini: var(--vscode-charts-red, #f14c4c);
+  --agent-cline: var(--vscode-terminal-ansiCyan, #29b8db);
 
   /* The TraceRoost brand teal (Wordmark.tsx, BrandMark.tsx) — used only for the top nav's
    * active-section indicator (.tab.active in tabs.css), not buttons or links. */

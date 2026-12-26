@@ -41,6 +41,11 @@ const DEFAULT_AGENT_PROFILES: AgentThresholdProfiles = {
   // Placeholder, not calibrated (no real agy session data yet). The window is the 1M tokens every
   // Gemini model agy serves has in src/pricing.ts; the turn/repeat/error nudges copy claude_code's.
   antigravity: { contextWindowTokens: 1000000, turnNudge: 80, identicalRepeatNudge: 3, consecutiveErrorNudge: 3 },
+  // Placeholders, not calibrated (no real session data yet), like antigravity's. Gemini CLI serves
+  // the 1M-token Gemini models; Cline's window depends on the model it is pointed at, so it takes
+  // claude_code's (Cline is most often run with Claude).
+  gemini:      { contextWindowTokens: 1000000, turnNudge: 80, identicalRepeatNudge: 3, consecutiveErrorNudge: 3 },
+  cline:       { contextWindowTokens: 200000, turnNudge: 80,  identicalRepeatNudge: 3, consecutiveErrorNudge: 3 },
 }
 
 function resolveAgentProfile(source: AgentSource | null | undefined): AgentThresholdProfile {

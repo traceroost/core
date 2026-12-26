@@ -5,6 +5,8 @@
  * come out — never a value from a record (see the privacy invariants in health.ts).
  */
 
+import { GEMINI_RECORDS } from './gemini/known'
+import { CLINE_RECORDS } from './cline/known'
 import * as crypto from 'crypto'
 import type { AdapterKey, Classification, KnownOtlp, KnownRecords, OtlpRecordView } from './types'
 import { ANTIGRAVITY_RECORDS, ANTIGRAVITY_SCHEMA, ANTIGRAVITY_SCHEMA_VERSIONS } from './antigravity/known'
@@ -27,6 +29,8 @@ export const RECORDS_BY_LOG_KEY: Readonly<Record<string, KnownRecords>> = {
   opencode:            OPENCODE_RECORDS,
   cursor:              CURSOR_RECORDS,
   antigravity:         ANTIGRAVITY_RECORDS,
+  gemini:              GEMINI_RECORDS,
+  cline:               CLINE_RECORDS,
 }
 
 export const OTLP_BY_ADAPTER: Readonly<Partial<Record<AdapterKey, KnownOtlp>>> = {

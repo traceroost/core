@@ -125,16 +125,20 @@ export function Agents() {
   const ocStats  = computeStats(allSessions.filter(s => s.source === 'opencode'))
   const curStats = computeStats(allSessions.filter(s => s.source === 'cursor'))
   const agyStats = computeStats(allSessions.filter(s => s.source === 'antigravity'))
+  const gemStats = computeStats(allSessions.filter(s => s.source === 'gemini'))
+  const clnStats = computeStats(allSessions.filter(s => s.source === 'cline'))
 
   return (
     <div id="agents-content">
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1fr 1fr;gap:12px;margin-bottom:14px">
+      <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:12px;margin-bottom:14px">
         <AgentCol label="GitHub Copilot" accent={getAgentColorVar('copilot')} stats={copStats} />
         <AgentCol label="Claude" accent={getAgentColorVar('claude_code')} stats={cldStats} />
         <AgentCol label="Codex" accent={getAgentColorVar('codex')} stats={cdxStats} />
         <AgentCol label="OpenCode" accent={getAgentColorVar('opencode')} stats={ocStats} />
         <AgentCol label="Cursor" accent={getAgentColorVar('cursor')} stats={curStats} />
         <AgentCol label="Antigravity" accent={getAgentColorVar('antigravity')} stats={agyStats} />
+        <AgentCol label="Gemini CLI" accent={getAgentColorVar('gemini')} stats={gemStats} />
+        <AgentCol label="Cline" accent={getAgentColorVar('cline')} stats={clnStats} />
       </div>
     </div>
   )

@@ -15,6 +15,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 - Undo for the Advisor's Apply: for 30 minutes after you apply a recommendation, Undo puts the instruction file back exactly as it was, or deletes it if Apply created it. If the file has changed since, Undo removes just the added block, as Remove always has.
 - **A spend cap that stops a Claude Code session.** `traceroost guard install --stop-at <dollars> [--warn-at <dollars>]` adds a hook that prices the session before each tool call, with the same rates as the dashboard and subagents included. Past the warning you get one notice; past the cap, tool calls are refused and the agent is told to stop and say what's left. `guard status` and `guard uninstall` check or remove it. It runs locally, needs no running server, and never blocks a call when it can't read the transcript
 - Search whole conversations: a box under the Prompt filter also matches the agent's replies and thinking, the tool calls it made, the results it got back, and errors. Traces recorded before this update are searchable once they are read again.
+- Gemini CLI and Cline traces, read from their saved session files (best effort): one trace per prompt with tokens, model, tool calls and errors. Both readers come from each agent's source code and synthetic fixtures; no real capture is checked yet.
 
 ### Changed
 

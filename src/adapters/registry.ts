@@ -32,6 +32,10 @@ export const ADAPTERS: readonly AgentAdapter[] = [
   // real agy capture is committed. Bump lastVerifiedVersion only with a capture whose database
   // schema fingerprint is recorded (classify.ts antigravitySchemaVersion).
   { key: 'antigravity',    label: 'Antigravity',       logKeys: ['antigravity'],                           dataDir: '~/.gemini/antigravity-cli/',      sources: ['files', 'sqlite'], support: 'best-effort',    lastVerifiedVersion: null },
+  // Best-effort, like Antigravity: built from each agent's source and synthetic fixtures; no real
+  // capture is committed yet.
+  { key: 'gemini',         label: 'Gemini CLI',        logKeys: ['gemini'],                                dataDir: '~/.gemini/tmp/',                  sources: ['files'],           support: 'best-effort',    lastVerifiedVersion: null },
+  { key: 'cline',          label: 'Cline',             logKeys: ['cline'],                                 dataDir: '…/globalStorage/saoudrizwan.claude-dev/tasks/', sources: ['files'], support: 'best-effort', lastVerifiedVersion: null },
 ]
 
 const BY_KEY = new Map<string, AgentAdapter>(ADAPTERS.map(a => [a.key, a]))

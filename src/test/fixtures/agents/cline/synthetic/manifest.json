@@ -1,0 +1,15 @@
+{
+  "source": "synthetic",
+  "captured": null,
+  "os": null,
+  "redaction": "none needed: every value is invented",
+  "adapter": "cline",
+  "agentVersion": "unknown",
+  "mirrors": "Cline's ui_messages.json and task_metadata.json, from its source; the files record no version",
+  "files": [
+    {
+      "path": "files/cline/tasks/1766700000000/ui_messages.json",
+      "logKey": "cline"
+    }
+  ]
+}
