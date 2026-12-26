@@ -242,6 +242,11 @@
           "default": false,
           "description": "Show how full your Claude or ChatGPT plan's 5-hour and weekly windows are: the Plan limits section under Analytics, the Traces Limit column, limit points in the Advisor, the plan-limit alerts and the sidebar's Plan limit card. Off by default because the readings are approximate. They are still recorded while this is off."
         },
+        "traceRoost.experimentalSignals": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show the experimental signals whose thresholds no real session has confirmed yet: Chronic Tool Unreliability, Context Flooding Risk and Model Tier Mismatch. Off by default. Applies to traces detected or loaded after you change it."
+        },
         "traceRoost.enableMcpServer": {
           "type": "boolean",
           "default": true,
