@@ -31,6 +31,11 @@ Docker), your OS, and the steps to reproduce. Please check it still reproduces o
 ## Out of scope
 
 - Issues that need an attacker who already runs code as your user on your machine.
-- Running with `BIND_HOST=0.0.0.0` on an untrusted network and sharing the access token.
+- That the dashboard, the OTLP receiver and the MCP endpoint speak plain HTTP, and need no token on
+  the default `127.0.0.1` bind. That is the design: they are meant to be reached only from this
+  computer (see [Why TraceRoost runs on your machine](README.md#why-traceroost-runs-on-your-machine)).
+  Traffic read on a network you bind them to is covered by the next line.
+- Running with `BIND_HOST=0.0.0.0` on an untrusted network, which sends the access token and your
+  traces unencrypted, and sharing the access token.
 - Vulnerabilities in the coding agents themselves (Claude Code, Codex, GitHub Copilot, OpenCode,
   Cursor CLI) or in VS Code; please report those to their vendors.
