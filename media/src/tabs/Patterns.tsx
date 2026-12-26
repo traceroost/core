@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'preact/hooks'
 import { computed } from '@preact/signals'
 import { filteredSessions, currentWorkspace, vscode, availableWorkspaces, workspaceFilter, filtersOpen, filtersFocusField, selectedAgentFilter, advisorView, setAdvisorView, type AdvisorView } from '../state'
-import { Instructions, instructionFiles, instructionsAcrossWorkspaces, pendingInstructionCount } from './Instructions'
+import { Instructions, instructionFiles, instructionsAcrossWorkspaces, pendingInstructionCount, mcpServersByWorkspace } from './Instructions'
 import { getCostSavingActions, type CostSavingAction } from '../costSavingActions'
 import { planUsage, forAgentFilter, chart2Rollups } from '../planUsage'
 import { showLimitTraces, PlanFixesChart } from './PlanLimits'
@@ -9,6 +9,7 @@ import { LOOP_SIGNAL_ICON_TYPE, SIGNAL_ICON, SignalBadge } from '../signalIcons'
 import { formulaFor } from '../signalFormulas'
 import { ViewNav, ViewHeader, ViewSection, type ViewNavItem } from '../ViewNav'
 import { SkillsSection } from './Skills'
+import { McpSection } from './McpServers'
 
 
 // ── Main export ───────────────────────────────────────────────────────────────
@@ -56,7 +57,7 @@ function ActionIcon({ a }: { a: CostSavingAction }) {
     const iconType = a.loopSignalType ? LOOP_SIGNAL_ICON_TYPE[a.loopSignalType] : undefined
     if (iconType && SIGNAL_ICON[iconType]) return <SignalBadge type={iconType} severity={a.loopSignalSeverity ?? 'warning'} />
   }
-  return <span class="sig-badge neutral md">{a.kind === 'cache_rate' ? <IconZap color="currentColor" /> : a.kind === 'unused_skills' ? <IconPuzzle color="currentColor" /> : <IconFileText color="currentColor" />}</span>
+  return <span class="sig-badge neutral md">{a.kind === 'cache_rate' ? <IconZap color="currentColor" /> : (a.kind === 'unused_skills' || a.kind === 'unused_mcp') ? <IconPuzzle color="currentColor" /> : <IconFileText color="currentColor" />}</span>
 }
 
 // Loop-signal rows get the same bold-heading-plus-"What to do" hover as the Signals column's own
@@ -167,7 +168,7 @@ export const advisorPendingCount = computed(() => {
   const sessions = filteredSessions.value
   if (sessions.length === 0) return 0
   const existingText = instructionFiles.value.map(f => f.content).join('\n')
-  return getCostSavingActions(sessions, existingText, planUsage.value).length + pendingInstructionCount(sessions)
+  return getCostSavingActions(sessions, existingText, planUsage.value, undefined, mcpServersByWorkspace.value).length + pendingInstructionCount(sessions)
 })
 
 export function Patterns() {
@@ -179,7 +180,7 @@ export function Patterns() {
 
   const view = advisorView.value
   const existingText = instructionFiles.value.map(f => f.content).join('\n')
-  const actions = view === 'recommendations' ? getCostSavingActions(sessions, existingText, planUsage.value) : []
+  const actions = view === 'recommendations' ? getCostSavingActions(sessions, existingText, planUsage.value, undefined, mcpServersByWorkspace.value) : []
   const items: ViewNavItem<AdvisorView>[] = [
     { id: 'recommendations', label: 'Recommendations',   hint: 'What to change, ranked', badge: advisorPendingCount.value },
     { id: 'instructions',    label: 'Instruction files', hint: 'Per-repo files, readiness and skills' },
@@ -212,6 +213,9 @@ export function Patterns() {
             </ViewSection>
             <ViewSection id="advisor-skills" title="Skills">
               <SkillsSection sessions={sessions} />
+            </ViewSection>
+            <ViewSection id="advisor-mcp" title="MCP servers">
+              <McpSection sessions={sessions} />
             </ViewSection>
           </div>
         )}

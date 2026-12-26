@@ -127,6 +127,7 @@ TraceRoost also reads the local log files that Claude Code, Codex, GitHub Copilo
 | **Cursor CLI** (`cursor-agent`) | `~/.cursor/projects/<workspace>/agent-transcripts/<session>/<session>.jsonl` | `%APPDATA%\Cursor\projects\...` (unconfirmed) |
 | **Antigravity CLI** (`agy`, best effort) | `~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript.jsonl`, `~/.gemini/antigravity-cli/conversations/<conversation>.db` (SQLite), `history.jsonl` | `%USERPROFILE%\.gemini\antigravity-cli\...` (unconfirmed) |
 | **Claude Code plan limits** | `~/.claude.json` (only `oauthAccount.accountUuid` and `cachedUsageUtilization` are read; the file's email and project history are not read or stored) | `%USERPROFILE%\.claude.json` |
+| **Claude Code MCP servers** | `~/.claude.json` and each repo's `.mcp.json` (only the server names under `mcpServers` are read, never a server's command, URL or environment) | `%USERPROFILE%\.claude.json` |
 
 Copilot Chat traces are scanned across all installed VS Code-family IDEs automatically: VS Code, VS Code Insiders, Cursor, Windsurf, VSCodium, Trae, and Kiro. (That's Cursor *the IDE's* built-in Copilot Chat scanning, unrelated to the standalone Cursor CLI agent above, which TraceRoost ingests directly.)
 
