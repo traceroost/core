@@ -15,8 +15,9 @@
 import type { SessionSummaryCard, LoopSignalType } from './types'
 import { providerOfSource, weeklyPointsFor, type PlanUsageSnapshot } from './planUsage'
 import { unusedSkills, UNUSED_SKILL_WINDOW_DAYS, UNUSED_SKILL_HIGH_SHARE, UNUSED_SKILL_MEDIUM_SHARE } from './skills'
+import { mcpServerUsage, unusedMcpServers, UNUSED_MCP_WINDOW_DAYS, type McpServerRef } from './mcpUsage'
 
-export type CostSavingActionKind = 'cache_rate' | 'loop_signal' | 'hot_file' | 'unused_skills'
+export type CostSavingActionKind = 'cache_rate' | 'loop_signal' | 'hot_file' | 'unused_skills' | 'unused_mcp'
 
 export interface CostSavingAction {
   id: string
@@ -172,6 +173,32 @@ function unusedSkillsAction(sessions: SessionSummaryCard[], nowMs?: number): Cos
   }
 }
 
+/** MCP servers set up for a repo and never called across its recent Claude Code traces
+ *  (mcpUsage.ts): their tool definitions rode along on every request. The token cost isn't in the
+ *  transcript, so this one carries no estimate and ranks medium. */
+function unusedMcpAction(sessions: SessionSummaryCard[], servers: Record<string, McpServerRef[] | undefined>, nowMs?: number): CostSavingAction | null {
+  const unused = unusedMcpServers(mcpServerUsage(sessions, servers, nowMs))
+  if (unused.length === 0) return null
+  const n = unused.length
+  const names = unused.slice(0, 5).map(r => r.name).join(', ') + (n > 5 ? `, and ${n - 5} more` : '')
+  const ids = [...new Set(unused.flatMap(r => r.traceIds))]
+  const scopes = new Set(unused.map(r => r.scope))
+  const where = [
+    scopes.has('project') ? 'the repo\'s .mcp.json' : null,
+    scopes.has('local') || scopes.has('user') ? '`claude mcp remove <name>` (yours)' : null,
+  ].filter(Boolean).join(' or ')
+  return {
+    id: 'unused_mcp',
+    kind: 'unused_mcp',
+    title: `${n} MCP server${n === 1 ? '' : 's'} never called in ${UNUSED_MCP_WINDOW_DAYS} days`,
+    evidence: `${names}. ${n === 1 ? 'It is' : 'They are'} set up for Claude Code here, and ${n === 1 ? 'its' : 'their'} tool definitions were sent with every request across ${ids.length} trace${ids.length === 1 ? '' : 's'} without one call.`,
+    action: `Remove the server${n === 1 ? '' : 's'} you no longer use, in ${where}, or turn ${n === 1 ? 'it' : 'them'} off for this repo; add ${n === 1 ? 'it' : 'them'} back when a task needs ${n === 1 ? 'it' : 'them'}.`,
+    affectedSessions: ids.length,
+    sessionIds: ids,
+    priority: 'medium',
+  }
+}
+
 const PRIORITY_WEIGHT: Record<CostSavingAction['priority'], number> = { high: 2, medium: 1, low: 0 }
 
 /**
@@ -184,13 +211,15 @@ export function getCostSavingActions(
   existingInstructionText: string,
   plan: PlanUsageSnapshot | null = null,
   nowMs?: number,
+  mcpServers: Record<string, McpServerRef[] | undefined> = {},
 ): CostSavingAction[] {
   if (sessions.length === 0) return []
 
   const cacheAction = aggregateCacheHitRate(sessions)
   const hotFile = hotFileAction(sessions, existingInstructionText)
   const skills = unusedSkillsAction(sessions, nowMs)
-  const rest = [...loopSignalActions(sessions, plan), ...(hotFile ? [hotFile] : []), ...(skills ? [skills] : [])]
+  const mcp = unusedMcpAction(sessions, mcpServers, nowMs)
+  const rest = [...loopSignalActions(sessions, plan), ...(hotFile ? [hotFile] : []), ...(skills ? [skills] : []), ...(mcp ? [mcp] : [])]
     .sort((a, b) => {
       const weightDiff = PRIORITY_WEIGHT[b.priority] - PRIORITY_WEIGHT[a.priority]
       if (weightDiff !== 0) return weightDiff

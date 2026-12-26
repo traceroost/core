@@ -1127,6 +1127,8 @@ suite('LOOP_SIGNAL_ACTIONS', () => {
 
   test('has a paste-ready agent prompt for every signal type, addressed to the agent', () => {
     for (const t of signalTypes) {
+      // The two cache types folded into Cache Waste have no catalog entry of their own.
+      if (t === 'ttl_expiry' || t === 'low_cache_hit_ratio' || t === 'tool_call_cycle') { continue }
       const prompt = SIGNAL_FORMULAS[t].prompt
       assert.ok(prompt && prompt.length > 40, `missing or too-short prompt for ${t}`)
       // Written to the agent ("you …"), never about it ("the agent …") — that's LOOP_SIGNAL_ACTIONS' job.

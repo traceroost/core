@@ -204,7 +204,7 @@
           {
             "id": "traceroost.loopDetection",
             "title": "Detect Loops and Inefficiencies",
-            "description": "The Traces tab flags sixteen stuck-agent and waste signals per trace: tool-call deadlocks, error spirals, context accumulation, avoidable cache misses, and more. The Advisor tab analyzes patterns across traces to generate specific suggestions for improving your agent instruction file.",
+            "description": "The Traces tab flags thirteen stuck-agent and waste signals per trace: tool-call deadlocks, error spirals, context accumulation, cache waste, and more. The Advisor tab analyzes patterns across traces to generate specific suggestions for improving your agent instruction file.",
             "media": {
               "markdown": "walkthrough/loops.md"
             }
@@ -241,6 +241,11 @@
           "type": "boolean",
           "default": false,
           "description": "Show how full your Claude or ChatGPT plan's 5-hour and weekly windows are: the Plan limits section under Analytics, the Traces Limit column, limit points in the Advisor, the plan-limit alerts and the sidebar's Plan limit card. Off by default because the readings are approximate. They are still recorded while this is off."
+        },
+        "traceRoost.experimentalSignals": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show the experimental signals whose thresholds no real session has confirmed yet: Chronic Tool Unreliability, Context Flooding Risk and Model Tier Mismatch. Off by default. Applies to traces detected or loaded after you change it."
         },
         "traceRoost.enableMcpServer": {
           "type": "boolean",

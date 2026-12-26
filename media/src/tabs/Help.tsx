@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { BrandMark } from '../BrandMark'
-import { SIGNAL_FORMULAS, formulaHtml } from '../signalFormulas'
+import { SIGNAL_FORMULAS, formulaHtml, formulaFor } from '../signalFormulas'
 import { LOOP_SIGNAL_ICON_TYPE, SignalBadge } from '../signalIcons'
 import { CLOUD_INFO_URL } from '../cloudInfo'
 
@@ -168,7 +168,7 @@ function LoopBlock({ id, title, signalType, why, caveat, example, steps, impact,
       <div style="padding-left:8px;font-size:11px;line-height:1.6">
         <p style="margin:0 0 3px"><strong style="color:var(--fg);font-size:11px">How to fix:</strong></p>
         <ol style="margin:0 0 6px;padding-left:18px;font-size:11px;line-height:1.7;color:var(--muted)" dangerouslySetInnerHTML={{ __html: steps }} />
-        <p style="margin:0 0 6px;font-size:11px;color:var(--muted)"><strong style="color:var(--fg);font-size:11px">Tell the agent: </strong><em>{SIGNAL_FORMULAS[signalType].prompt}</em> <span style="font-size:var(--fs-xs)">(what the Insights panel's <strong>Copy</strong> button puts on the clipboard, with the trace's evidence under it)</span></p>
+        <p style="margin:0 0 6px;font-size:11px;color:var(--muted)"><strong style="color:var(--fg);font-size:11px">Tell the agent: </strong><em>{formulaFor(signalType).prompt}</em> <span style="font-size:var(--fs-xs)">(what the Insights panel's <strong>Copy</strong> button puts on the clipboard, with the trace's evidence under it)</span></p>
         <p style="margin:0;font-size:var(--fs-xs);color:var(--muted)"><strong style="color:var(--fg);font-size:var(--fs-xs)">Illustrative impact: </strong><span dangerouslySetInnerHTML={{ __html: impact }} /></p>
       </div>
     </div>
@@ -669,7 +669,7 @@ function SignalsSection() {
             caveat={SIGNAL_FORMULAS.exact_tool_repeat.caveat}
             dataSource={SIGNAL_FORMULAS.exact_tool_repeat.dataSource}
             dataSourceNote={SIGNAL_FORMULAS.exact_tool_repeat.dataSourceNote}
-            example={`The agent ran <code style="font-size:var(--fs-xs);background:var(--panel-bg);padding:1px 3px;border-radius:2px">read_file src/types.ts</code> forty times in one trace, unchanged each time.`}
+            example={`The agent ran <code style="font-size:var(--fs-xs);background:var(--panel-bg);padding:1px 3px;border-radius:2px">read_file src/types.ts</code> forty times in one trace, unchanged each time. Or it alternated <code style="font-size:var(--fs-xs);background:var(--panel-bg);padding:1px 3px;border-radius:2px">bash npm test</code> → <code style="font-size:var(--fs-xs);background:var(--panel-bg);padding:1px 3px;border-radius:2px">read_file test.log</code> six times in a row, with no edit in between.`}
             steps={`<li>Add: <em>"After reading a file, do not read it again unless you have modified it."</em></li><li>Scope the task so fewer files are needed.</li><li>If the repeated call is a command whose output changes on its own (a clock, a live log, a poll), it isn't a loop, so <strong>Ignore</strong> it.</li><li>Otherwise stop the trace and restart with what was already read.</li>`}
             impact="Stopping this pattern prevents runaway token accumulation. 200K tokens looping → 20K tokens with a direct prompt."
           />
@@ -745,15 +745,6 @@ function SignalsSection() {
             steps={`<li>Ask the agent to re-run the check and confirm it passes before considering the task done.</li><li>Review the failure yourself before accepting the change.</li>`}
             impact="Catches work that looks finished but silently failed its own validation step."
           />
-          <LoopBlock id="help-tool-call-cycle" title="Multi-Step Oscillation" signalType="tool_call_cycle"
-            why={formulaHtml(SIGNAL_FORMULAS.tool_call_cycle.bullets)}
-            caveat={SIGNAL_FORMULAS.tool_call_cycle.caveat}
-            dataSource={SIGNAL_FORMULAS.tool_call_cycle.dataSource}
-            dataSourceNote={SIGNAL_FORMULAS.tool_call_cycle.dataSourceNote}
-            example={`The agent alternated <code style="font-size:var(--fs-xs);background:var(--panel-bg);padding:1px 3px;border-radius:2px">bash npm test</code> → <code style="font-size:var(--fs-xs);background:var(--panel-bg);padding:1px 3px;border-radius:2px">read_file test.log</code> six times in a row, with no edit in between, without changing approach.`}
-            steps={`<li>Ask the agent to explain what changed between attempts before trying again.</li><li>Supply the missing information yourself: a stack trace, an expected value, a spec.</li><li>Interrupt and restart with a more specific instruction.</li>`}
-            impact="Catching the cycle at 5 repeats instead of letting it run to 15+ saves ten or more redundant tool round-trips."
-          />
           <LoopBlock id="help-file-reread" title="Redundant Context Reload" signalType="file_reread"
             why={formulaHtml(SIGNAL_FORMULAS.file_reread.bullets)}
             caveat={SIGNAL_FORMULAS.file_reread.caveat}
@@ -763,32 +754,14 @@ function SignalsSection() {
             steps={`<li>Ask the agent to summarize what it already knows about the file instead of rereading it.</li><li>Paste the relevant lines directly into your prompt if it's a small, stable file.</li><li>Split a long session so the file stays in recent context.</li>`}
             impact="Eliminating 3 avoidable rereads of a 40K-token file saves roughly the cost of one extra full LLM call."
           />
-          <LoopBlock id="help-cache-miss" title="Avoidable Cache Miss" signalType="cache_miss"
+          <LoopBlock id="help-cache-miss" title="Cache Waste" signalType="cache_miss"
             why={formulaHtml(SIGNAL_FORMULAS.cache_miss.bullets)}
             caveat={SIGNAL_FORMULAS.cache_miss.caveat}
             dataSource={SIGNAL_FORMULAS.cache_miss.dataSource}
             dataSourceNote={SIGNAL_FORMULAS.cache_miss.dataSourceNote}
-            example="A tool definition changed between turns, so the next call saved 8,000 tokens of context to the cache again instead of reusing the stored copy. Saving cost 1.25× the normal token price (for the 5-minute cache); reusing would have cost 0.1×, about 12.5× less."
-            steps={`<li>Don't switch model (<code>/model</code>), effort or thinking settings, or permission mode mid-task; each forces the stored context to be saved again.</li><li>Don't add or remove MCP servers mid-session; their tool definitions sit at the start of every call.</li><li>Check whether a timestamp or counter is embedded near the start of the context (a status line or hook that stamps the time).</li>`}
-            impact="Avoiding one 8,000-token re-save saves the difference between the saving price and the reuse price, about 1.15× the normal cost of that many tokens (1.9× for the 1-hour cache)."
-          />
-          <LoopBlock id="help-ttl-expiry" title="Cache TTL Expiry" signalType="ttl_expiry"
-            why={formulaHtml(SIGNAL_FORMULAS.ttl_expiry.bullets)}
-            caveat={SIGNAL_FORMULAS.ttl_expiry.caveat}
-            dataSource={SIGNAL_FORMULAS.ttl_expiry.dataSource}
-            dataSourceNote={SIGNAL_FORMULAS.ttl_expiry.dataSourceNote}
-            example="Two turns were 90 minutes apart; the second saved the whole context to the cache again even though nothing about the prompt had changed; the stored copy had simply expired."
-            steps={`<li>Work in tighter bursts if you want to keep benefiting from the cache.</li><li>On an API key or usage credits the cache lasts 5 minutes, not an hour: Claude Code lets you choose the 1-hour cache lifetime yourself (its prompt-caching docs), at a higher price for saving.</li><li>Otherwise accept the re-processing cost for turns that are naturally spaced out; it's a timing effect, not a prompt problem.</li>`}
-            impact="Recognizing this as a timing effect, not a prompt problem, avoids chasing a caching bug that isn't there."
-          />
-          <LoopBlock id="help-low-cache-hit-ratio" title="Poor Cache Utilization" signalType="low_cache_hit_ratio"
-            why={formulaHtml(SIGNAL_FORMULAS.low_cache_hit_ratio.bullets)}
-            caveat={SIGNAL_FORMULAS.low_cache_hit_ratio.caveat}
-            dataSource={SIGNAL_FORMULAS.low_cache_hit_ratio.dataSource}
-            dataSourceNote={SIGNAL_FORMULAS.low_cache_hit_ratio.dataSourceNote}
-            example="A trace reused only 12% of its context from the cache despite 200,000+ tokens saved to or reused from it; most of the context was processed fresh every turn."
-            steps={`<li>Check what's changing turn to turn near the start of the context; that's usually what stops the stored copy from being reused.</li><li>See Avoidable Cache Miss and Cache TTL Expiry above for the two most common causes.</li>`}
-            impact="Going from 12% to 60%+ of the context reused can cut the cost of what's sent to the model dramatically on a long session."
+            example="A tool definition changed between turns, so the next call saved 8,000 tokens of context to the cache again instead of reusing the stored copy. Saving cost 1.25× the normal token price (for the 5-minute cache); reusing would have cost 0.1×, about 12.5× less. Later, two turns were 90 minutes apart, and the second saved the whole context again because the stored copy had expired."
+            steps={`<li>Don't switch model (<code>/model</code>), effort or thinking settings, or permission mode mid-task; each forces the stored context to be saved again.</li><li>Don't add or remove MCP servers mid-session; their tool definitions sit at the start of every call.</li><li>Check whether a timestamp or counter is embedded near the start of the context (a status line or hook that stamps the time).</li><li>When the cause is a long pause, work in tighter bursts. On an API key or usage credits the cache lasts 5 minutes, not an hour: Claude Code lets you choose the 1-hour cache lifetime yourself, at a higher price for saving. A pause is a timing effect, not a prompt problem.</li>`}
+            impact="Avoiding one 8,000-token re-save saves the difference between the saving price and the reuse price, about 1.15× the normal cost of that many tokens (1.9× for the 1-hour cache). Going from 12% to 60%+ of the context reused can cut the cost of a long session dramatically."
           />
           <LoopBlock id="help-budget-overrun" title="Budget Overrun" signalType="budget_overrun"
             why={formulaHtml(SIGNAL_FORMULAS.budget_overrun.bullets)}
@@ -1003,7 +976,7 @@ function SettingsSection() {
         <p>The icons at the right of the tab bar are the bell (Alerts), the action log (commands TraceRoost ran, such as <code style={codeStyle}>git</code>), the gear (settings), <strong>$</strong> (the pricing behind cost estimates), <strong>Make a suggestion</strong> (opens TraceRoost's suggestion page; it sends only the version and tab name), and Help.</p>
 
         <h4 style={subHeadStyle}>Bell icon: Alerts panel</h4>
-        <p>The bell icon shows a numbered badge when one or more alert thresholds are currently triggered; with none firing it has no badge. Click it to open the slide-in Alerts panel, which has three tabs: <strong>Active</strong> lists every alert firing now: severity, name, and detail about which trace tripped it, with <strong>View trace →</strong> to open that trace and <strong>Adjust threshold →</strong> to jump to its settings; <strong>Configure</strong> turns each <a href="#help-alerts">alert</a> on or off and sets its thresholds; <strong>Automation</strong> sets up the <a href="#help-automation">automations</a>. Close it with the × button or by pressing Escape.</p>
+        <p>The bell icon shows a numbered badge when one or more alert thresholds are currently triggered; with none firing it has no badge. Click it to open the slide-in Alerts panel, which has two tabs: <strong>Active</strong> lists every alert firing now: severity, name, and detail about which trace tripped it, with <strong>View trace →</strong> to open that trace and <strong>Adjust threshold →</strong> to jump to its settings; <strong>Configure</strong> turns each <a href="#help-alerts">alert</a> on or off and sets its thresholds, and four of them (context window, identical tool repeat, error spike, turns) also offer <strong>Send a correction prompt</strong>, the <a href="#help-automation">automations</a>. Close it with the × button or by pressing Escape.</p>
 
         <h4 style={subHeadStyle}>Gear icon: settings panel</h4>
         <p>The gear icon opens Settings: theme, traces per page, <strong>Show plan limits</strong> (see <a href="#help-plan-limits">Plan limits</a>), the OTel and log ingestion switches with <a href="#help-clear-all">Clear All Data</a>, <strong>Set up agents</strong>, the <a href="#help-dashboard-port">Dashboard port</a> and <a href="#help-cloud-storage">Projects in cloud storage</a> (outside VS Code), the MCP server switch, <strong>Agents</strong> (whether TraceRoost still understands what each agent writes) and <a href="#help-import">Import traces…</a>. Close it with × or Escape.</p>
@@ -1062,7 +1035,7 @@ function SettingsSection() {
         </div>
 
         <h4 id="help-automation" style={subHeadStyle}>Automation</h4>
-        <p style="font-size:12px;color:var(--muted);margin:0 0 8px">Automations, set up on the Alerts panel's <strong>Automation</strong> tab (bell icon), watch live traces and produce a correction prompt when a trace crosses a threshold. TraceRoost never sends that prompt to the agent itself; it reaches you one of three ways:</p>
+        <p style="font-size:12px;color:var(--muted);margin:0 0 8px">Automations, turned on with <strong>Send a correction prompt</strong> on an alert's card in the Alerts panel's <strong>Configure</strong> tab (bell icon), watch live traces and produce a correction prompt when a trace crosses a threshold. TraceRoost never sends that prompt to the agent itself; it reaches you one of three ways:</p>
         <ul style="font-size:12px;color:var(--muted);margin:0 0 8px;padding-left:18px;line-height:1.7">
           <li><strong style="color:var(--fg)">Notification</strong> (default): a VS Code notification, or an in-page one in standalone mode, with a <strong>Copy Prompt</strong> button; paste the prompt into the agent yourself.</li>
           <li><strong style="color:var(--fg)">Prompts file</strong>: with an automation's <strong>Write prompts file</strong> toggle on, the prompt is appended to <code style={codeStyle}>traceroost-prompts-&#123;agent&#125;.md</code> instead: in the workspace root in the VS Code-family extension, or in TraceRoost's data directory (<code style={codeStyle}>~/.traceroost</code> unless you set <code style={codeStyle}>DATA_DIR</code> / <code style={codeStyle}>--data-dir</code>) for the standalone server. Nothing feeds that file to the agent; it helps only if you, or an instruction in CLAUDE.md/AGENTS.md, tell the agent to check it.</li>
