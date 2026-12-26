@@ -362,7 +362,7 @@ export const activeTab = signal('sessions')
 // the header bell) with its current tab — here rather than in App.tsx so a tab (Alerts' "View
 // trace", an empty state's "Set up agents") can close or open them.
 export const configOpen = signal(false)
-export type AlertsPanelTab = 'active' | 'configure' | 'automation'
+export type AlertsPanelTab = 'active' | 'configure'
 export const alertsOpen = signal(false)
 export const alertsPanelTab = signal<AlertsPanelTab>('active')
 // The filter bar's "Filters (n)" popover (App.tsx's FiltersControl), and a field inside it to

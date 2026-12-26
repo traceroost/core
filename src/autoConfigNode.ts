@@ -27,7 +27,7 @@ export type SetupMode = 'full' | 'maintain'
  * other read failure (permissions, EISDIR, …), which is thrown so the caller skips the file instead
  * of clobbering something it couldn't see.
  */
-async function readIfExists(filePath: string): Promise<string | undefined> {
+export async function readIfExists(filePath: string): Promise<string | undefined> {
   try {
     return await fs.readFile(filePath, 'utf-8')
   } catch (e) {
@@ -41,7 +41,7 @@ async function readIfExists(filePath: string): Promise<string | undefined> {
  * file already existed, a one-time `<file>.traceroost.bak` copy of the original is kept first —
  * never overwritten afterwards, so it always holds the user's pre-TraceRoost version.
  */
-async function writeConfigFile(filePath: string, content: string, existed: boolean, backup = true): Promise<void> {
+export async function writeConfigFile(filePath: string, content: string, existed: boolean, backup = true): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true })
   let mode: number | undefined
   if (existed && backup) {

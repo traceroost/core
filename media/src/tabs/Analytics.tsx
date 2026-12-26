@@ -20,6 +20,7 @@ import { ViewNav, ViewHeader, ViewSection, ViewEmpty, type ViewNavItem } from '.
 import { EfficiencyMap, HotFiles } from './Efficiency'
 import { advisorPendingCount } from './Patterns'
 import { buildTrendBins, summarize, TREND_OUTCOMES, TREND_COLOR } from './outcomeTrend'
+import { landedCost, type LandedCostRow } from '../landedCost'
 import { OUTCOME_META } from './Sessions'
 import { gitOutcomes, selectedAgentFilter, timeRange, previousPeriodSessions, analyticsView, setAnalyticsView, goToAdvisor, type AnalyticsView } from '../state'
 import { planUsage, hasPlanData, forAgentFilter, showPlanLimits, PROVIDER_LABEL } from '../planUsage'
@@ -166,6 +167,7 @@ function LanguageBreakdownTable({ rows }: { rows: LanguageBreakdownRow[] }) {
 export function Analytics() {
   const [abbrevTokens, setAbbrevTokens] = useState(true)
   const [showZeroCost, setShowZeroCost] = useState(false)
+  const [landedBy, setLandedBy] = useState<'agent' | 'model'>('agent')
   const sessions = filteredSessions.value
   const timelines = sessionTimelines.value
   const hasAny = (sessionSummary.value?.sessions?.length ?? 0) > 0
@@ -471,6 +473,63 @@ export function Analytics() {
     </ViewSection>
   )
 
+  // ── Output: cost per landed trace (the figure Cloud shows a team, see landedCost.ts) ──
+  const landed = landedCost(sessions, gitOutcomes.value)
+  const perCell = (v: number | null) => (v === null ? '—' : fmtUsd(v))
+  const landedRows = landedBy === 'agent' ? landed.byAgent : landed.byModel
+  const landedSection = (
+    <ViewSection id="analytics-landed-cost" title="Cost per landed trace"
+      tip="All estimated cost in view divided by the traces whose work was merged or committed. Traces that didn't land count in the cost, since they are part of what each landed change cost. The figure firms up as git outcomes resolve.">
+      {landed.total.landed === 0 ? (
+        <ViewEmpty>No trace in view has merged or committed work yet, so there is nothing to divide by. Outcomes fill in as git is checked.</ViewEmpty>
+      ) : (
+        <>
+          <p data-testid="landed-cost-headline" style="font-size:12px;margin:0 0 4px">
+            <strong>{perCell(landed.total.perLanded)}</strong> per landed trace
+            {landed.total.perMerged !== null && <>, <strong>{perCell(landed.total.perMerged)}</strong> per merged trace</>}
+            {' '}({fmtUsd(landed.total.costUsd)} across {landed.total.traces.toLocaleString()} trace{landed.total.traces === 1 ? '' : 's'}, {landed.total.landed.toLocaleString()} landed).
+          </p>
+          <p style="font-size:11px;color:var(--muted);margin:0 0 8px">
+            Landed means merged or committed, as git sees it locally.
+            {landed.unpriced > 0 && ` ${landed.unpriced.toLocaleString()} trace${landed.unpriced === 1 ? '' : 's'} with an unrecognised model ${landed.unpriced === 1 ? 'is' : 'are'} left out.`}
+          </p>
+          <div role="group" aria-label="Break down by" style="display:flex;gap:4px;margin:0 0 6px">
+            {(['agent', 'model'] as const).map(k => (
+              <button key={k} type="button" aria-pressed={landedBy === k} onClick={() => setLandedBy(k)}
+                style={`padding:2px 8px;font-size:11px;border-radius:3px;cursor:pointer;border:1px solid var(--border);background:${landedBy === k ? 'var(--vscode-button-secondaryBackground, transparent)' : 'transparent'};color:var(--fg)`}>
+                By {k}
+              </button>
+            ))}
+          </div>
+          <div class="h-scroll-hint">
+            <table data-testid="landed-cost-table" style="font-size:11px;width:100%;border-collapse:collapse">
+              <thead>
+                <tr style="color:var(--muted);border-bottom:1px solid var(--vscode-panel-border)">
+                  <th style="text-align:left;font-weight:400;padding:3px 8px 3px 0">{landedBy === 'agent' ? 'Agent' : 'Model'}</th>
+                  <th style="text-align:right;font-weight:400;padding:3px 8px">Cost</th>
+                  <th style="text-align:right;font-weight:400;padding:3px 8px">Landed</th>
+                  <th style="text-align:right;font-weight:400;padding:3px 8px">Per landed</th>
+                  <th style="text-align:right;font-weight:400;padding:3px 0 3px 8px">Per merged</th>
+                </tr>
+              </thead>
+              <tbody>
+                {landedRows.map((r: LandedCostRow) => (
+                  <tr key={r.key} style="border-top:1px solid var(--vscode-panel-border)">
+                    <td style="padding:3px 8px 3px 0">{landedBy === 'agent' ? getAgentSourceLabel(r.key) : (r.key ? fmtModel(r.key) : 'Unknown')}</td>
+                    <td style="text-align:right;padding:3px 8px">{fmtUsd(r.costUsd)}</td>
+                    <td style="text-align:right;padding:3px 8px">{r.landed.toLocaleString()} of {r.traces.toLocaleString()}</td>
+                    <td style="text-align:right;padding:3px 8px">{perCell(r.perLanded)}</td>
+                    <td style="text-align:right;padding:3px 0 3px 8px">{perCell(r.perMerged)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </ViewSection>
+  )
+
   // ── Output ──
   const outcomeSection = (
     <ViewSection id="analytics-outcome-tokens" title="Outcome & token spend over time"
@@ -636,6 +695,7 @@ export function Analytics() {
           <div data-view-panel="output">
             <ViewHeader title="Output" question="What did the tokens buy: work that landed, code changed, and in which languages?" />
             {outcomeSection}
+            {landedSection}
             {codeChangesSection}
             {languageSection}
           </div>

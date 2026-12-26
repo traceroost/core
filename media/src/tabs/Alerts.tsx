@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks'
+import { ALERT_AUTOMATION, AutomationOption, resetAutomationConfigs, setAllAutomations } from './Automation'
 import { displaySessions, alertsOpen, openTrace } from '../state'
 import { buildDisplaySummary, formatMs } from '../utils'
 import {
@@ -584,6 +585,9 @@ export function Alerts() {
                 {cfg.unit !== 'usd' && <span style="color:var(--muted)">{cfg.unit}</span>}
               </div>
             )}
+            {ALERT_AUTOMATION[cfg.id] && (
+              <AutomationOption automationId={ALERT_AUTOMATION[cfg.id]} profiles={profiles} onAgentThreshold={updateAgentThreshold} />
+            )}
           </div>
         )
       })}
@@ -591,11 +595,11 @@ export function Alerts() {
       <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px">
         <div style="display:flex;gap:6px">
           <button
-            onClick={() => { const next = configs.map(c => ({ ...cloneAlertConfig(c), enabled: true })); saveAlertConfigs(next); setConfigs(next) }}
+            onClick={() => { const next = configs.map(c => ({ ...cloneAlertConfig(c), enabled: true })); saveAlertConfigs(next); setConfigs(next); setAllAutomations(true) }}
             style="font-size:11px;background:none;border:1px solid var(--border);border-radius:3px;padding:3px 10px;cursor:pointer;color:var(--fg)"
           >Enable All</button>
           <button
-            onClick={() => { const next = configs.map(c => ({ ...cloneAlertConfig(c), enabled: false })); saveAlertConfigs(next); setConfigs(next) }}
+            onClick={() => { const next = configs.map(c => ({ ...cloneAlertConfig(c), enabled: false })); saveAlertConfigs(next); setConfigs(next); setAllAutomations(false) }}
             style="font-size:11px;background:none;border:1px solid var(--border);border-radius:3px;padding:3px 10px;cursor:pointer;color:var(--muted)"
           >Disable All</button>
         </div>
@@ -603,6 +607,7 @@ export function Alerts() {
           onClick={() => {
             try { localStorage.removeItem('traceRoost.alertConfigs') } catch { /* ignore */ }
             setConfigs(DEFAULT_CONFIGS.map(cloneAlertConfig))
+            resetAutomationConfigs()
           }}
           style="font-size:11px;color:var(--muted);background:none;border:1px solid var(--border);border-radius:3px;padding:3px 10px;cursor:pointer"
         >

@@ -1,4 +1,4 @@
-import type { LoopSignalType } from './types'
+import type { CatalogSignalType, LoopSignalType } from './types'
 
 // Hand-copied mirror of `SIGNAL_FORMULAS` in ../../src/loopDetector.ts — that file is the source
 // of truth; keep this in sync with it by hand.
@@ -21,22 +21,23 @@ import type { LoopSignalType } from './types'
 // sources, even under OTel. `dataSourceNote` states the real per-source gap. See the comment on
 // this map in ../../src/loopDetector.ts for the full reasoning.
 export const SIGNAL_FORMULAS: Record<
-  LoopSignalType,
+  CatalogSignalType,
   { bullets: string[]; caveat?: string; short: string; tip: string; prompt: string; dataSource: 'otel' | 'both'; dataSourceNote: string }
 > = {
   exact_tool_repeat: {
     bullets: [
       'Warning when the same tool is called with the same arguments (and gets the same result whenever both runs recorded one) 30+ times with no file edit in between. Other calls in between don’t reset the count.',
+      'Also a warning when a sequence of 2 to 5 tool calls (run tests → read log → run tests → read log) repeats 5+ times back to back, with the same calls and results each round and no file edit in between.',
       'A call whose arguments weren’t recorded never counts as a repeat on its tool name alone: different Bash commands are different calls, not one call made many times.',
-      'Critical at 50+ times.',
+      'Critical at 50+ repeats of one call, or 10+ rounds of a sequence.',
     ],
-    caveat: 'Tuned on real sessions: 30 and 50 sit near the top of how long these repeats normally run.',
-    short: 'The same tool call, with the same arguments, ran 30+ times with no edit in between.',
-    tip: 'Stop it and try a different approach; repeating it won’t change the result.',
-    prompt: 'You have called the same tool with the same arguments many times and the result has not changed. Stop repeating it. State what you learned from the last result, then take a different action or tell me what you are missing.',
+    caveat: 'The one-call test is tuned on real sessions: 30 and 50 sit near the top of how long these repeats normally run. The sequence test isn’t yet; its 5 and 10 cutoffs come from Gemini CLI’s own default.',
+    short: 'The same tool call, or the same short sequence of calls, kept repeating with no edit in between.',
+    tip: 'Stop it and try a different approach, or step in with the missing information; repeating won’t change the result.',
+    prompt: 'You have repeated the same tool call, or the same sequence of calls, many times and the result has not changed. Stop repeating it. State what you learned from the last result and what changed between attempts, then take a different action or tell me what you are missing.',
     dataSource: 'both',
     dataSourceNote:
-      'Needs each call’s arguments (OTel with tool details on, or OpenCode’s log) or its recorded result. A source that records only the tool name can’t show two calls were the same, so this never fires from it. Codex, Copilot CLI and Copilot Chat logs don’t record individual tool calls, so those agents need live OTel telemetry for this.',
+      'Needs each call’s arguments (OTel with tool details on, or OpenCode’s log) or its recorded result. A source that records only the tool name can’t show two calls were the same, so this never fires from it. Works from Claude Code, OpenCode and Cursor log files; Codex, Copilot CLI and Copilot Chat logs don’t record individual tool calls, so those agents need live OTel telemetry for this.',
   },
   edit_revert_cycle: {
     bullets: [
@@ -95,7 +96,7 @@ export const SIGNAL_FORMULAS: Record<
       'Warning when a trace makes at least 5 tool calls and 20%+ of them fail.',
       'Critical at 40%+.',
     ],
-    caveat: 'Experimental: no real session has reached this threshold yet, so it isn’t tuned.',
+    caveat: 'Experimental: no real session has reached this threshold yet, so it isn’t tuned. Off by default: turn on experimental signals to see it (the traceRoost.experimentalSignals setting in VS Code, or TRACEROOST_EXPERIMENTAL_SIGNALS=1 elsewhere).',
     short: '20%+ of this trace’s tool calls failed.',
     tip: 'Double-check the paths and commands you gave the agent.',
     prompt: 'Many of your tool calls are failing. Before the next command, confirm the path or command exists (list the directory, or check which binary is installed), and say which package manager and runtime this project uses.',
@@ -108,7 +109,7 @@ export const SIGNAL_FORMULAS: Record<
       'Warning when any single tool result is over 10,000 characters (roughly 2,500 tokens).',
       'Critical once all such large results add up to 300 KB or more.',
     ],
-    caveat: 'Experimental: no real session has reached this threshold yet, so it isn’t tuned.',
+    caveat: 'Experimental: no real session has reached this threshold yet, so it isn’t tuned. Off by default: turn on experimental signals to see it (the traceRoost.experimentalSignals setting in VS Code, or TRACEROOST_EXPERIMENTAL_SIGNALS=1 elsewhere).',
     short: 'A tool returned so much text that it crowds the context.',
     tip: 'Ask for narrower reads: line ranges, not whole files.',
     prompt: 'A tool result was far too large to keep in context. From now on read files with a line range, use narrower search patterns, and pipe long command output through head or a filter.',
@@ -142,19 +143,6 @@ export const SIGNAL_FORMULAS: Record<
     dataSourceNote:
       'Needs the tool’s output, which Claude Code, Codex, Copilot CLI/Chat, Cursor and Antigravity logs don’t record. OpenCode’s log is the one exception; other agents need live OTel telemetry.',
   },
-  tool_call_cycle: {
-    bullets: [
-      'Warning when a sequence of 2 to 5 tool calls repeats 5+ times back to back, with the same calls (same tools with the same arguments, and the same results where recorded) each round and no file edit in between.',
-      'Critical at 10+ rounds.',
-    ],
-    caveat: 'Experimental: not tuned on real sessions yet. The 5 and 10 cutoffs come from Gemini CLI’s own default.',
-    short: 'A sequence of steps (e.g. run tests → read log → run tests → read log) repeated 5+ times.',
-    tip: 'Explain what changed between attempts, or step in with the missing information.',
-    prompt: 'You are repeating the same sequence of actions and getting the same result. Explain what changed between the last two attempts. If nothing did, stop and tell me what information you need from me.',
-    dataSource: 'both',
-    dataSourceNote:
-      'Reads the same data as Tool Call Deadlock, so the same limits apply: works from Claude Code, OpenCode and Cursor log files. Codex, Copilot CLI and Copilot Chat logs don’t record individual tool calls.',
-  },
   file_reread: {
     bullets: [
       'Warning when the same file is read 3+ times with no edit to it in between. Reads are matched by file path, so reading a different part of the file still counts.',
@@ -170,44 +158,19 @@ export const SIGNAL_FORMULAS: Record<
   },
   cache_miss: {
     bullets: [
-      'Warning when a model call saves at least 2,000 tokens of context to the cache again, and that is more than 5% of everything it sent. (The cache keeps context the model has already processed, so later calls can reuse it for far less than saving it again costs.)',
-      'A model’s first call doesn’t count: nothing is stored yet, so saving then is normal.',
-      'Critical once the re-saved tokens reach 90,000 across the trace.',
+      'Warning when the trace paid to save its context to the cache again, for any of three causes. The signal names each cause that applied.',
+      'Re-saved mid-task: a model call saves at least 2,000 tokens of context to the cache again, and that is more than 5% of everything it sent. A model’s first call doesn’t count, since nothing is stored yet.',
+      'Pause past the cache’s lifetime: such a re-save comes more than 1 hour after the previous model call, so the stored copy had expired.',
+      'Little reused: under 30% of the tokens sent across the trace were reused from the cache, once it has 2+ turns and at least 2,000 tokens saved to or reused from the cache.',
+      'Critical once the re-saved tokens reach 90,000, at 3+ pauses past the lifetime, or under 10% reused.',
     ],
-    caveat: 'Tuned on real sessions. This is a cost signal, not a sign the session went wrong: sessions where it fires don’t end badly more often than others.',
-    short: 'A call re-saved context to the cache instead of reusing the stored copy.',
-    tip: 'Keep tools, the system prompt and thinking/effort settings unchanged mid-task; changing them forces a re-save.',
-    prompt: 'Finish this task without changing model, effort or thinking settings, permission mode, or the set of MCP tools; each of those rebuilds the cached context and costs more than the work itself.',
+    caveat: 'The mid-task re-save test is tuned on real sessions; the pause and reuse tests aren’t yet. This is a cost signal, not a sign the session went wrong. The pause test assumes a Claude Code subscription’s 1-hour cache lifetime, because TraceRoost can’t tell a subscription from an API key.',
+    short: 'The trace paid to save its context to the cache again.',
+    tip: 'Keep tools and settings unchanged mid-task, and work in bursts rather than with long pauses.',
+    prompt: 'Finish this task without changing model, effort or thinking settings, permission mode, or the set of MCP tools, and do the remaining steps in one go; each change or long pause rebuilds the cached context and costs more than the work itself.',
     dataSource: 'both',
     dataSourceNote:
-      'Needs cache token counts for each call, like Context Runaway: works from Claude Code log files (less precisely) and OpenCode’s log. Codex, Copilot CLI/Chat and Cursor logs don’t record them.',
-  },
-  ttl_expiry: {
-    bullets: [
-      'Warning when, more than 1 hour after the previous model call, a call re-saves at least 2,000 tokens and more than 5% of what it sent (the same test as Avoidable Cache Miss). By then the stored copy has expired.',
-      'Critical at 3+ such pauses in one trace.',
-    ],
-    caveat: 'Experimental: not tuned on real sessions yet. It assumes a Claude Code subscription’s 1-hour cache lifetime, because TraceRoost can’t tell a subscription from an API key. With an API key the cache lasts only 5 minutes, so some expiries go unflagged, but a cache that’s still live is never called expired.',
-    short: 'The cache expired during a long pause, so context was saved again.',
-    tip: 'Work in tighter bursts, or accept the extra cost when turns are far apart.',
-    prompt: 'There was a long pause and the cached context expired. Finish the remaining steps in one go rather than one at a time, and if you need my input, ask all your questions at once.',
-    dataSource: 'both',
-    dataSourceNote:
-      'Same limits as Avoidable Cache Miss: needs cache token counts and times for each call. Works from Claude Code log files (less precisely) and OpenCode’s log; not from Codex, Copilot CLI/Chat or Cursor logs.',
-  },
-  low_cache_hit_ratio: {
-    bullets: [
-      'Warning when under 30% of the tokens sent to the model across the trace were reused from the cache.',
-      'Only checked once the trace has 2+ turns (a single call has nothing to reuse yet) and at least 2,000 tokens saved to or reused from the cache (so a source that never reports caching isn’t mistaken for poor caching).',
-      'Critical under 10%.',
-    ],
-    caveat: 'Experimental: the 30% and 10% cutoffs and the 2,000-token floor aren’t tuned on real sessions yet.',
-    short: 'Little of this trace’s context was reused from the cache.',
-    tip: 'Check what changes near the start of the context from turn to turn.',
-    prompt: 'Little of your context is being served from cache. Keep the start of the conversation stable: do not change tools or settings mid-task, and batch your questions to me instead of asking one per turn.',
-    dataSource: 'both',
-    dataSourceNote:
-      'Only needs a trace’s total cache counts, which every OTel source and the Claude Code and OpenCode log readers record. The 2,000-token floor exists because sources that never report caching (Cursor, Copilot CLI/Chat) would otherwise look like 0% reuse, and "no data" isn’t "nothing reused".',
+      'Needs cache token counts for each call: works from Claude Code log files (less precisely) and OpenCode’s log. Codex, Copilot CLI/Chat and Cursor logs don’t record them. The little-reused test needs only a trace’s total cache counts, which every OTel source records.',
   },
   budget_overrun: {
     bullets: [
@@ -228,7 +191,7 @@ export const SIGNAL_FORMULAS: Record<
       'Warning when no file was edited, at least 3 tool calls were made and 90%+ of them only read or searched (read, grep, search, list and similar), the model charges more than $3 per million tokens sent (Opus-class; Sonnet, at $3, doesn’t count), and replies averaged 300 tokens or fewer per model call.',
       'Never critical: this is a cost-saving tip, not a malfunction.',
     ],
-    caveat: 'Experimental: none of the cutoffs (the 90% read-only share, the over-$3-per-million price line, the 300-token reply limit) are tuned on real sessions yet.',
+    caveat: 'Experimental: none of the cutoffs (the 90% read-only share, the over-$3-per-million price line, the 300-token reply limit) are tuned on real sessions yet. Off by default: turn on experimental signals to see it (the traceRoost.experimentalSignals setting in VS Code, or TRACEROOST_EXPERIMENTAL_SIGNALS=1 elsewhere).',
     short: 'A premium model did read-only work with short replies.',
     tip: 'Send reading and searching to a smaller model.',
     prompt: 'This stretch was read-only research. For searching and reading, use a smaller model (in Claude Code, a subagent with model: haiku); use the main model only for turns that edit.',
@@ -241,4 +204,16 @@ export const SIGNAL_FORMULAS: Record<
 /** Renders a signal's bullets as the `<ul>` HTML string LoopBlock's `why` prop expects. */
 export function formulaHtml(bullets: string[]): string {
   return `<ul class="glossary-def-list">${bullets.map((b) => `<li>${b}</li>`).join('')}</ul>`
+}
+
+/** The catalog entry a signal type reads from. A type that was folded into another signal (the two
+ *  cache types merged into Cache Waste, oscillation merged into Tool Call Deadlock) reads its successor's entry, so a stored signal of the old
+ *  type never finds nothing. */
+export function catalogType(type: LoopSignalType): CatalogSignalType {
+  if (type === 'ttl_expiry' || type === 'low_cache_hit_ratio') { return 'cache_miss' }
+  return type === 'tool_call_cycle' ? 'exact_tool_repeat' : type
+}
+
+export function formulaFor(type: LoopSignalType): (typeof SIGNAL_FORMULAS)[CatalogSignalType] {
+  return SIGNAL_FORMULAS[catalogType(type)]
 }

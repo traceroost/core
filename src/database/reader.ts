@@ -10,6 +10,7 @@ import { sessionsVersion } from './sessionsVersion'
 import { toUuid, horizonOfExtents, type SourceExtent } from '../traceIdentity'
 import { isSessionLanguage, languageFromRecord, type SessionLanguage, type SecondaryLanguage } from '../language'
 import { readCaptureGaps, type CaptureGap } from '../captureGaps'
+import { normalizeLoopSignals } from '../loopDetector'
 
 /** `(row, name) => row[columns.indexOf(name)]` with the index looked up once per column, not once
  *  per cell — listSessions reads ~45 columns of every retained row. */
@@ -242,7 +243,7 @@ export class DatabaseReader {
         totalLlmCalls:    (col(row, 'total_llm_calls') as number) ?? 0,
         errors:           (col(row, 'errors') as number) ?? 0,
         outcome:          (col(row, 'outcome') as 'text_response' | 'tool_calls' | 'unknown') ?? 'unknown',
-        loopSignals:      this._parseJson(col(row, 'loop_signals') as string, []),
+        loopSignals:      normalizeLoopSignals(this._parseJson(col(row, 'loop_signals') as string, [])),
         oneShotStats:     this._parseJson<OneShotStats | undefined>(col(row, 'one_shot_stats') as string, undefined),
         initiator:        (col(row, 'initiator') as 'user' | 'agent' | 'api' | null) ?? undefined,
         ...readLanguage(col(row, 'language'), col(row, 'language_secondary'), () => ({
@@ -554,7 +555,7 @@ export class DatabaseReader {
         totalLlmCalls:    (col(row, 'total_llm_calls') as number) ?? 0,
         errors:           (col(row, 'errors') as number) ?? 0,
         outcome:          (col(row, 'outcome') as 'text_response' | 'tool_calls' | 'unknown') ?? 'unknown',
-        loopSignals:      this._parseJson(col(row, 'loop_signals') as string, []),
+        loopSignals:      normalizeLoopSignals(this._parseJson(col(row, 'loop_signals') as string, [])),
         oneShotStats:     this._parseJson<OneShotStats | undefined>(col(row, 'one_shot_stats') as string, undefined),
         initiator:        (col(row, 'initiator') as 'user' | 'agent' | 'api' | null) ?? undefined,
         ...readLanguage(col(row, 'language'), col(row, 'language_secondary'), () => ({

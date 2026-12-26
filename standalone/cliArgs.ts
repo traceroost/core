@@ -42,6 +42,8 @@ function commandEntries(cloud: boolean): UsageEntry[] {
       description: 'Run TraceRoost as a background service that starts at login; `install` also updates it. `service install --ui-port <port>` sets its dashboard port.' },
     { usage: AGENTS_USAGE,
       description: 'Set up Claude Code, Codex and Copilot to send traces here, or remove only what TraceRoost added.' },
+    { usage: 'traceroost guard <install --stop-at <dollars> [--warn-at <dollars>]|uninstall|status>',
+      description: 'Stop Claude Code sessions whose estimated cost reaches a cap, with an optional warning first.' },
     { usage: 'traceroost doctor [--report <agent> [--open]]',
       description: 'Check that TraceRoost recognizes what each agent writes here; exits 1 if it doesn\'t.' },
     { usage: commandUsage('find', cloud),
@@ -86,6 +88,7 @@ const ENVIRONMENT: Array<[string, string]> = [
   ['TRACEROOST_NO_UPDATE_CHECK=1', 'skip the check for a newer version on npm'],
   ['TRACEROOST_MAX_SPANS', 'cap on stored spans (default 50000)'],
   ['TRACEROOST_BUDGET_CAP_USD', 'per-trace dollar cap for the Budget Overrun signal (off unless set)'],
+  ['TRACEROOST_EXPERIMENTAL_SIGNALS=1', 'show the experimental signals that are off by default'],
   ['TRACEROOST_LOG_LEVEL=debug', 'more detail in the log, e.g. one line per OTLP payload'],
 ]
 
