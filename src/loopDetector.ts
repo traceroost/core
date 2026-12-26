@@ -272,7 +272,7 @@ export const SIGNAL_FORMULAS: Record<
       'Warning when a trace makes at least 5 tool calls and 20%+ of them fail.',
       'Critical at 40%+.',
     ],
-    caveat: 'Experimental: no real session has reached this threshold yet, so it isn’t tuned.',
+    caveat: 'Experimental: no real session has reached this threshold yet, so it isn’t tuned. Off by default: turn on experimental signals to see it (the traceRoost.experimentalSignals setting in VS Code, or TRACEROOST_EXPERIMENTAL_SIGNALS=1 elsewhere).',
     short: '20%+ of this trace’s tool calls failed.',
     tip: 'Double-check the paths and commands you gave the agent.',
     prompt: 'Many of your tool calls are failing. Before the next command, confirm the path or command exists (list the directory, or check which binary is installed), and say which package manager and runtime this project uses.',
@@ -285,7 +285,7 @@ export const SIGNAL_FORMULAS: Record<
       'Warning when any single tool result is over 10,000 characters (roughly 2,500 tokens).',
       'Critical once all such large results add up to 300 KB or more.',
     ],
-    caveat: 'Experimental: no real session has reached this threshold yet, so it isn’t tuned.',
+    caveat: 'Experimental: no real session has reached this threshold yet, so it isn’t tuned. Off by default: turn on experimental signals to see it (the traceRoost.experimentalSignals setting in VS Code, or TRACEROOST_EXPERIMENTAL_SIGNALS=1 elsewhere).',
     short: 'A tool returned so much text that it crowds the context.',
     tip: 'Ask for narrower reads: line ranges, not whole files.',
     prompt: 'A tool result was far too large to keep in context. From now on read files with a line range, use narrower search patterns, and pipe long command output through head or a filter.',
@@ -367,7 +367,7 @@ export const SIGNAL_FORMULAS: Record<
       'Warning when no file was edited, at least 3 tool calls were made and 90%+ of them only read or searched (read, grep, search, list and similar), the model charges more than $3 per million tokens sent (Opus-class; Sonnet, at $3, doesn’t count), and replies averaged 300 tokens or fewer per model call.',
       'Never critical: this is a cost-saving tip, not a malfunction.',
     ],
-    caveat: 'Experimental: none of the cutoffs (the 90% read-only share, the over-$3-per-million price line, the 300-token reply limit) are tuned on real sessions yet.',
+    caveat: 'Experimental: none of the cutoffs (the 90% read-only share, the over-$3-per-million price line, the 300-token reply limit) are tuned on real sessions yet. Off by default: turn on experimental signals to see it (the traceRoost.experimentalSignals setting in VS Code, or TRACEROOST_EXPERIMENTAL_SIGNALS=1 elsewhere).',
     short: 'A premium model did read-only work with short replies.',
     tip: 'Send reading and searching to a smaller model.',
     prompt: 'This stretch was read-only research. For searching and reading, use a smaller model (in Claude Code, a subagent with model: haiku); use the main model only for turns that edit.',
@@ -470,7 +470,30 @@ export function mergeRepeatSignals(signals: LoopSignal[]): LoopSignal[] {
 /** Brings a stored trace's signals up to the current catalog: signals saved before a merge read the
  *  way they would if detected today. Safe to call on any list, any number of times. */
 export function normalizeLoopSignals(signals: LoopSignal[]): LoopSignal[] {
-  return mergeRepeatSignals(mergeCacheSignals(signals))
+  const merged = mergeRepeatSignals(mergeCacheSignals(signals))
+  return experimentalSignalsOn() ? merged : merged.filter(s => !EXPERIMENTAL_SIGNAL_TYPES.has(s.type))
+}
+
+/** Signals whose thresholds no real session has confirmed: two never fired across the 236 sessions
+ *  they were calibrated against (runbooks/SIGNAL_CALIBRATION.md), and one is an untuned cost tip.
+ *  Off by default, so the list people see by default is the signals with evidence behind them. */
+export const EXPERIMENTAL_SIGNAL_TYPES: ReadonlySet<LoopSignalType> = new Set<LoopSignalType>([
+  'chronic_tool_failures', 'context_flooding_risk', 'model_tier_mismatch',
+])
+
+let experimentalOverride: boolean | undefined
+
+/** The VS Code extension passes its traceRoost.experimentalSignals setting here; everywhere else
+ *  (npx, Homebrew, the desktop app, Docker) the TRACEROOST_EXPERIMENTAL_SIGNALS environment
+ *  variable decides. `undefined` goes back to the environment variable. */
+export function setExperimentalSignals(on: boolean | undefined): void {
+  experimentalOverride = on
+}
+
+export function experimentalSignalsOn(): boolean {
+  if (experimentalOverride !== undefined) { return experimentalOverride }
+  const raw = (typeof process !== 'undefined' ? process.env['TRACEROOST_EXPERIMENTAL_SIGNALS'] : undefined) ?? ''
+  return /^(1|true|yes|on)$/i.test(raw.trim())
 }
 
 export function detectLoopSignals(session: SessionSummaryCard): LoopSignal[] {

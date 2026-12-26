@@ -16,7 +16,7 @@ TraceRoost supports **Claude Code, Codex, GitHub Copilot, OpenCode, Cursor CLI, 
 
 Two things it does that a usage dashboard doesn't:
 
-- **Catches agents that are stuck.** Thirteen named signals (repeated tool calls, oscillating edits, recurring errors, runaway scope, hallucinated dependencies, unverified test runs, cache waste, and more), each with a correction prompt you can paste straight into the session. [See the full list →](#recommendations--signals)
+- **Catches agents that are stuck.** Thirteen named signals, ten of them on by default (repeated tool calls, oscillating edits, recurring errors, runaway scope, hallucinated dependencies, unverified test runs, cache waste, and more), each with a correction prompt you can paste straight into the session. [See the full list →](#recommendations--signals)
 - **Tells you what to fix in your instructions file.** The Advisor reads across traces and suggests concrete additions to your CLAUDE.md or AGENTS.md, including hot files the agent rediscovers from scratch on every run. [More →](#features)
 
 ### For teams: TraceRoost Cloud
@@ -303,16 +303,16 @@ The **Traces** tab (Overview sub-tab) and **Analytics** tab surface two categori
 | **Repeated Error** | The same error message (temp paths, timestamps and hashes stripped) recurs 3+ times (critical at 5+) | Find the cause yourself and tell the agent what actually exists; after two failed fixes, stop retrying |
 | **Ambiguous Success / Escalating Scope** | More LLM + tool steps than a task of that size should take (45 / 110 / 250 by inferred complexity; critical at 2×) | Add a stopping condition and a scope (files, functions); split the task |
 | **Context Runaway** | Over 4+ LLM calls, input grows 15,000+ tokens while the output ratio collapses to under 30% of its first value (critical past 50,000) | Stop and start a fresh session from a short summary of what was learned |
-| **Chronic Tool Unreliability** | 5+ tool calls and 20%+ of them failed, many different one-off failures (critical at 40%) | Give exact paths, commands, package manager and runtime up front |
-| **Context Flooding Risk** | One tool result over 10,000 characters (critical when such results total 300 KB) | Read with line ranges, tighten searches, filter long command output |
+| **Chronic Tool Unreliability** (experimental, off by default) | 5+ tool calls and 20%+ of them failed, many different one-off failures (critical at 40%) | Give exact paths, commands, package manager and runtime up front |
+| **Context Flooding Risk** (experimental, off by default) | One tool result over 10,000 characters (critical when such results total 300 KB) | Read with line ranges, tighten searches, filter long command output |
 | **Fabricated Dependency** | An edit imports a package that is in no package.json or requirements.txt between the file and the workspace root, and not installed | Check the package exists and is spelled right; add it to the manifest if intended |
 | **Unverified Submission** | The session's last tool call ran a test or build and it failed (a "0 failed" summary doesn't count), with nothing after it | Re-run the check and fix it before treating the work as done |
 | **Redundant Context Reload** | The same file read 3+ times with no write to it in between (critical at 6+) | Have the agent summarize what it knows; paste small stable files into the prompt; split long sessions |
 | **Cache Waste** | The trace paid to save its context to the cache again, and the signal names each cause: a call re-saved at least 2,000 tokens and more than 5% of what it sent mid-task (a model's first call doesn't count); a pause longer than the cache keeps a stored copy (1 hour assumed); or under 30% of input read from cache across 2+ calls. Critical at 90,000 re-saved tokens, 3+ such pauses, or under 10% reused | Don't switch model, effort, permission mode or MCP servers mid-task; look for a timestamp stamped into the prompt; work in bursts (on an API key the cache lives 5 minutes unless you choose the 1-hour TTL) |
 | **Budget Overrun** | Trace cost exceeds `TRACEROOST_BUDGET_CAP_USD` (critical at 2×; off unless set) | Look for a loop elsewhere in the list; raise the cap if the task needed it |
-| **Model Tier Mismatch** | No edits, 3+ tool calls of which 90%+ are read-only, an Opus-class model (above $3/M input; Sonnet doesn't count), under 300 output tokens per call | Send research to a smaller model (a `model: haiku` subagent in Claude Code); keep the premium model for edits. Warning only: a cost tip, not a fault |
+| **Model Tier Mismatch** (experimental, off by default) | No edits, 3+ tool calls of which 90%+ are read-only, an Opus-class model (above $3/M input; Sonnet doesn't count), under 300 output tokens per call | Send research to a smaller model (a `model: haiku` subagent in Claude Code); keep the premium model for edits. Warning only: a cost tip, not a fault |
 
-Not every signal can fire from every source: most need live OpenTelemetry, and the Help tab's Signals section says for each one which agents' local logs are enough. It also states how well each threshold has been checked against real sessions: some are calibrated, several are still first guesses that have rarely fired. Use **Ignore** to dismiss a signal that represents intentional behavior.
+Not every signal can fire from every source: most need live OpenTelemetry, and the Help tab's Signals section says for each one which agents' local logs are enough. It also states how well each threshold has been checked against real sessions: some are calibrated, several are still first guesses that have rarely fired. The three whose thresholds no real session has confirmed are off by default; turn them on with the `traceRoost.experimentalSignals` setting in VS Code, or `TRACEROOST_EXPERIMENTAL_SIGNALS=1` elsewhere. Use **Ignore** to dismiss a signal that represents intentional behavior.
 
 ## Ways to Run
 
@@ -558,6 +558,7 @@ Environment variables (the first five predate the `TRACEROOST_` prefix and keep 
 | `TRACEROOST_NO_AUTOCONFIG` | unset | Set to `1` to leave every agent's configuration untouched (no auto-configure on startup, and the **Set up agents** button reports that it's disabled) |
 | `TRACEROOST_NO_UPDATE_CHECK` | unset | Set to `1` to stop the standalone server, npx, service and Docker builds from checking registry.npmjs.org for a newer version (the check sends nothing from your traces or settings) |
 | `TRACEROOST_BUDGET_CAP_USD` | unset | Per-trace dollar cap for the **Budget Overrun** signal; the signal is off until this is set (also read by the VS Code extension from its environment) |
+| `TRACEROOST_EXPERIMENTAL_SIGNALS` | unset | `1` shows the experimental signals that are off by default (Chronic Tool Unreliability, Context Flooding Risk, Model Tier Mismatch). The VS Code extension uses its `traceRoost.experimentalSignals` setting instead |
 | `TRACEROOST_LOG_LEVEL` | `info` | Set to `debug` for routine per-tick detail: forwarding and trace-manifest counts, and one `Ingested N spans` line per OTLP payload, which are quiet at `info` (also read by the VS Code extension; its output goes to the TraceRoost output channel) |
 
 **`.env` files and the data directory.** Development builds (`pnpm run local`) load a `.env`
@@ -910,6 +911,7 @@ The **full** edition (see [Editions](#editions)) adds `TraceRoost: Link This Mac
 | `traceRoost.enableLogIngestion` | `true` | Read local log files and databases from Claude Code, Codex, Copilot CLI, Copilot Chat, OpenCode, Cursor CLI, and Antigravity CLI. Disable if you only want OTel data. |
 | `traceRoost.autoConfigureAgents` | `true` | Offer to set up Claude Code, Codex, and Copilot (asked once; see [Manual Configuration](#manual-configuration)), and once you say yes, keep TraceRoost's port in their OTel settings current each time it starts (a setting you removed stays removed). Disabling leaves your agents' configuration untouched on startup; run `TraceRoost: Set Up Agents…` (or use **Set up agents** in the dashboard's ⚙ Settings panel) for a one-off apply, or configure OTel manually (see [Manual Configuration](#manual-configuration)). Without OTel, Codex and Copilot CLI traces have little to show: their log files carry only aggregate totals, no per-turn tool calls or responses. |
 | `traceRoost.showPlanLimits` | `false` | Show plan-limit readings (Analytics › Cost, the Traces Limit column, Advisor limit points, plan-limit alerts and the sidebar card). Off by default because the readings are approximate. |
+| `traceRoost.experimentalSignals` | `false` | Show the experimental signals whose thresholds no real session has confirmed: Chronic Tool Unreliability, Context Flooding Risk and Model Tier Mismatch. |
 | `traceRoost.enableMcpServer` | `true` | Start the TraceRoost MCP server so Claude Code and other MCP-compatible agents can query your trace history. |
 | `traceRoost.mcpPort` | `4316` | Local port for the TraceRoost MCP server (1024–65535; when `traceRoost.enableMcpServer` is true) |
 | `traceRoost.sessionRetentionDays` | `90` | How many days to keep trace history in the local database (pruned on activation and every 24 hours) |

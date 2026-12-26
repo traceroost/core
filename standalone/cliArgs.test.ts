@@ -74,7 +74,7 @@ suite('cli usageText', () => {
         assert.ok(commands.some(l => l.startsWith(`  traceroost ${command}`)), `${command} is listed`)
       }
       for (const flag of Object.keys(SERVER_FLAGS)) assert.ok(text.includes(flag), `${flag} documented`)
-      for (const env of ['UI_PORT', 'OTLP_PORT', 'MCP_PORT', 'DATA_DIR', 'BIND_HOST', 'TRACEROOST_NO_OPEN', 'TRACEROOST_NO_AUTOCONFIG', 'TRACEROOST_NO_UPDATE_CHECK', 'TRACEROOST_MAX_SPANS', 'TRACEROOST_BUDGET_CAP_USD', 'TRACEROOST_LOG_LEVEL']) {
+      for (const env of ['UI_PORT', 'OTLP_PORT', 'MCP_PORT', 'DATA_DIR', 'BIND_HOST', 'TRACEROOST_NO_OPEN', 'TRACEROOST_NO_AUTOCONFIG', 'TRACEROOST_NO_UPDATE_CHECK', 'TRACEROOST_MAX_SPANS', 'TRACEROOST_BUDGET_CAP_USD', 'TRACEROOST_EXPERIMENTAL_SIGNALS', 'TRACEROOST_LOG_LEVEL']) {
         assert.ok(text.includes(env), `Environment lists ${env}`)
       }
       assert.match(text, /opens it in your browser/)
