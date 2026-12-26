@@ -39,7 +39,7 @@ import { Help } from './tabs/Help'
 import { Pricing } from './tabs/Pricing'
 import { Patterns } from './tabs/Patterns'
 import { checkAutomations } from './tabs/Automation'
-import { receiveInstructionMessage } from './tabs/Instructions'
+import { receiveInstructionMessage, receiveInstructionApplied } from './tabs/Instructions'
 import { AgentsSettings } from './tabs/AgentHealth'
 import { adapterHealth, type AgentHealthRow } from './agentHealth'
 import { IngestionToggles, McpToggle, OtelReconfigureButton, DashboardPortSetting, CloudStorageProjectsSetting, ThemeToggle, SessionsPageSizeControl, ShowPlanLimitsToggle, PageSizeSelect, SessionsPager } from './tabs/Settings'
@@ -925,7 +925,9 @@ export function App() {
       } else if (msg.type === 'reconfigureOtelResult' && msg.results) {
         otelReconfigureResult.value = msg.results
       } else if (msg.type === 'instructionApplied') {
-        // Re-request applied list after successful apply — handled by appliedSuggestions message
+        // The applied list itself comes in the appliedSuggestions message; this one says how long
+        // an exact undo is on offer (Instructions.tsx recentApplies).
+        receiveInstructionApplied(msg as unknown as Record<string, unknown>)
       } else if (msg.type === 'searchResults' && msg.sessions !== null && msg.sessions !== undefined) {
         const data = {
           sessions: msg.sessions,
