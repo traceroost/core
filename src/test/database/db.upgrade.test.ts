@@ -36,6 +36,7 @@ function userVersion(raw: Raw): number {
 function seedTraceRows(db: Raw, sid: string): void {
   db.run(`INSERT INTO sessions (session_id, trace_id, source, workspace, start_time) VALUES (?, 't', 'codex', '/w', 1)`, [sid])
   db.run(`INSERT INTO timeline_entries (session_id, span_id, position, type) VALUES (?, 'span-1', 0, 'llm')`, [sid])
+  db.run(`INSERT INTO conversation_text (session_id, position, kind, text) VALUES (?, 0, 'reply', 'text')`, [sid])
   db.run(`INSERT INTO edit_details (timeline_entry_id, file_path) VALUES (1, 'a.ts')`)
   db.run(`INSERT INTO git_outcome (session_id, repo_root, head_sha, overall) VALUES (?, '/r', 'h', 'productive')`, [sid])
   db.run(`INSERT INTO git_outcome_key (session_id, repo_root, head_sha, trunk_sha, rel_paths_hash, file_sha, cache_key) VALUES (?, '/r', 'h', 't', 'p', 'f', 'k')`, [sid])

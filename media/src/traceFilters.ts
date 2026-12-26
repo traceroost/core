@@ -4,7 +4,7 @@
 
 import {
   timeRange, TIME_PRESETS, selectedAgentFilter, evidenceSessionIds, evidenceSessionPrompt, evidenceSessionLabel,
-  sessionTextFilter, languageFilter, workspaceFilter, outcomeFilter, dataSourceFilter, initiatorFilter, captureFilter,
+  sessionTextFilter, conversationSearchOn, languageFilter, workspaceFilter, outcomeFilter, dataSourceFilter, initiatorFilter, captureFilter,
   sessionLimit, sessionSortKey, sessionSortDir, sessionsPage, type TimeRange,
 } from './state'
 import type { InitiatorFilter, DataSourceFilter, OutcomeFilter } from './types'
@@ -86,7 +86,7 @@ export interface ActiveFilterChip { key: string; label: string; value: string; c
 export function activeSecondaryFilters(): ActiveFilterChip[] {
   const chips: ActiveFilterChip[] = []
   const prompt = sessionTextFilter.value.trim()
-  if (prompt !== '') chips.push({ key: 'prompt', label: 'Prompt', value: prompt, clear: () => { sessionTextFilter.value = '' } })
+  if (prompt !== '') chips.push({ key: 'prompt', label: conversationSearchOn.value ? 'Conversation' : 'Prompt', value: prompt, clear: () => { sessionTextFilter.value = '' } })
   if (languageFilter.value !== 'all') {
     const id = languageFilter.value
     chips.push({ key: 'language', label: 'Language', value: LANGUAGE_LABELS[id as keyof typeof LANGUAGE_LABELS] ?? id, clear: () => { languageFilter.value = 'all' } })

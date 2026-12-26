@@ -12,6 +12,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { config as loadDotenv } from 'dotenv'
 import { summarizeSpans } from '../src/spanSummarizer'
+import { searchCards } from '../src/conversationSearch'
 import { calcSessionCostUsd } from '../src/pricing'
 import { autoConfigureClaudeCode, autoConfigureCodex, autoConfigureCopilotStandalone, type SetupMode } from '../src/autoConfigNode'
 import { changedFiles, describeRemoval, removeAgentSetupFiles } from '../src/agentSetupRemoval'
@@ -1806,6 +1807,16 @@ function handleUiRequest(req: http.IncomingMessage, res: http.ServerResponse): v
 
   // Instructions tab (see standalone/instructionActions.ts): each route answers one webview
   // message with the messages dashboardPanel.ts would post back, which the polyfill re-dispatches.
+  // "Search whole conversations" (src/conversationSearch.ts): the cards in memory still hold their
+  // timelines here, so the page asks the server instead of filtering its stripped copies.
+  if (req.method === 'GET' && url === '/api/conversation-search') {
+    const text = new URLSearchParams((req.url ?? '').split('?')[1] ?? '').get('q') ?? ''
+    const cards = [...(buildSessionSummary()?.sessions ?? [])]
+      .sort((a, b) => (Date.parse(b.startTime) || 0) - (Date.parse(a.startTime) || 0))
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ type: 'conversationMatches', text, matches: searchCards(cards, text) }))
+    return
+  }
   const instructionGet = INSTRUCTION_GET_ROUTES.get(url)
   if (req.method === 'GET' && instructionGet) {
     // `url` has its query string stripped; the workspace is in the raw req.url.

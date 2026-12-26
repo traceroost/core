@@ -1,5 +1,6 @@
 import * as path from 'path'
 import * as fs from 'fs'
+import { CONVERSATION_SEARCH_MAX_TRACES, firstMatch, normalizeQuery, type ConversationMatch, type ConversationTextKind } from '../conversationSearch'
 import * as vscode from 'vscode'
 import type { SessionSummaryCard, TimelineEntry, EditDetail } from '../summarizers/summarizerTypes'
 import { readTraceSkills } from '../claudeSkills'
@@ -446,6 +447,36 @@ export class DatabaseReader {
       lastHour: sumSince(now - 60 * 60_000),
       allTime:  sumSince(0),
     }
+  }
+
+  /** Full-text search of stored conversations (src/conversationSearch.ts): one match per trace,
+   *  newest trace first, checking the prompt and then each step's text in order. Main traces only,
+   *  as searchSessions. */
+  searchConversationText(query: unknown, limit = CONVERSATION_SEARCH_MAX_TRACES): ConversationMatch[] {
+    const q = normalizeQuery(query)
+    if (q === null) return []
+    const like = this._esc(q).replace(/[\\%_]/g, c => '\\' + c)
+    const cap = Math.min(Math.max(Math.trunc(limit), 1), CONVERSATION_SEARCH_MAX_TRACES)
+    const res = this.db.exec(
+      `SELECT s.session_id, s.user_request, s.start_time FROM sessions s
+         WHERE s.is_sidechain = 0 AND s.session_id NOT LIKE 'synth-%' AND (
+           s.user_request LIKE '%${like}%' ESCAPE '\\'
+           OR EXISTS (SELECT 1 FROM conversation_text c WHERE c.session_id = s.session_id AND c.text LIKE '%${like}%' ESCAPE '\\'))
+         ORDER BY s.start_time DESC LIMIT ${cap}`
+    )
+    if (!res[0]) return []
+    const out: ConversationMatch[] = []
+    for (const [sessionId, prompt] of res[0].values as Array<[string, string | null]>) {
+      const rows = this.db.exec(
+        `SELECT kind, text FROM conversation_text WHERE session_id = '${this._esc(sessionId)}' AND text LIKE '%${like}%' ESCAPE '\\' ORDER BY position, rowid LIMIT 1`,
+      )
+      const texts: Array<[ConversationTextKind, string]> = []
+      if (prompt) texts.push(['prompt', prompt])
+      for (const [kind, text] of (rows[0]?.values ?? []) as Array<[ConversationTextKind, string]>) texts.push([kind, text])
+      const m = firstMatch(sessionId, texts, q)
+      if (m) out.push(m)
+    }
+    return out
   }
 
   searchSessions(query: SearchQuery): { sessions: SessionSummaryCard[]; totalCount: number } {

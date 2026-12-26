@@ -14,6 +14,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 - The Traces tab opens with a one-line summary of how your applied instruction changes are doing (for example 2 measured better, 1 about the same), linking to Advisor › Results. It appears once a change has enough traces to measure, and Dismiss hides it until the summary changes.
 - Undo for the Advisor's Apply: for 30 minutes after you apply a recommendation, Undo puts the instruction file back exactly as it was, or deletes it if Apply created it. If the file has changed since, Undo removes just the added block, as Remove always has.
 - **A spend cap that stops a Claude Code session.** `traceroost guard install --stop-at <dollars> [--warn-at <dollars>]` adds a hook that prices the session before each tool call, with the same rates as the dashboard and subagents included. Past the warning you get one notice; past the cap, tool calls are refused and the agent is told to stop and say what's left. `guard status` and `guard uninstall` check or remove it. It runs locally, needs no running server, and never blocks a call when it can't read the transcript
+- Search whole conversations: a box under the Prompt filter also matches the agent's replies and thinking, the tool calls it made, the results it got back, and errors. Traces recorded before this update are searchable once they are read again.
 
 ### Changed
 
