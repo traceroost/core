@@ -24,6 +24,7 @@ import { FlowCanvas } from './Flow'
 import { ToolsChart } from './Tools'
 import { CHANGE_COLOR } from './SessionCharts'
 import { LogIngestionNote } from './IngestionNote'
+import { ResultsStrip } from './ResultsStrip'
 import { AgentHealthBanner } from './AgentHealth'
 import { NoTracesYet } from './GettingStarted'
 import { CaptureBadge, CaptureNotice } from './CaptureNotice'
@@ -1324,6 +1325,7 @@ export function Sessions() {
   return (
     <div id="sessions-content" ref={contentRef} style="padding-top:8px">
       <AgentHealthBanner />
+      <ResultsStrip />
       <div role="region" aria-label="Traces table" tabIndex={0}>
       {/* Every column but Prompt has a fixed width, so a wide panel's spare space all goes to
           Prompt instead of being spread across the narrow number columns as gaps. min-width
