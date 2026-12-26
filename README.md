@@ -828,23 +828,18 @@ any web request shows: your IP address and a generic Node.js user agent. Set
 
 ## Why TraceRoost runs on your machine
 
-Your agents send TraceRoost what it shows you, including your prompts, tool output and file diffs
-(the agent setup turns those on: `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_CONTENT` and Codex's
-`log_user_prompt`). They send it over plain HTTP (OTLP `http/json`) to `http://localhost:4318`.
-That traffic isn't encrypted, and on the default `127.0.0.1` address it isn't authenticated
-either: the receiver, the dashboard and the MCP endpoint need no token there. That is safe because
-nothing outside your computer can reach `127.0.0.1`, and the servers refuse requests from web pages
-open in your browser (a foreign `Origin` or `Host` header, or an OTLP body sent as `text/plain` or
-form data). So TraceRoost belongs on the same computer as your agents, which is how the desktop
-app, the background service and the VS Code extension all run it.
+Your agents send TraceRoost your prompts, tool output and file diffs over plain HTTP. That traffic
+isn't encrypted, and on the default `127.0.0.1` address it needs no password, which is safe only
+because nothing outside your computer can reach that address. So run TraceRoost on the same
+computer as your agents.
 
-Binding it beyond loopback (`BIND_HOST=0.0.0.0`, as the Docker image does inside its container)
-makes the access token mandatory on every request, but the token and your traces still cross the
-network unencrypted, because TraceRoost has no HTTPS option. Do that only on a network you trust.
+Opening it to your network (`BIND_HOST=0.0.0.0`) makes the access token mandatory, but the token
+and your traces still travel unencrypted, because TraceRoost has no HTTPS option. Do that only on a
+network you trust.
 
-The one path that leaves your computer is [TraceRoost Cloud](#for-teams-traceroost-cloud), and only
-once you link it: it sends hashed rollups (counts, timings and hashes, never prompts or code) over
-HTTPS with this machine's own credential ([CLOUD_ARCHITECTURE.md](CLOUD_ARCHITECTURE.md)).
+The only thing that leaves your computer is what you send to
+[TraceRoost Cloud](#for-teams-traceroost-cloud) once you link it: hashed rollups, never prompts or
+code, over HTTPS.
 
 ## Uninstall
 
