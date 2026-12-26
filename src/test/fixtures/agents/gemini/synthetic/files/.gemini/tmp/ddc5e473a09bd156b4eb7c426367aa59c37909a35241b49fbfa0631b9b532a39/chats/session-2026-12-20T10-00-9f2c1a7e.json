@@ -1,0 +1,22 @@
+{
+  "sessionId": "9f2c1a7e-0000-4000-8000-000000000011",
+  "projectHash": "ddc5e473a09bd156b4eb7c426367aa59c37909a35241b49fbfa0631b9b532a39",
+  "startTime": "2026-12-20T10:00:00.000Z",
+  "lastUpdated": "2026-12-20T10:04:00.000Z",
+  "messages": [
+    { "id": "m1", "timestamp": "2026-12-20T10:00:00.000Z", "type": "user", "content": "Why does the retry test fail?" },
+    { "id": "m2", "timestamp": "2026-12-20T10:00:20.000Z", "type": "gemini", "content": "Let me read the test.", "model": "gemini-2.5-pro",
+      "thoughts": [{ "subject": "Plan", "description": "Read the test first.", "timestamp": "2026-12-20T10:00:10.000Z" }],
+      "tokens": { "input": 12000, "output": 300, "cached": 8000, "thoughts": 200, "tool": 0, "total": 12500 },
+      "toolCalls": [{ "id": "c1", "name": "read_file", "args": { "absolute_path": "/work/repo/src/retry.test.ts" }, "status": "success", "timestamp": "2026-12-20T10:00:21.000Z" }] },
+    { "id": "m3", "timestamp": "2026-12-20T10:01:00.000Z", "type": "gemini", "content": "The test waits 50 ms but the backoff starts at 100 ms. I'll fix the wait.", "model": "gemini-2.5-pro",
+      "tokens": { "input": 13000, "output": 400, "cached": 12000, "thoughts": 100, "tool": 0, "total": 13500 },
+      "toolCalls": [{ "id": "c2", "name": "replace", "args": { "file_path": "/work/repo/src/retry.test.ts", "old_string": "50", "new_string": "100" }, "status": "success", "timestamp": "2026-12-20T10:01:01.000Z" }] },
+    { "id": "m4", "timestamp": "2026-12-20T10:02:00.000Z", "type": "info", "content": "Tool output truncated." },
+    { "id": "m5", "timestamp": "2026-12-20T10:03:00.000Z", "type": "user", "content": "Run the tests." },
+    { "id": "m6", "timestamp": "2026-12-20T10:03:30.000Z", "type": "gemini", "content": "All tests pass.", "model": "gemini-2.5-pro",
+      "tokens": { "input": 14000, "output": 100, "cached": 13000, "thoughts": 0, "tool": 0, "total": 14100 },
+      "toolCalls": [{ "id": "c3", "name": "run_shell_command", "args": { "command": "npm test" }, "status": "success", "timestamp": "2026-12-20T10:03:31.000Z" }] },
+    { "id": "m7", "timestamp": "2026-12-20T10:03:50.000Z", "type": "error", "content": "Quota warning from the API." }
+  ]
+}

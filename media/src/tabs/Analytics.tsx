@@ -34,7 +34,7 @@ import { computeBreakdown, sumBreakdown, sharePct } from '../sessionTiming'
 
 // ── Agents: side-by-side comparison ─────────────────────────────────────────
 
-const BREAKDOWN_SOURCES = ['copilot', 'claude_code', 'codex', 'opencode', 'cursor', 'antigravity'] as const
+const BREAKDOWN_SOURCES = ['copilot', 'claude_code', 'codex', 'opencode', 'cursor', 'antigravity', 'gemini', 'cline'] as const
 
 /** One column per agent with traces in view, one row per measure, so agents read across a row
  *  instead of between cards. Cursor CLI records no token counts at all (Antigravity none without

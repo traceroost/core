@@ -107,6 +107,8 @@ function agentLabel(source: string): string {
   if (source === 'opencode') return 'OpenCode'
   if (source === 'cursor') return 'Cursor'
   if (source === 'antigravity') return 'Antigravity'
+  if (source === 'gemini') return 'Gemini CLI'
+  if (source === 'cline') return 'Cline'
   return 'Copilot'
 }
 

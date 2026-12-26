@@ -1258,6 +1258,8 @@ const AGENT_FILTER_OPTIONS: Array<{ value: AgentFilter; label: string; color: st
   { value: 'opencode',   label: 'OpenCode', color: getAgentColorVar('opencode') },
   { value: 'cursor',     label: 'Cursor',   color: getAgentColorVar('cursor') },
   { value: 'antigravity', label: 'Antigravity', color: getAgentColorVar('antigravity') },
+  { value: 'gemini',     label: 'Gemini CLI', color: getAgentColorVar('gemini') },
+  { value: 'cline',      label: 'Cline',    color: getAgentColorVar('cline') },
 ]
 
 // `YYYY-MM-DD` date input value + an optional `HH:MM` time input value <-> unix ms, treating both

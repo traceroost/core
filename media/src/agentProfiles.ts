@@ -28,7 +28,7 @@ export interface AgentThresholdProfile {
 
 export type AgentThresholdProfiles = Record<AgentSource, AgentThresholdProfile>
 
-export const AGENT_ORDER: AgentSource[] = ['copilot', 'claude_code', 'codex', 'opencode', 'cursor', 'antigravity']
+export const AGENT_ORDER: AgentSource[] = ['copilot', 'claude_code', 'codex', 'opencode', 'cursor', 'antigravity', 'gemini', 'cline']
 
 export const DEFAULT_AGENT_PROFILES: AgentThresholdProfiles = {
   claude_code: {
@@ -117,6 +117,33 @@ export const DEFAULT_AGENT_PROFILES: AgentThresholdProfiles = {
     consecutiveErrorAlert: 4,
     activeMinutesAlert: 30,
   },
+  // Placeholders, not calibrated (no real session data yet) — mirror automationEngine.ts.
+  gemini: {
+    source: 'gemini',
+    label: 'Gemini CLI',
+    shortLabel: 'GM',
+    contextWindowTokens: 1000000,
+    turnNudge: 80,
+    turnAlert: 150,
+    identicalRepeatNudge: 3,
+    identicalRepeatAlert: 4,
+    consecutiveErrorNudge: 3,
+    consecutiveErrorAlert: 4,
+    activeMinutesAlert: 30,
+  },
+  cline: {
+    source: 'cline',
+    label: 'Cline',
+    shortLabel: 'CL',
+    contextWindowTokens: 200000,
+    turnNudge: 80,
+    turnAlert: 150,
+    identicalRepeatNudge: 3,
+    identicalRepeatAlert: 4,
+    consecutiveErrorNudge: 3,
+    consecutiveErrorAlert: 4,
+    activeMinutesAlert: 30,
+  },
 }
 
 export const AGENT_PROFILE_FIELD_META: Record<AgentProfileMetric, { label: string; unit: string; min: number; max: number; step: number }> = {
@@ -138,6 +165,8 @@ function cloneDefaultProfiles(): AgentThresholdProfiles {
     opencode: { ...DEFAULT_AGENT_PROFILES.opencode },
     cursor: { ...DEFAULT_AGENT_PROFILES.cursor },
     antigravity: { ...DEFAULT_AGENT_PROFILES.antigravity },
+    gemini: { ...DEFAULT_AGENT_PROFILES.gemini },
+    cline: { ...DEFAULT_AGENT_PROFILES.cline },
   }
 }
 

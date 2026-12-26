@@ -1,0 +1,11 @@
+{
+ "files_in_context": [],
+ "model_usage": [
+  {
+   "ts": 1766700000500,
+   "model_id": "claude-sonnet-4-5",
+   "model_provider_id": "anthropic",
+   "mode": "act"
+  }
+ ]
+}

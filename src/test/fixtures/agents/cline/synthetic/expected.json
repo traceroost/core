@@ -1,0 +1,10 @@
+{
+  "traces": 2,
+  "turns": 5,
+  "inputTokens": 52420,
+  "outputTokens": 880,
+  "cacheReadTokens": 41000,
+  "cacheCreateTokens": 11400,
+  "toolCalls": 4,
+  "costUsd": 0.06831
+}

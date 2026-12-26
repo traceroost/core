@@ -12,7 +12,7 @@
 
 **Are you flying blind with your AI coding agents?** If you aren't collecting telemetry from them, you are. TraceRoost is local monitoring and observability for agentic AI coding tools: it shows what's actually happening inside each run, and what to tune to get the same work done faster and for less. It keeps your traces on your machine and uploads nothing unless you link it to [TraceRoost Cloud](#for-teams-traceroost-cloud).
 
-TraceRoost supports **Claude Code, Codex, GitHub Copilot, OpenCode, Cursor CLI, and Antigravity CLI** (best effort). It receives **OpenTelemetry traces** from Claude Code, Codex, and GitHub Copilot in real time, giving you span timing, time-to-first-token, per-tool latency, and file diffs. It also reads the **local log files** each agent writes automatically (including OpenCode's **SQLite database**, Cursor CLI's transcript files and Antigravity's transcripts and per-conversation databases) as a zero-config fallback that backfills history from before you set anything up. Both sources appear in one dashboard; OTel takes precedence when available.
+TraceRoost supports **Claude Code, Codex, GitHub Copilot, OpenCode, Cursor CLI**, and, as best effort, **Antigravity CLI, Gemini CLI and Cline**. It receives **OpenTelemetry traces** from Claude Code, Codex, and GitHub Copilot in real time, giving you span timing, time-to-first-token, per-tool latency, and file diffs. It also reads the **local log files** each agent writes automatically (including OpenCode's **SQLite database**, Cursor CLI's transcript files and Antigravity's transcripts and per-conversation databases) as a zero-config fallback that backfills history from before you set anything up. Both sources appear in one dashboard; OTel takes precedence when available.
 
 Two things it does that a usage dashboard doesn't:
 
@@ -52,6 +52,7 @@ Manage it later with `traceroost service status`, `service stop`, `service unins
     - [OpenCode](#opencode)
     - [Cursor CLI](#cursor-cli)
     - [Antigravity CLI](#antigravity-cli)
+    - [Gemini CLI and Cline](#gemini-cli-and-cline)
 - [Cost Estimation](#cost-estimation)
 - [Exporting and Importing Trace Data](#exporting-and-importing-trace-data)
   - [Export](#export)
@@ -120,7 +121,7 @@ See [Manual Configuration](#manual-configuration) for the specific settings each
 
 ### Log file ingestion (fallback source, VS Code-family IDEs and native process only)
 
-TraceRoost also reads the local log files that Claude Code, Codex, GitHub Copilot (Copilot CLI and Copilot Chat), OpenCode, Cursor CLI and Antigravity CLI write automatically to your home directory. This requires no configuration and backfills trace history that predates OTel setup. Log-sourced traces show a **Log** badge. **Not available in Docker mode:** the container cannot access host log directories without explicit volume mounts for every agent path.
+TraceRoost also reads the local log files that Claude Code, Codex, GitHub Copilot (Copilot CLI and Copilot Chat), OpenCode, Cursor CLI, Antigravity CLI, Gemini CLI and Cline write automatically to your home directory. This requires no configuration and backfills trace history that predates OTel setup. Log-sourced traces show a **Log** badge. **Not available in Docker mode:** the container cannot access host log directories without explicit volume mounts for every agent path.
 
 | Agent | Log file location (Mac/Linux) | Windows |
 | --- | --- | --- |
@@ -131,6 +132,8 @@ TraceRoost also reads the local log files that Claude Code, Codex, GitHub Copilo
 | **OpenCode** | `~/.local/share/opencode/opencode.db` (SQLite) | `%APPDATA%\opencode\opencode.db` |
 | **Cursor CLI** (`cursor-agent`) | `~/.cursor/projects/<workspace>/agent-transcripts/<session>/<session>.jsonl` | `%APPDATA%\Cursor\projects\...` (unconfirmed) |
 | **Antigravity CLI** (`agy`, best effort) | `~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript.jsonl`, `~/.gemini/antigravity-cli/conversations/<conversation>.db` (SQLite), `history.jsonl` | `%USERPROFILE%\.gemini\antigravity-cli\...` (unconfirmed) |
+| **Gemini CLI** (best effort) | `~/.gemini/tmp/<project hash>/chats/session-*.json` | `%USERPROFILE%\.gemini\tmp\...` (unconfirmed) |
+| **Cline** (best effort) | `<IDE>/User/globalStorage/saoudrizwan.claude-dev/tasks/<task>/ui_messages.json` (in every VS Code-family IDE), and `~/.cline/data/tasks/` for Cline's CLI | `%APPDATA%\<IDE>\User\globalStorage\saoudrizwan.claude-dev\tasks\...` |
 | **Claude Code plan limits** | `~/.claude.json` (only `oauthAccount.accountUuid` and `cachedUsageUtilization` are read; the file's email and project history are not read or stored) | `%USERPROFILE%\.claude.json` |
 
 Copilot Chat traces are scanned across all installed VS Code-family IDEs automatically: VS Code, VS Code Insiders, Cursor, Windsurf, VSCodium, Trae, and Kiro. (That's Cursor *the IDE's* built-in Copilot Chat scanning, unrelated to the standalone Cursor CLI agent above, which TraceRoost ingests directly.)
@@ -157,13 +160,15 @@ How much testing stands behind each agent, and the newest version a real capture
 | OpenCode | SQLite database | Fixture-tested | none yet |
 | Cursor CLI | log files | Fixture-tested | none yet |
 | Antigravity | log files, SQLite database | Best effort | none yet |
+| Gemini CLI | log files | Best effort | none yet |
+| Cline | log files | Best effort | none yet |
 <!-- support-matrix:end -->
 
 - **Verified:** the real agent runs in CI on every release and nightly, and each release gets a committed fixture. A confirmed format break gets a patch release within 2 working days.
 - **Fixture-tested:** committed fixtures and contract tests, and a headless CI run where the agent has one. Breaks are fixed as soon as practical.
 - **Best effort:** fixtures captured by hand; checked when a release is noticed. Breaks are fixed as soon as practical. Antigravity is the exception: no real capture exists yet, so it is built from third-party evidence and synthetic fixtures (see [Antigravity CLI](#antigravity-cli)).
 
-When an agent release changes what TraceRoost reads, Settings → **Agents** and a banner on the Traces tab say so for that agent and version, and `traceroost doctor` exits non-zero. **Report this** opens a GitHub issue with only names, counts and key/value-type structure. You see the whole body first, and nothing is sent unless you file it. A new agent is added at *Fixture-tested* or better; Antigravity, added at *Best effort* before any real capture, is the one exception.
+When an agent release changes what TraceRoost reads, Settings → **Agents** and a banner on the Traces tab say so for that agent and version, and `traceroost doctor` exits non-zero. **Report this** opens a GitHub issue with only names, counts and key/value-type structure. You see the whole body first, and nothing is sent unless you file it. A new agent is added at *Fixture-tested* or better; Antigravity, Gemini CLI and Cline, added at *Best effort* before any real capture, are the exceptions.
 
 ### What each agent gives you, source by source
 
@@ -241,6 +246,15 @@ Not available, confirmed by direct inspection rather than assumed: **token/usage
 Each prompt is one trace, keyed by its step index in the conversation. Available: prompt (agy's injected `<USER_REQUEST>`/`<ADDITIONAL_METADATA>` envelope removed), timestamps per step, workspace, tool calls with their arguments and the files they read or edited, and (when the conversation's database exists) uncached input, output (thinking included) and cache-read tokens per model call, and the model (the effort the user picked, e.g. `gemini-3.7-flash-high`, is priced at its model's rate).
 
 Not available: tool results, exit codes and errors (agy doesn't store them in plain text), per-call durations or time-to-first-token, a separate thinking-token count, cache-write tokens, and the agy version (only a schema fingerprint of the database). Without the conversation's database (an older `.pb`-only conversation, or one whose database hasn't been written yet), a trace has no token counts and its cost shows as unknown, not $0. There is no OTel path: agy has no native exporter yet ([google-antigravity/antigravity-cli#366](https://github.com/google-antigravity/antigravity-cli/issues/366)), so Antigravity traces always carry a **Log** badge. Antigravity reads `AGENTS.md`, which the Advisor's suggestions apply to; it also reads a legacy `GEMINI.md`, which TraceRoost doesn't check or write.
+
+#### Gemini CLI and Cline
+
+**Best effort.** Both readers are built from each agent's own source code and synthetic fixtures; no real capture has been checked yet.
+
+- **Gemini CLI** saves each session as `~/.gemini/tmp/<project hash>/chats/session-*.json`. TraceRoost makes one trace per prompt, with the model, token counts (cached input counted as cache reads, thinking as output), tool calls and errors. The file names no folder, only a hash of it, so the repo is found by matching that hash against the folders above the files the agent touched; a session that touched no file has no repo.
+- **Cline** saves each task under its extension storage (or `~/.cline/data/tasks/` for its CLI). TraceRoost makes one trace per prompt, with token counts including cache writes and reads, tool calls, commands and errors. The model comes from the task's `task_metadata.json` and the repo from the working directory Cline puts in its first request; file paths are made absolute against it.
+
+To confirm with a real capture: Gemini CLI's message shapes across versions, Cline's tool names, and both on Windows. Neither sends OTel, so their traces always carry a **Log** badge. TraceRoost Cloud shows them as **Other** until it adds them, and the Advisor doesn't yet write their instruction files (`GEMINI.md`, `.clinerules`).
 
 ## Cost Estimation
 
@@ -869,6 +883,8 @@ When **Write prompts file** is enabled for an automation rule, each trigger appe
 | OpenCode | `traceroost-prompts-opencode.md` |
 | Cursor CLI | `traceroost-prompts-cursor.md` |
 | Antigravity | `traceroost-prompts-antigravity.md` |
+| Gemini CLI | `traceroost-prompts-gemini.md` |
+| Cline | `traceroost-prompts-cline.md` |
 
 In the VS Code extension, files are written to the workspace root. The standalone server (`npx`, the background service, Docker) writes them to its data directory: `~/.traceroost` unless you set `DATA_DIR` / `--data-dir` (in Docker, `/data`).
 
@@ -910,7 +926,7 @@ The **full** edition (see [Editions](#editions)) adds `TraceRoost: Link This Mac
 | ------- | ------- | ----------- |
 | `traceRoost.otlpPort` | `4318` | Local port for the OTLP trace receiver (1024–65535) |
 | `traceRoost.enableOtelIngestion` | `true` | Accept incoming OTel span data. The OTLP server keeps listening on `traceRoost.otlpPort` regardless; disabling this silently drops received payloads without storing them. |
-| `traceRoost.enableLogIngestion` | `true` | Read local log files and databases from Claude Code, Codex, Copilot CLI, Copilot Chat, OpenCode, Cursor CLI, and Antigravity CLI. Disable if you only want OTel data. |
+| `traceRoost.enableLogIngestion` | `true` | Read local log files and databases from Claude Code, Codex, Copilot CLI, Copilot Chat, OpenCode, Cursor CLI, Antigravity CLI, Gemini CLI and Cline. Disable if you only want OTel data. |
 | `traceRoost.autoConfigureAgents` | `true` | Offer to set up Claude Code, Codex, and Copilot (asked once; see [Manual Configuration](#manual-configuration)), and once you say yes, keep TraceRoost's port in their OTel settings current each time it starts (a setting you removed stays removed). Disabling leaves your agents' configuration untouched on startup; run `TraceRoost: Set Up Agents…` (or use **Set up agents** in the dashboard's ⚙ Settings panel) for a one-off apply, or configure OTel manually (see [Manual Configuration](#manual-configuration)). Without OTel, Codex and Copilot CLI traces have little to show: their log files carry only aggregate totals, no per-turn tool calls or responses. |
 | `traceRoost.showPlanLimits` | `false` | Show plan-limit readings (Analytics › Cost, the Traces Limit column, Advisor limit points, plan-limit alerts and the sidebar card). Off by default because the readings are approximate. |
 | `traceRoost.enableMcpServer` | `true` | Start the TraceRoost MCP server so Claude Code and other MCP-compatible agents can query your trace history. |

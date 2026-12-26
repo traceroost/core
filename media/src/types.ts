@@ -107,7 +107,7 @@ export interface ActionLogEntry {
 export interface SessionSummaryCard {
   sessionId: string
   traceId: string
-  source: 'copilot' | 'claude_code' | 'codex' | 'opencode' | 'cursor' | 'antigravity'
+  source: 'copilot' | 'claude_code' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'gemini' | 'cline'
   dataSource: 'otel' | 'log'
   initiator?: 'user' | 'agent' | 'api'
   conversationId?: string
@@ -281,7 +281,7 @@ export interface SearchQuery {
   offset?: number
 }
 
-export type AgentFilter = 'all' | 'copilot' | 'claude_code' | 'codex' | 'opencode' | 'cursor' | 'antigravity'
+export type AgentFilter = 'all' | 'copilot' | 'claude_code' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'gemini' | 'cline'
 // One of media/src/language.ts's LANGUAGE_IDS, or 'all'. Matches a session whose primary OR
 // secondary language is that id (see matchesLanguageFilter in state.ts).
 export type LanguageFilter = 'all' | SessionLanguage

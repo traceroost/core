@@ -89,6 +89,7 @@ export function toWireAgent(source: string): WireAgent {
     case 'opencode':    return 'opencode'
     case 'cursor':      return 'cursor'
     case 'antigravity': return 'antigravity'
+    // Gemini CLI and Cline have no wire id yet: Cloud shows them as Other until it adds them.
     default:            return 'other'
   }
 }

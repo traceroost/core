@@ -7,7 +7,7 @@ import type { CaptureGap } from '../captureGaps'
 export interface SessionSummaryCard {
   sessionId: string
   traceId: string
-  source: 'copilot' | 'claude_code' | 'codex' | 'opencode' | 'cursor' | 'antigravity'
+  source: 'copilot' | 'claude_code' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'gemini' | 'cline'
   dataSource: 'otel' | 'log'
   initiator?: 'user' | 'agent' | 'api'
   conversationId?: string

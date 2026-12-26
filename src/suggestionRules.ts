@@ -13,7 +13,7 @@ export type SuggestionCategory = 'context' | 'behavior' | 'prompting'
 // AGENTS.md (and a legacy GEMINI.md TraceRoost doesn't write). Antigravity is in every rule below:
 // each reads only card fields its log reader fills — file paths from tool arguments, tool counts,
 // prompts, LLM-call counts, loop signals from the tool timeline — none needs OTel or CLAUDE.md.
-export type TargetAgent = 'claude_code' | 'copilot' | 'codex' | 'opencode' | 'cursor' | 'antigravity'
+export type TargetAgent = 'claude_code' | 'copilot' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'gemini' | 'cline'
 
 export interface SuggestionCard {
   id: string

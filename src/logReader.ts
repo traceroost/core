@@ -68,10 +68,13 @@ import { deriveSessionLanguage } from './language'
 import { computeEditStats } from './editStats'
 import { segmentClaudeTurns, type ClaudeTurnSpan } from './claudeTurns'
 import { listingTimeline, traceSkills, type SkillScope } from './claudeSkills'
-import { traceKey, derivedTraceKey, SOURCE_RANK_FULL_TRANSCRIPT, SOURCE_RANK_PARTIAL } from './traceIdentity'
+import { traceKey, derivedTraceKey, sourceRankOf, SOURCE_RANK_FULL_TRANSCRIPT, SOURCE_RANK_PARTIAL } from './traceIdentity'
 import { observeAntigravity, observeOpenCodeDb, observeRecords, type FileObservation } from './adapters/classify'
 import { decodeExecutor, decodeGeneration, executorModelFor, resolveModel, type AntigravityExecutor, type AntigravityUsage } from './adapters/antigravity/proto'
 import { ANTIGRAVITY_STEP_USER_INPUT } from './adapters/antigravity/known'
+import { parseGeminiSession, geminiWorkspace } from './agentLogs/geminiCli'
+import { parseClineTask, clineModels } from './agentLogs/cline'
+import type { ParsedTurn } from './agentLogs/turn'
 import { readOpenCodeDb, type OpenCodeCall, type OpenCodeMessage, type OpenCodeSession } from './openCodeDb'
 
 // ── Cross-platform home resolution ────────────────────────────────────────────
@@ -210,6 +213,52 @@ function antigravityCliRoots(): string[] {
   const envVal = process.env['ANTIGRAVITY_CLI_DIR']
   if (envVal) return envVal.split(',').map(p => p.trim()).filter(Boolean).filter(isDir)
   return [path.join(homeDir(), '.gemini', 'antigravity-cli')].filter(isDir)
+}
+
+const isDir = (d: string): boolean => { try { return fs.statSync(d).isDirectory() } catch { return false } }
+
+/** Gemini CLI's per-project folders: `~/.gemini/tmp/` (src/agentLogs/geminiCli.ts). */
+function geminiTmpDirs(): string[] {
+  return [path.join(homeDir(), '.gemini', 'tmp')].filter(isDir)
+}
+
+/** Every `<tmp>/<project hash>/chats/session-*.json`. */
+function collectGeminiSessionFiles(): string[] {
+  const out: string[] = []
+  for (const tmp of geminiTmpDirs()) {
+    let projects: string[]
+    try { projects = fs.readdirSync(tmp) } catch { continue }
+    for (const p of projects) {
+      const chats = path.join(tmp, p, 'chats')
+      let names: string[]
+      try { names = fs.readdirSync(chats) } catch { continue }
+      for (const n of names) if (n.startsWith('session-') && n.endsWith('.json')) out.push(path.join(chats, n))
+    }
+  }
+  return out
+}
+
+/** Cline's task folders: the VS Code extension's, in every VS Code-family IDE's globalStorage,
+ *  and Cline CLI's `~/.cline/data/tasks` (src/agentLogs/cline.ts). */
+function clineTaskDirs(): string[] {
+  return [
+    ...vscodeFamilyGlobalStorageRoots().map(r => path.join(r, 'saoudrizwan.claude-dev', 'tasks')),
+    path.join(homeDir(), '.cline', 'data', 'tasks'),
+  ].filter(isDir)
+}
+
+/** Every `<tasks>/<task id>/ui_messages.json`. */
+function collectClineTaskFiles(): string[] {
+  const out: string[] = []
+  for (const dir of clineTaskDirs()) {
+    let ids: string[]
+    try { ids = fs.readdirSync(dir) } catch { continue }
+    for (const id of ids) {
+      const f = path.join(dir, id, 'ui_messages.json')
+      if (fs.existsSync(f)) out.push(f)
+    }
+  }
+  return out
 }
 
 /** One Antigravity CLI conversation: its brain transcript and/or its SQLite database. */
@@ -689,6 +738,14 @@ export class LogReader {
       if (st) entries.push({ filePath: st.unit, mtimeMs: st.mtimeMs, agentKey: 'antigravity' })
     }
 
+    // Gemini CLI and Cline: one JSON document per session / task, rewritten as it grows.
+    for (const filePath of collectGeminiSessionFiles()) {
+      try { entries.push({ filePath, mtimeMs: fs.statSync(filePath).mtimeMs, agentKey: 'gemini' }) } catch { /* skip */ }
+    }
+    for (const filePath of collectClineTaskFiles()) {
+      try { entries.push({ filePath, mtimeMs: fs.statSync(filePath).mtimeMs, agentKey: 'cline' }) } catch { /* skip */ }
+    }
+
     const min = opts.minMtimeMs
     if (min !== undefined && min > 0) return entries.filter(e => e.mtimeMs >= min)
 
@@ -724,6 +781,8 @@ export class LogReader {
         const c = antigravityConversationOf(filePath)
         return c ? this._processAntigravity(c) : []
       }
+      case 'gemini':              return this._processFileMulti(filePath, () => this._parseGeminiFile(filePath))
+      case 'cline':               return this._processFileMulti(filePath, () => this._parseClineFile(filePath))
       default:                    return []
     }
   }
@@ -739,6 +798,8 @@ export class LogReader {
       ...openCodeDataDirs(),
       ...cursorAgentProjectsDirs(),
       ...antigravityCliRoots(),
+      ...geminiTmpDirs(),
+      ...clineTaskDirs(),
     ]
   }
 
@@ -755,6 +816,8 @@ export class LogReader {
       ...this._scanOpenCode(),
       ...this._scanCursor(),
       ...this._scanAntigravity(),
+      ...this._scanGemini(),
+      ...this._scanCline(),
     ]
   }
 
@@ -2351,6 +2414,47 @@ export class LogReader {
     })
   }
 
+  // ── Gemini CLI and Cline (best effort) ───────────────────────────────────────
+
+  private _scanGemini(): LogSessionResult[] {
+    const results: LogSessionResult[] = []
+    for (const filePath of collectGeminiSessionFiles()) results.push(...this._processFileMulti(filePath, () => this._parseGeminiFile(filePath)))
+    return results
+  }
+
+  private _scanCline(): LogSessionResult[] {
+    const results: LogSessionResult[] = []
+    for (const filePath of collectClineTaskFiles()) results.push(...this._processFileMulti(filePath, () => this._parseClineFile(filePath)))
+    return results
+  }
+
+  /** One Gemini CLI session file, one result per prompt (src/agentLogs/geminiCli.ts). */
+  private _parseGeminiFile(filePath: string): LogSessionResult[] {
+    const data = this._readJsonFile(filePath)
+    if (!data) return []
+    const messages = Array.isArray(data['messages']) ? data['messages'] as unknown[] : []
+    this._observe(filePath, 'gemini', () => messages)
+    const parsed = parseGeminiSession(data, path.basename(filePath, '.json'))
+    if (!parsed) return []
+    const workspace = geminiWorkspace(parsed.projectHash, parsed.paths)
+    return parsed.turns.map(t => ({ workspace, card: turnCard('gemini', parsed.sessionId, t, workspace, 'gemini-cli') }))
+  }
+
+  /** One Cline task, one result per prompt (src/agentLogs/cline.ts). The model comes from the
+   *  task's task_metadata.json beside it, when there. */
+  private _parseClineFile(filePath: string): LogSessionResult[] {
+    const data = this._readJsonFile(filePath) as unknown
+    if (!data) return []
+    const messages = Array.isArray(data) ? data : []
+    this._observe(filePath, 'cline', () => messages)
+    const taskId = path.basename(path.dirname(filePath))
+    let metadata: Record<string, unknown> | null = null
+    try { metadata = JSON.parse(fs.readFileSync(path.join(path.dirname(filePath), 'task_metadata.json'), 'utf-8')) as Record<string, unknown> } catch { /* none */ }
+    const parsed = parseClineTask(messages, taskId, clineModels(metadata))
+    if (!parsed) return []
+    return parsed.turns.map(t => ({ workspace: parsed.workspace, card: turnCard('cline', taskId, t, parsed.workspace, 'cline') }))
+  }
+
   // ── Antigravity CLI (agy) ─────────────────────────────────────────────────────
   // Best-effort, from third-party evidence (see src/adapters/antigravity/known.ts, README →
   // Antigravity). One conversation = brain/<id>/.system_generated/logs/transcript.jsonl (steps:
@@ -3139,7 +3243,7 @@ function captureGapsField(gaps: CaptureGap[]): { captureGaps?: CaptureGap[] } {
 
 function _buildCard(
   sessionId: string,
-  source: 'claude_code' | 'codex' | 'copilot' | 'opencode' | 'cursor' | 'antigravity',
+  source: 'claude_code' | 'codex' | 'copilot' | 'opencode' | 'cursor' | 'antigravity' | 'gemini' | 'cline',
   model: string,
   firstTimestamp: string,
   lastTimestamp: string,
@@ -3191,6 +3295,23 @@ function _buildCard(
     ...deriveSessionLanguage({ filesRead: [...acc.filesRead], filesChanged: [...acc.filesChanged], filesWritten: [...acc.filesWritten] }),
     ...computeEditStats({ filesChanged: [...acc.filesChanged], timeline: acc.timeline }),
   }
+}
+
+/** A card for one turn a src/agentLogs/ reader parsed. A turn with no model or no token counts
+ *  reads as unknown cost (~$?), not $0. */
+function turnCard(agent: 'gemini' | 'cline', conversationId: string, t: ParsedTurn, workspace: string, placeholderModel: string): SessionSummaryCard {
+  const card = _buildCard(derivedTraceKey(agent, conversationId, t.opening), agent, t.model || placeholderModel,
+    new Date(t.startMs).toISOString(), new Date(Math.max(t.startMs, t.endMs)).toISOString(), {
+      totalInput: t.input, totalOutput: t.output, totalCacheRead: t.cacheRead, totalCacheCreate: t.cacheCreate,
+      peakContextPerTurn: t.peakContext, turns: Math.max(1, t.llmCalls), totalToolCalls: t.totalToolCalls, toolCounts: t.toolCounts,
+      filesRead: t.filesRead, filesChanged: t.filesChanged, filesWritten: t.filesWritten, filesSearched: t.filesSearched,
+      userRequest: t.userRequest, timeline: t.timeline, initiator: 'user',
+    }, workspace, t.models.length > 0 ? t.models : undefined)
+  card.errors = t.errors
+  card.conversationId = conversationId
+  card.derived = true
+  card.sourceRank = sourceRankOf(card)
+  return card
 }
 
 // ── Antigravity helpers ───────────────────────────────────────────────────────
