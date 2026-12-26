@@ -6,6 +6,7 @@ import { DatabaseWriter } from './database/writer'
 import { summarizeSpans } from './spanSummarizer'
 import type { SessionSummaryCard, TimelineEntry } from './summarizers/summarizerTypes'
 import { sourceRankOf, type SourceExtent } from './traceIdentity'
+import type { ConversationMatch } from './conversationSearch'
 
 export type { DailyStatRow, LifetimeStats, SearchQuery, BurnRate, Projection, TraceSendStats }
 
@@ -205,6 +206,10 @@ export class SessionRepository {
   }
 
   /** Burn rate for an active session. Returns null if < 2 LLM entries with timestamps. */
+  searchConversationText(query: unknown): ConversationMatch[] {
+    return this.reader.searchConversationText(query)
+  }
+
   queryBurnRate(sessionId: string): { burnRate: BurnRate; projection: Projection | null } | null {
     return this.reader.queryBurnRate(sessionId)
   }

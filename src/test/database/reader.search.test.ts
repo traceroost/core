@@ -409,3 +409,45 @@ suite('DatabaseReader.searchSessions — untrusted input', () => {
     db.close()
   })
 })
+
+suite('DatabaseReader.searchConversationText — whole conversations', () => {
+  const step = (spanId: string, extra: Record<string, unknown>) =>
+    ({ type: 'tool', spanId, label: 'Bash', durationMs: 50, isError: false, timestamp: '', ...extra }) as unknown as SessionSummaryCard['timeline'][number]
+
+  test('finds a trace by a reply, a tool input or a tool result, newest first', async () => {
+    const db = await openDb()
+    await seedDb(db, [
+      makeCard({ sessionId: 'reply', startTime: '2024-06-01T10:00:00.000Z', timeline: [step('r1', { responseText: 'The flaky Retry-After header is the cause.' })] }),
+      makeCard({ sessionId: 'input', startTime: '2024-06-01T11:00:00.000Z', timeline: [step('i1', { toolInput: 'grep -rn retry-after src/' })] }),
+      makeCard({ sessionId: 'none', startTime: '2024-06-01T12:00:00.000Z', timeline: [step('n1', { responseText: 'Nothing related.' })] }),
+    ])
+    const reader = new DatabaseReader(db, makeStorageUri())
+    const matches = reader.searchConversationText('Retry-After')
+    assert.deepStrictEqual(matches.map(m => [m.sessionId, m.kind]), [['input', 'tool input'], ['reply', 'reply']])
+    assert.ok(matches[1].snippet.includes('Retry-After'))
+    db.close()
+  })
+
+  test('the prompt counts, and comes before the steps', async () => {
+    const db = await openDb()
+    await seedDb(db, [makeCard({ sessionId: 'p', userRequest: 'fix the webhook retry', timeline: [step('p1', { responseText: 'webhook retry fixed' })] })])
+    const reader = new DatabaseReader(db, makeStorageUri())
+    assert.deepStrictEqual(reader.searchConversationText('WEBHOOK RETRY').map(m => m.kind), ['prompt'])
+    db.close()
+  })
+
+  test('a rewritten trace replaces its text, and short or wildcard queries match nothing extra', async () => {
+    const db = await openDb()
+    const w = new DatabaseWriter(db, makeStorageUri(), () => {})
+    w.enqueue(makeCard({ sessionId: 's', timeline: [step('a', { responseText: 'old answer about caching' })] }), 'ws')
+    await w.drain()
+    w.enqueue(makeCard({ sessionId: 's', turns: 4, timeline: [step('b', { responseText: 'new answer about queues' })] }), 'ws')
+    await w.drain()
+    const reader = new DatabaseReader(db, makeStorageUri())
+    assert.deepStrictEqual(reader.searchConversationText('caching'), [])
+    assert.strictEqual(reader.searchConversationText('queues').length, 1)
+    assert.deepStrictEqual(reader.searchConversationText('qu'), [])
+    assert.deepStrictEqual(reader.searchConversationText('%%%'), [])
+    db.close()
+  })
+})

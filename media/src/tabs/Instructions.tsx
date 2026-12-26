@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'preact/hooks'
+import type { McpServerRef } from '../mcpUsage'
 import { signal, computed } from '@preact/signals'
 import {
   currentWorkspace, filteredSessions, showTraces, vscode,
@@ -50,14 +51,41 @@ interface AppliedRecord {
 // All keyed by workspace: the standalone dashboard shows every repo's suggestions at once, and the
 // same suggestion id (behavior:high_turns, …) can be applied in one repo and pending in another.
 
-interface WorkspaceFiles { files: InstructionFile[]; missing: boolean; cloudStorage?: boolean }
+interface WorkspaceFiles { files: InstructionFile[]; missing: boolean; cloudStorage?: boolean; mcpServers?: McpServerRef[] }
 export const instructionFilesByWorkspace = signal<Record<string, WorkspaceFiles>>({})
+/** The MCP servers each answered repo has set up (names and scope only), for the Advisor. */
+export const mcpServersByWorkspace = computed<Record<string, McpServerRef[] | undefined>>(() =>
+  Object.fromEntries(Object.entries(instructionFilesByWorkspace.value).map(([ws, f]) => [ws, f.mcpServers])))
 /** The open folder's instruction files (extension) — what the Advisor's cost-saving list reads. */
 export const instructionFiles = computed<InstructionFile[]>(() =>
   currentWorkspace.value === null ? [] : instructionFilesByWorkspace.value[currentWorkspace.value]?.files ?? [])
 /** Applied records for every workspace the host has answered for, each tagged with its workspace. */
 export const appliedSuggestions = signal<AppliedRecord[]>([])
 export const dismissedByWorkspace = signal<Record<string, Set<string>>>({})
+
+/** Applies the host can still undo exactly (src/instructionUndo.ts): the file goes back as it was,
+ *  or is deleted if Apply created it, as long as nothing has changed it since. Keyed workspace + id. */
+export interface RecentApply { id: string; workspace: string; appliedTo: string; until: number }
+export const recentApplies = signal<Record<string, RecentApply>>({})
+const applyKey = (workspace: string, id: string) => `${workspace}\u0000${id}`
+
+/** The host's `instructionApplied` reply. */
+export function receiveInstructionApplied(msg: Record<string, unknown>): void {
+  const { id, workspace, appliedTo, undoUntil } = msg
+  if (typeof id !== 'string' || typeof workspace !== 'string' || typeof undoUntil !== 'number') return
+  recentApplies.value = { ...recentApplies.value, [applyKey(workspace, id)]: { id, workspace, appliedTo: String(appliedTo ?? ''), until: undoUntil } }
+}
+
+export function undoableApply(workspace: string, id: string, nowMs = Date.now()): RecentApply | null {
+  const r = recentApplies.value[applyKey(workspace, id)]
+  return r && r.until > nowMs ? r : null
+}
+
+function forgetApply(workspace: string, id: string): void {
+  const next = { ...recentApplies.value }
+  delete next[applyKey(workspace, id)]
+  recentApplies.value = next
+}
 
 /** Stores an instructionFiles / appliedSuggestions / dismissedSuggestions reply under the workspace
  *  it names (both hosts include it; an older reply without one is taken as the open folder's). */
@@ -67,7 +95,10 @@ export function receiveInstructionMessage(msg: Record<string, unknown>): void {
     if (ws === null) return
     instructionFilesByWorkspace.value = {
       ...instructionFilesByWorkspace.value,
-      [ws]: { files: msg.files as InstructionFile[], missing: msg.missing === true, cloudStorage: msg.cloudStorage === true },
+      [ws]: {
+        files: msg.files as InstructionFile[], missing: msg.missing === true, cloudStorage: msg.cloudStorage === true,
+        mcpServers: Array.isArray(msg.mcpServers) ? (msg.mcpServers as McpServerRef[]).filter(m => m && typeof m.name === 'string') : undefined,
+      },
     }
   } else if (msg.type === 'appliedSuggestions' && Array.isArray(msg.records)) {
     const records = msg.records as AppliedRecord[]
@@ -420,8 +451,10 @@ function AppliedCard({
   onRemove,
   onViewBefore,
   onViewAfter,
+  canUndo = false,
 }: {
   record: AppliedRecord
+  canUndo?: boolean
   onRemove: (id: string) => void
   onViewBefore: (ids: Set<string>) => void
   onViewAfter: (ids: Set<string>) => void
@@ -496,8 +529,10 @@ function AppliedCard({
         <button
           onClick={() => onRemove(record.id)}
           style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:11px;padding:0;white-space:nowrap"
-          title="Remove from instruction file and move back to pending"
-        >Remove</button>
+          title={canUndo
+            ? `Put ${record.appliedTo} back exactly as it was before Apply, and move this back to pending`
+            : 'Remove from instruction file and move back to pending'}
+        >{canUndo ? 'Undo' : 'Remove'}</button>
       </div>
     </div>
   )
@@ -601,11 +636,28 @@ function WorkspaceSuggestions({ view, canApply, repoPill, show }: { view: Worksp
 
   function handleRemove(id: string) {
     appliedSuggestions.value = appliedSuggestions.value.filter(a => !(a.id === id && a.workspace === workspace))
+    forgetApply(workspace, id)
     if (vscode) vscode.postMessage({ type: 'removeInstructionSuggestion', id, workspace })
   }
 
+  // The newest apply in this repo that can still be undone, shown above its Recommendations.
+  const undoable = Object.values(recentApplies.value)
+    .filter(r => r.workspace === workspace && r.until > Date.now() && applied.some(a => a.id === r.id))
+    .sort((a, b) => b.until - a.until)[0]
+  const undoTitle = undoable ? applied.find(a => a.id === undoable.id)?.title : undefined
+
   return (
     <>
+      {show === 'pending' && undoable && (
+        <div data-undo-apply role="status" style="display:flex;align-items:center;gap:8px;padding:6px 10px;margin:0 0 8px;border:1px solid var(--border);border-radius:4px;font-size:12px">
+          <span style="flex:1;min-width:0">Added{undoTitle ? ` “${undoTitle}”` : ''} to {undoable.appliedTo}.</span>
+          <button
+            onClick={() => handleRemove(undoable.id)}
+            style="padding:2px 8px;font-size:var(--fs-xs);border-radius:3px;cursor:pointer;border:1px solid var(--border);background:transparent;color:var(--fg)"
+            title={`Put ${undoable.appliedTo} back exactly as it was before Apply`}
+          >Undo</button>
+        </div>
+      )}
       {show === 'pending' && pending.length > 0 && (
         <>
           {sectionLabel('Pending', pending.length)}
@@ -633,6 +685,7 @@ function WorkspaceSuggestions({ view, canApply, repoPill, show }: { view: Worksp
             <AppliedCard
               key={rec.id}
               record={rec}
+              canUndo={undoableApply(workspace, rec.id) !== null}
               onRemove={handleRemove}
               onViewBefore={viewTraces}
               onViewAfter={viewTraces}

@@ -96,6 +96,14 @@ export const sessionSortDir = signal<'asc' | 'desc'>('desc')
 // isolated conversation's first prompt) — null for callers with no single representative prompt
 // (e.g. instruction-suggestion evidence, which spans unrelated sessions).
 export const evidenceSessionIds = signal<Set<string> | null>(null)
+
+/** "Search whole conversations", beside the Prompt filter: the host also searches each trace's
+ *  replies, thinking, tool inputs and results (src/conversationSearch.ts) and answers with the
+ *  traces that match; those pass the Prompt filter too. See media/src/conversationSearch.ts. */
+export const conversationSearchOn = signal(false)
+export interface ConversationMatchView { sessionId: string; kind: string; snippet: string }
+/** The host's last answer, for the query text it answered (lower-cased, trimmed). */
+export const conversationMatches = signal<{ text: string; bySession: Map<string, ConversationMatchView> } | null>(null)
 export const evidenceSessionLabel = signal('from instruction suggestion')
 export const evidenceSessionPrompt = signal<string | null>(null)
 
@@ -354,7 +362,7 @@ export const activeTab = signal('sessions')
 // the header bell) with its current tab — here rather than in App.tsx so a tab (Alerts' "View
 // trace", an empty state's "Set up agents") can close or open them.
 export const configOpen = signal(false)
-export type AlertsPanelTab = 'active' | 'configure' | 'automation'
+export type AlertsPanelTab = 'active' | 'configure'
 export const alertsOpen = signal(false)
 export const alertsPanelTab = signal<AlertsPanelTab>('active')
 // The filter bar's "Filters (n)" popover (App.tsx's FiltersControl), and a field inside it to
@@ -850,11 +858,13 @@ function matchesTextAndInitiator(s: SessionSummaryCard): boolean {
     // (traceId, or sessionId for sources with no separate trace id) and the normalized
     // display hash shown/copied from the trace's expanded detail (formatTraceIdHash) —
     // copying either one from anywhere in the app should find the trace here.
+    const conv = conversationSearchOn.value ? conversationMatches.value : null
     if (text && !(
       (s.userRequest ?? '').toLowerCase().includes(text)
       || s.sessionId.toLowerCase().includes(text)
       || (s.traceId ?? '').toLowerCase().includes(text)
       || formatTraceIdHash(s.traceId || s.sessionId).includes(text)
+      || (conv !== null && conv.text === text && conv.bySession.has(s.sessionId))
     )) return false
   }
   const iFilter = initiatorFilter.value

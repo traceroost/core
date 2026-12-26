@@ -1,5 +1,4 @@
-import { useState } from 'preact/hooks'
-import { displaySessions } from '../state'
+import { signal } from '@preact/signals'
 import {
   getErrorHealth,
   getIdenticalToolRepeat,
@@ -13,9 +12,7 @@ import {
 import {
   AGENT_ORDER,
   getAgentProfiles,
-  resetAgentProfiles,
   resolveAgentProfile,
-  saveAgentProfiles,
   type AgentProfileMetric,
   type AgentSource,
   type AgentThresholdProfiles,
@@ -463,170 +460,106 @@ export function checkAutomations(sessions: SessionSummaryCard[]): AutomationTrig
 
 // ── UI ─────────────────────────────────────────────────────────────────────────
 
-export function Automation() {
-  const sessions = displaySessions.value
-  const [configs, setConfigs] = useState(getAutomationConfigs)
-  const [profiles, setProfiles] = useState(getAgentProfiles)
+/** Which automation each alert carries as its "send a correction prompt" option. An automation used
+ *  to be a tab of its own; it now sits on the alert that watches the same thing. */
+export const ALERT_AUTOMATION: Record<string, string> = {
+  context_window: 'context_compaction',
+  tool_loop:      'loop_break',
+  error_spike:    'error_cascade',
+  high_turns:     'high_turns',
+}
 
-  function updateConfig(id: string, changes: Partial<AutomationConfig>) {
-    setConfigs(prev => {
-      const next = prev.map(c => c.id === id ? { ...c, ...changes } : c)
-      saveAutomationConfigs(next)
-      return next
-    })
-  }
+/** Shared by every alert card's option, so two cards never save over each other's change. */
+export const automationConfigs = signal<AutomationConfig[]>(getAutomationConfigs())
 
-  function updateAgentThreshold(source: AgentSource, metric: AgentProfileMetric, value: number) {
-    const next = {
-      ...profiles,
-      [source]: {
-        ...profiles[source],
-        [metric]: value,
-      },
-    }
-    saveAgentProfiles(next)
-    setProfiles(next)
-  }
+function updateAutomation(id: string, changes: Partial<AutomationConfig>): void {
+  const next = automationConfigs.value.map(c => c.id === id ? { ...c, ...changes } : c)
+  saveAutomationConfigs(next)
+  automationConfigs.value = next
+}
 
-  function updateConfigAgentThreshold(cfg: AutomationConfig, source: AgentSource, value: number) {
-    updateConfig(cfg.id, {
-      agentThresholds: {
-        ...getConfigAgentThresholds(cfg),
-        [source]: value,
-      },
-    })
-  }
+/** Back to the shipped automation settings (Configure's Reset to Defaults). */
+export function resetAutomationConfigs(): void {
+  firedSet.clear()
+  try { localStorage.removeItem('traceRoost.automationConfigs') } catch { /* ignore */ }
+  automationConfigs.value = DEFAULT_AUTOMATION_CONFIGS.map(cloneAutomationConfig)
+}
 
-  const enabledCount = configs.filter(c => c.enabled).length
-  const _inProgressCount = getInProgressSessions(sessions).length
+/** Turns every correction prompt on or off with its alert (Configure's Enable All / Disable All). */
+export function setAllAutomations(enabled: boolean): void {
+  const next = automationConfigs.value.map(c => ({ ...cloneAutomationConfig(c), enabled }))
+  saveAutomationConfigs(next)
+  automationConfigs.value = next
+}
 
+/**
+ * The correction-prompt option on an alert card: off by default; when on, a trace still in progress
+ * that crosses the prompt's own threshold gets a paste-ready prompt, as a notification with Copy
+ * Prompt or written to the prompts file. Its thresholds stay its own, since a prompt is meant to
+ * come before the alert's line is crossed.
+ */
+export function AutomationOption({ automationId, profiles, onAgentThreshold }: {
+  automationId: string
+  profiles: AgentThresholdProfiles
+  onAgentThreshold: (source: AgentSource, metric: AgentProfileMetric, value: number) => void
+}) {
+  const cfg = automationConfigs.value.find(c => c.id === automationId)
+  if (!cfg) return null
+  const profileMetrics = automationProfileMetrics(cfg)
   const standalone = !!window.__STANDALONE__
-
+  const where = standalone ? 'in TraceRoost\'s data directory' : 'in your workspace root'
   return (
-    <div id="automation-content">
-      <div style="font-size:11px;color:var(--muted);padding:6px 10px;margin-bottom:12px;border-left:2px solid var(--border)">
-        <strong>Settings below are adjustable per agent. Reminder: your choice of LLM model significantly affects efficiency and may require threshold adjustments.</strong>
-      </div>
-      <div style="padding:12px 16px;margin:0 0 16px;border-radius:6px;border:1px solid var(--border);background:var(--vscode-editorWidget-background,var(--bg));font-size:12px;line-height:1.6">
-        <div class="section-label" style="margin-bottom:6px">How Automation Works</div>
-        <div style="color:var(--muted)">
-          Automations monitor in-progress traces only; completed traces are ignored.
-          {standalone ? (
-            <> When a threshold is crossed, TraceRoost shows a notification with a <strong style="color:var(--fg)">Copy Prompt</strong> button. Enable <strong style="color:var(--fg)">Write prompts file</strong> to automatically write the prompt to <code>traceroost-prompts-&#123;agent&#125;.md</code> in TraceRoost's data directory (<code>~/.traceroost</code> unless you set <code>DATA_DIR</code> / <code>--data-dir</code>) instead.</>
-          ) : (
-            <> When a threshold is crossed, TraceRoost shows a VS Code notification with a <strong style="color:var(--fg)">Copy Prompt</strong> button. Enable <strong style="color:var(--fg)">Write prompts file</strong> to automatically write the prompt to <code>traceroost-prompts-&#123;agent&#125;.md</code> in your workspace root instead.</>
+    <div class="automation-option" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--border)">
+      <label class="toggle-switch">
+        <input
+          type="checkbox"
+          aria-label={`${cfg.label} correction prompt enabled`}
+          checked={cfg.enabled}
+          onChange={e => updateAutomation(cfg.id, { enabled: (e.target as HTMLInputElement).checked })}
+        />
+        <span class="toggle-track"><span class="toggle-thumb" /></span>
+        <span class={'toggle-label' + (cfg.enabled ? ' on' : '')}>
+          <strong>Send a correction prompt</strong> ({cfg.label})
+        </span>
+      </label>
+      <div style="font-size:12px;color:var(--muted);margin:6px 0 8px;line-height:1.5">{cfg.description} Only traces still in progress are watched.</div>
+      {cfg.enabled && (
+        <>
+          {hasSharedThreshold(cfg) ? (
+            <AgentThresholdNumberInputs
+              profiles={profiles}
+              metricName="Prompt at context window tokens"
+              unit="tokens"
+              values={getConfigAgentThresholds(cfg)}
+              min={cfg.min}
+              max={cfg.max}
+              onChange={(source, value) => updateAutomation(cfg.id, { agentThresholds: { ...getConfigAgentThresholds(cfg), [source]: value } })}
+            />
+          ) : profileMetrics.length > 0 && (
+            <>
+              <AgentThresholdInputs profiles={profiles} metrics={profileMetrics} onChange={onAgentThreshold} />
+              {(cfg.id === 'loop_break' || cfg.id === 'error_cascade') && (
+                <div style="font-size:12px;color:var(--muted);margin:6px 0 8px">Hard stop: 8 for all agents</div>
+              )}
+            </>
           )}
-          {' '}All automations are <strong style="color:var(--fg)">off by default</strong> and debounce each threshold crossing.
-        </div>
-        {enabledCount > 0 && (
-          <div style="margin-top:8px;color:var(--accent);font-weight:600;font-size:11px">
-            {enabledCount} automation{enabledCount > 1 ? 's' : ''} active
-          </div>
-        )}
-      </div>
-
-      {configs.map(cfg => {
-        const sev = cfg.severity
-        const sevColor = sev === 'critical' ? 'var(--error)' : sev === 'warning' ? '#f6a623' : 'var(--accent)'
-        const borderColor = cfg.enabled ? sevColor : 'var(--border)'
-        const profileMetrics = automationProfileMetrics(cfg)
-
-        return (
-          <div key={cfg.id} style={`border:1px solid ${borderColor};border-left:4px solid ${borderColor};border-radius:6px;padding:12px 14px;margin-bottom:10px`}>
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-              <div class="flex-8">
-                <strong style="font-size:13px">{cfg.label}</strong>
-                <span style={`font-size:var(--fs-xs);padding:1px 6px;border-radius:3px;background:${sevColor};color:#000;font-weight:700;letter-spacing:.4px`}>
-                  {sev.toUpperCase()}
-                </span>
-              </div>
-              <label class="toggle-switch">
-                <input
-                  type="checkbox"
-                  checked={cfg.enabled}
-                  onChange={e => updateConfig(cfg.id, { enabled: (e.target as HTMLInputElement).checked })}
-                />
-                <span class="toggle-track"><span class="toggle-thumb" /></span>
-                <span class={'toggle-label' + (cfg.enabled ? ' on' : '')}>{cfg.enabled ? 'Enabled' : 'Disabled'}</span>
-              </label>
-            </div>
-
-            <div style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.5">{cfg.description}</div>
-
-            {hasSharedThreshold(cfg) ? (
-              <AgentThresholdNumberInputs
-                profiles={profiles}
-                metricName="Context window tokens"
-                unit="tokens"
-                values={getConfigAgentThresholds(cfg)}
-                min={cfg.min}
-                max={cfg.max}
-                onChange={(source, value) => updateConfigAgentThreshold(cfg, source, value)}
-              />
-            ) : (
-              profileMetrics.length > 0 && (
-                <>
-                  <AgentThresholdInputs
-                    profiles={profiles}
-                    metrics={profileMetrics}
-                    onChange={updateAgentThreshold}
-                  />
-                  {(cfg.id === 'loop_break' || cfg.id === 'error_cascade') && (
-                    <div style="font-size:12px;color:var(--muted);margin:6px 0 8px">Hard stop: 8 for all agents</div>
-                  )}
-                </>
-              )
-            )}
-
-            {cfg.enabled && (
-              <label class="toggle-switch">
-                <input
-                  type="checkbox"
-                  checked={cfg.writePromptsFile}
-                  onChange={e => updateConfig(cfg.id, { writePromptsFile: (e.target as HTMLInputElement).checked })}
-                />
-                <span class="toggle-track"><span class="toggle-thumb" /></span>
-                <span class={'toggle-label' + (cfg.writePromptsFile ? ' on' : '')}>
-                  <strong>Write prompts file</strong>
-                  {': '}
-                  {cfg.writePromptsFile
-                    ? 'writes prompt to traceroost-prompts-{agent}.md automatically when triggered'
-                    : 'show a Copy Prompt notification (click to copy, then paste into your agent)'}
-                </span>
-              </label>
-            )}
-          </div>
-        )
-      })}
-
-      <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <div style="display:flex;gap:6px">
-          <button
-            onClick={() => { const next = configs.map(c => ({ ...cloneAutomationConfig(c), enabled: true })); saveAutomationConfigs(next); setConfigs(next) }}
-            style="font-size:11px;background:none;border:1px solid var(--border);border-radius:3px;padding:3px 10px;cursor:pointer;color:var(--fg)"
-          >Enable All</button>
-          <button
-            onClick={() => { const next = configs.map(c => ({ ...cloneAutomationConfig(c), enabled: false })); saveAutomationConfigs(next); setConfigs(next) }}
-            style="font-size:11px;background:none;border:1px solid var(--border);border-radius:3px;padding:3px 10px;cursor:pointer;color:var(--muted)"
-          >Disable All</button>
-        </div>
-        <button
-          onClick={() => {
-            firedSet.clear()
-            try { localStorage.removeItem('traceRoost.automationConfigs') } catch { /* ignore */ }
-            setConfigs(DEFAULT_AUTOMATION_CONFIGS.map(cloneAutomationConfig))
-          }}
-          style="font-size:11px;color:var(--muted);background:none;border:1px solid var(--border);border-radius:3px;padding:3px 10px;cursor:pointer"
-        >
-          Reset to Defaults
-        </button>
-        <button
-          onClick={() => setProfiles(resetAgentProfiles())}
-          style="font-size:11px;color:var(--muted);background:none;border:1px solid var(--border);border-radius:3px;padding:3px 10px;cursor:pointer"
-        >
-          Reset Agent Thresholds
-        </button>
-      </div>
+          <label class="toggle-switch">
+            <input
+              type="checkbox"
+              checked={cfg.writePromptsFile}
+              onChange={e => updateAutomation(cfg.id, { writePromptsFile: (e.target as HTMLInputElement).checked })}
+            />
+            <span class="toggle-track"><span class="toggle-thumb" /></span>
+            <span class={'toggle-label' + (cfg.writePromptsFile ? ' on' : '')}>
+              <strong>Write prompts file</strong>
+              {': '}
+              {cfg.writePromptsFile
+                ? `writes the prompt to traceroost-prompts-{agent}.md ${where} when triggered`
+                : 'show a Copy Prompt notification (click to copy, then paste into your agent)'}
+            </span>
+          </label>
+        </>
+      )}
     </div>
   )
 }
