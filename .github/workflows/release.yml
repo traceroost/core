@@ -19,11 +19,11 @@ permissions:
 
 # Which edition this run ships (see runbooks/RELEASING.md → "Editions"). A manual run uses its
 # `edition` input; a tag push uses the TRACEROOST_RELEASE_EDITION repository variable, and `core`
-# when that isn't set. Until TraceRoost Cloud launches every tagged release is `core`: the VSIX, the
-# npm package and the Docker image carry no org-link/upload code at all.
+# when that isn't set. Until TraceRoost Cloud launches every tagged release is `core`: the VSIX and the
+# npm package carry no org-link/upload code at all. (No Docker image is published since 1.4.0.)
 # To ship `full` at launch: set the repository variable TRACEROOST_RELEASE_EDITION=full
 # (Settings → Secrets and variables → Actions → Variables), or change the `'core'` fallback below
-# (and in the `docker` job's `with:`, which can't read `env`) to `'full'`.
+# (and in the `desktop` job's `with:`, which can't read `env`) to `'full'`.
 env:
   EDITION: ${{ github.event_name == 'workflow_dispatch' && inputs.edition || vars.TRACEROOST_RELEASE_EDITION || 'core' }}
 
@@ -108,9 +108,9 @@ jobs:
           cache: pnpm
 
       - name: Verify the pushed tag matches package.json's version
-        # Mirrors release-styles.yml. docker.yml runs the same check, so a tag
-        # pushed without bumping package.json can't publish a VSIX, npm package,
-        # or Docker `:latest` built from a different version than the tag names.
+        # Mirrors release-styles.yml, so a tag pushed without bumping package.json
+        # can't publish a VSIX or npm package built from a different version than
+        # the tag names.
         # Skipped for manual workflow_dispatch runs, which publish nothing.
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -404,25 +404,6 @@ jobs:
       - name: Note a skipped tap update
         if: env.HOMEBREW_TAP_TOKEN == ''
         run: echo "::notice::HOMEBREW_TAP_TOKEN is not set — the Homebrew formula was not updated (runbooks/RELEASING.md → Homebrew)."
-
-  # The Docker image (traceroost/traceroost + ghcr.io) — only from a tag, and only after `package`
-  # has passed (lint, type check, unit tests, the privacy scan via its own `needs`, and the edition
-  # check), so a failing release never pushes `:latest`. docker.yml has no tag trigger of its own.
-  docker:
-    needs: package
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/docker.yml
-    with:
-      # `env` isn't available here — the same rule as EDITION above.
-      edition: ${{ vars.TRACEROOST_RELEASE_EDITION || 'core' }}
-    # Only what docker.yml declares — not `inherit`, which would also hand it VSCE_PAT, OVSX_PAT
-    # and HOMEBREW_TAP_TOKEN.
-    secrets:
-      TR_DOCKERHUB_USERNAME: ${{ secrets.TR_DOCKERHUB_USERNAME }}
-      TR_DOCKERHUB_TOKEN: ${{ secrets.TR_DOCKERHUB_TOKEN }}
 
   # The desktop apps (.github/workflows/desktop-release.yml) — only from a tag, only after `package`
   # has passed and created the GitHub release they attach to. Independent of the other publish jobs

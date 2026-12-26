@@ -13,7 +13,6 @@ accumulated since the last one. Check what's landed since the last tag before as
 | Artifact | Identity | Where the identity comes from | Secrets |
 | --- | --- | --- | --- |
 | npm | `traceroost` | `package.json` `name` | none (OIDC trusted publishing) |
-| Docker | `traceroost/traceroost` + `ghcr.io/traceroost/core` | `docker.yml`, called by `release.yml`'s `docker` job | `TR_DOCKERHUB_USERNAME` / `TR_DOCKERHUB_TOKEN` (Docker Hub); `GITHUB_TOKEN` (ghcr) |
 | Homebrew | `traceroost/tap/traceroost` (formula `Formula/traceroost.rb` in `traceroost/homebrew-tap`) | `release.yml`'s `publish-homebrew` job, after `publish-npm`: `scripts/homebrew-formula.mjs` writes the formula from the tarball npm serves | `HOMEBREW_TAP_TOKEN` (the job is skipped, with a notice, until it exists) |
 | winget | `TraceRoost.TraceRoost` (manifests under `manifests/t/TraceRoost/TraceRoost/` in `microsoft/winget-pkgs`) | `release.yml`'s `publish-winget` job, after `desktop`: `desktop/scripts/winget-manifests.mjs` writes the manifests from the Windows installers the release serves, and `wingetcreate submit` opens the pull request; winget-pkgs moderators merge it | `WINGET_CREATE_GITHUB_TOKEN` (the job is skipped, with a notice, until it exists) |
 | MCP Registry | `io.github.traceroost/traceroost` | `server.json` `name`, which must equal `package.json` `mcpName` (the registry checks the published npm package for it); `release.yml`'s `publish-mcp-registry` job, after `publish-npm`, sets `server.json`'s version from `package.json` and publishes. PulseMCP and other directories read the registry | none (GitHub OIDC grants `io.github.traceroost/*` to this repo's workflows) |
@@ -30,7 +29,6 @@ every installed AgentLens extension updates in place, with no reinstall and no "
 | Target | Set up |
 | --- | --- |
 | npm `traceroost` | npmjs.com → package `traceroost` → Settings → Trusted Publisher: GitHub Actions, repository `traceroost/core`, workflow `release.yml` (takes a few minutes to propagate) |
-| Docker Hub `traceroost/traceroost` | create the repo under the `traceroost` account; add `TR_DOCKERHUB_USERNAME` / `TR_DOCKERHUB_TOKEN` repo secrets |
 | VS Code / Open VSX | nothing new: `VSCE_PAT` / `OVSX_PAT` already exist for publisher `agentlens` |
 | Homebrew tap | create the public repo `traceroost/homebrew-tap` (the `homebrew-` prefix is what makes `brew install traceroost/tap/traceroost` work) with an empty `Formula/` directory; add a fine-grained token with **Contents: read and write on that repo only** as this repo's `HOMEBREW_TAP_TOKEN` secret. To seed it before the next release: `node scripts/homebrew-formula.mjs <current version> --out Formula/traceroost.rb` in the tap checkout, commit, push |
 | winget | a **classic** token with only the `public_repo` scope, from the GitHub user who opens the pull requests (currently the maintainer's personal account; a bot account with no access to the traceroost org is safer once there are collaborators), as this repo's `WINGET_CREATE_GITHUB_TOKEN` secret, set 2026-10-23; renew it before it expires. wingetcreate uses (and creates, if missing) the fork `<token owner>/winget-pkgs` and syncs it with upstream before each submission; an organization fork such as `traceroost/winget-pkgs` is never used. The first pull request is reviewed by a moderator; later ones mostly merge automatically once validation passes. See [winget](#winget) |
@@ -58,15 +56,11 @@ How a release picks its edition:
   `desktop-release.yml` (which hands it to each desktop platform build as its `edition` input, and
   so to the build steps as `TRACEROOST_DESKTOP_EDITION`) and to the winget manifests;
 - a manual **Run workflow** (workflow_dispatch) uses its `edition` input (default `core`). A manual
-  `release.yml` run only builds the VSIX as an artifact; publishing happens only from a tag. A
-  manual `docker.yml` run builds and pushes a `sha-…`-tagged image only (never a version tag or
-  `:latest`).
+  `release.yml` run only builds the VSIX as an artifact; publishing happens only from a tag.
 
-**Docker is gated on the release.** `docker.yml` has no tag trigger of its own: the tag runs
-`release.yml`, whose `docker` job calls `docker.yml` (a reusable workflow) only after `package` has
-passed, and `package` itself waits on `privacy-scan`. A tag whose lint, type check, unit tests,
-privacy scan or edition check fails therefore publishes no image and leaves `:latest` alone. The
-Docker push runs alongside `publish-vsce` / `publish-npm`, not after them.
+**No Docker image is published after 1.4.0.** The images up to 1.4.0 stay on Docker Hub
+(`traceroost/traceroost`) and ghcr.io (`ghcr.io/traceroost/core`); nothing pushes to them, so the
+`TR_DOCKERHUB_USERNAME` / `TR_DOCKERHUB_TOKEN` secrets can be deleted.
 
 What the `core` release does differently:
 

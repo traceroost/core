@@ -57,7 +57,6 @@ body:
         - VS Code extension
         - npx traceroost
         - Background service (traceroost service install)
-        - Docker container
         - From source
     validations:
       required: true

@@ -41,7 +41,7 @@ Run TraceRoost on the same computer as your agents. They send it their prompts, 
 npx traceroost@latest service install     # with Homebrew: traceroost service install
 ```
 
-Manage it later with `traceroost service status`, `service stop`, `service uninstall`, etc. See [Ways to Run](#ways-to-run) below to customize ports/data directory, or for Docker. Does a dev server of yours need the dashboard's port? [Move the dashboard](#moving-the-dashboard-to-another-port) in one step.
+Manage it later with `traceroost service status`, `service stop`, `service uninstall`, etc. See [Ways to Run](#ways-to-run) below to customize ports/data directory. Does a dev server of yours need the dashboard's port? [Move the dashboard](#moving-the-dashboard-to-another-port) in one step.
 
 - [Features](#features)
 - [Data Sources](#data-sources)
@@ -65,7 +65,6 @@ Manage it later with `traceroost service status`, `service stop`, `service unins
   - [Local (OTel and log files)](#local-otel-and-log-files)
   - [Background Service (macOS / Windows / Linux)](#background-service-macos--windows--linux)
   - [Headless forwarder (servers, VMs, SSH-only boxes)](#headless-forwarder-servers-vms-ssh-only-boxes)
-  - [Docker (OTel only)](#docker-otel-only)
   - [Moving the dashboard to another port](#moving-the-dashboard-to-another-port)
   - [Projects in OneDrive, Dropbox, Google Drive or Box (macOS)](#projects-in-onedrive-dropbox-google-drive-or-box-macos)
   - [Settings and environment variables](#settings-and-environment-variables)
@@ -88,7 +87,7 @@ Manage it later with `traceroost service status`, `service stop`, `service unins
 ## Features
 
 - **OpenTelemetry collection:** a built-in receiver for live traces from Copilot, Claude Code and Codex, set up for you once you say yes
-- **Log file ingestion:** reads the logs and databases each agent already writes, so past history appears with no setup (not in Docker)
+- **Log file ingestion:** reads the logs and databases each agent already writes, so past history appears with no setup
 - **Traces table:** every trace with its span waterfall, tool flow and changed files, filterable by agent, language, repo, git outcome and more
 - **Files changed and git outcome:** before/after diffs per file, and whether each change was merged, committed or left uncommitted
 - **Language and change size:** each trace's main language, and the lines the agent added and removed
@@ -109,13 +108,13 @@ TraceRoost collects data from two independent sources per agent. Each trace row 
 
 ### OpenTelemetry traces (primary source)
 
-The VS Code extension runs a built-in OTel HTTP receiver on port `4318` and, once you say yes, configures each agent to send to it. The native process and Docker modes also expose the same receiver. OTel data is the richest source: real-time span timing, time-to-first-token, per-tool latency, loop detection signals, file diff content, and streaming speed. Traces from OTel show an **OTel** badge.
+The VS Code extension runs a built-in OTel HTTP receiver on port `4318` and, once you say yes, configures each agent to send to it. The native process also exposes the same receiver. OTel data is the richest source: real-time span timing, time-to-first-token, per-tool latency, loop detection signals, file diff content, and streaming speed. Traces from OTel show an **OTel** badge.
 
-See [Manual Configuration](#manual-configuration) for the specific settings each agent needs. OTel is the only data source available in Docker mode.
+See [Manual Configuration](#manual-configuration) for the specific settings each agent needs.
 
 ### Log file ingestion (fallback source, VS Code-family IDEs and native process only)
 
-TraceRoost also reads the local log files that Claude Code, Codex, GitHub Copilot (Copilot CLI and Copilot Chat), OpenCode, Cursor CLI and Antigravity CLI write automatically to your home directory. This requires no configuration and backfills trace history that predates OTel setup. Log-sourced traces show a **Log** badge. **Not available in Docker mode:** the container cannot access host log directories without explicit volume mounts for every agent path.
+TraceRoost also reads the local log files that Claude Code, Codex, GitHub Copilot (Copilot CLI and Copilot Chat), OpenCode, Cursor CLI and Antigravity CLI write automatically to your home directory. This requires no configuration and backfills trace history that predates OTel setup. Log-sourced traces show a **Log** badge.
 
 | Agent | Log file location (Mac/Linux) | Windows |
 | --- | --- | --- |
@@ -254,7 +253,7 @@ All figures are estimates, not your actual bill. Rates are sourced from each pro
 **Export…** on the Traces tab's filter row (or `TraceRoost: Export Traces…` in VS Code) saves trace summaries in your choice of three formats, redacted (the default) or in full. Where the file goes depends on how you run TraceRoost:
 
 - **VS Code extension:** written to your workspace root (or, with no folder open, to the extension's global storage folder) and opened in an editor tab.
-- **Standalone server** (`npx`, the background service, Docker): downloaded by your browser.
+- **Standalone server** (`npx`, the background service): downloaded by your browser.
 
 The formats:
 
@@ -407,33 +406,15 @@ Copilot; answer from the same terminal). `traceroost org leave` stops forwarding
 local credential, even offline. The credential is an owner-only (0600) file,
 `~/.traceroost/team.json`, so it works without an OS keychain or a logged-in desktop session.
 
-### Docker (OTel only)
+#### Configuring Agents for Local or LAN
 
-> **Docker is the least capable way to run TraceRoost. Prefer the [desktop app](#desktop-app-macos-linux-windows), or the [background service](#background-service-macos--windows--linux) on a machine with no desktop.** It receives live OTel traces only: no log-file history, no agent setup on your host, and no git outcomes.
-
-```bash
-# Data kept in ~/.traceroost on the host (Windows: -v "$env:USERPROFILE\.traceroost:/data")
-docker run --pull=always -p 127.0.0.1:4315:3000 -p 127.0.0.1:4318:4318 \
-  -v ~/.traceroost:/data \
-  traceroost/traceroost
-```
-
-In Docker every request needs the access token TraceRoost creates on first start. Read it with
-`docker exec <container> cat /data/.traceroost/config.json` (`"authToken"`), open
-`http://localhost:4315/?token=<authToken>` once, and give the same token to your agents with the
-setup scripts below (`--token` / `-Token`). The container and a TraceRoost on the host can't share
-one data directory at the same time. Change the host ports in the `-p` mappings if `4315` or `4318`
-is taken.
-
-#### Configuring Agents for Local / Docker
-
-Use the included setup scripts to configure agents automatically, or see [Manual Configuration](#manual-configuration) for the manual steps. For a local native run on `127.0.0.1` (the default) no token is needed; for Docker or LAN mode, add the token:
+Use the included setup scripts to configure agents automatically, or see [Manual Configuration](#manual-configuration) for the manual steps. For a local native run on `127.0.0.1` (the default) no token is needed; for LAN mode, add the token:
 
 ```bash
 # macOS / Linux
 chmod +x scripts/configure-agents.sh
 ./scripts/configure-agents.sh                        # native, loopback-bound
-./scripts/configure-agents.sh --token <token>        # Docker / BIND_HOST=0.0.0.0
+./scripts/configure-agents.sh --token <token>        # BIND_HOST=0.0.0.0
 ./scripts/configure-agents.sh --host 192.168.1.20 --token <token>   # TraceRoost on another machine
 ```
 
@@ -441,7 +422,7 @@ chmod +x scripts/configure-agents.sh
 # Windows (PowerShell)
 Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 .\scripts\configure-agents.ps1
-.\scripts\configure-agents.ps1 -Token <token>       # Docker / BIND_HOST=0.0.0.0
+.\scripts\configure-agents.ps1 -Token <token>       # BIND_HOST=0.0.0.0
 ```
 
 ### Moving the dashboard to another port
@@ -473,7 +454,7 @@ over its variable. Persistent settings live in `~/.traceroost/config.json`.
 | `TRACEROOST_NO_OPEN` | unset | Set to `1` so a terminal run doesn't open the dashboard in your browser (same as `--no-open`) |
 | `TRACEROOST_MAX_SPANS` | `50000` | Cap on in-memory/persisted spans; oldest spans are dropped once exceeded |
 | `TRACEROOST_NO_AUTOCONFIG` | unset | Set to `1` to leave every agent's configuration untouched (no auto-configure on startup, and the **Set up agents** button reports that it's disabled) |
-| `TRACEROOST_NO_UPDATE_CHECK` | unset | Set to `1` to stop the standalone server, npx, service and Docker builds from checking registry.npmjs.org for a newer version (the check sends nothing from your traces or settings) |
+| `TRACEROOST_NO_UPDATE_CHECK` | unset | Set to `1` to stop the standalone server, npx, service builds from checking registry.npmjs.org for a newer version (the check sends nothing from your traces or settings) |
 | `TRACEROOST_BUDGET_CAP_USD` | unset | Per-trace dollar cap for the **Budget Overrun** signal; the signal is off until this is set (also read by the VS Code extension from its environment) |
 | `TRACEROOST_LOG_LEVEL` | `info` | Set to `debug` for routine per-tick detail: forwarding and trace-manifest counts, and one `Ingested N spans` line per OTLP payload, which are quiet at `info` (also read by the VS Code extension; its output goes to the TraceRoost output channel) |
 
@@ -496,8 +477,8 @@ Requires Node.js 22+ and this repository cloned locally: `pnpm install`, then `p
 TraceRoost sets up Copilot, Claude Code and Codex for you once you say yes (**Set up agents**), so
 you shouldn't need this. It asks first, never touches a setting that already sends to another
 collector, and only keeps its own port current after that. **Remove agent setup** in Settings (or
-`traceroost agents remove`) takes out only what it added. Docker can't set up your host's agents;
-use the [setup scripts](#configuring-agents-for-local--docker) or the steps below. Replace `4318`
+`traceroost agents remove`) takes out only what it added. To set them up by hand, use the
+[setup scripts](#configuring-agents-for-local-or-lan) or the steps below. Replace `4318`
 with your port if you changed it.
 
 ### GitHub Copilot
@@ -573,9 +554,9 @@ trace_exporter = { otlp-http = { endpoint = "http://localhost:4318", protocol = 
 
 ## Upgrading from AgentLens
 
-TraceRoost was renamed from AgentLens because several unrelated projects already used that name. The npm package is `traceroost` and the Docker image is `traceroost/traceroost`. The **VS Code extension kept its marketplace id** (`agentlens.agentlens-dashboard`); only the display name changed, so an installed AgentLens extension updates in place, nothing to reinstall. The old `agentlens-dashboard` npm package and `agentlens/agentlens` image get security fixes only, from the [`agentlens`](https://github.com/traceroost/core/tree/agentlens) branch.
+TraceRoost was renamed from AgentLens because several unrelated projects already used that name. The npm package is `traceroost`. The **VS Code extension kept its marketplace id** (`agentlens.agentlens-dashboard`); only the display name changed, so an installed AgentLens extension updates in place, nothing to reinstall. The old `agentlens-dashboard` npm package and `agentlens/agentlens` image get security fixes only, from the [`agentlens`](https://github.com/traceroost/core/tree/agentlens) branch.
 
-**Still on npx, Docker, or the background service under the old name?** Moving over is a clean break: settings, the local data directory (`~/.traceroost`, previously `~/.agentlens`), and the background service all move to the new name:
+**Still on npx or the background service under the old name?** Moving over is a clean break: settings, the local data directory (`~/.traceroost`, previously `~/.agentlens`), and the background service all move to the new name:
 
 1. Remove the old service: `agentlens service uninstall`
 2. Install the new one: `npx traceroost@latest service install`
@@ -586,7 +567,7 @@ Trace history stored under the old `~/.agentlens` directory is not migrated auto
 ## Network
 
 Your trace data stays on your machine. The one outbound request TraceRoost makes on its own is an
-update check: the standalone server (`npx traceroost`, the background service, Docker and the
+update check: the standalone server (`npx traceroost`, the background service and the
 desktop app's built-in collector) asks
 `registry.npmjs.org` for the latest `traceroost` version at startup and every 8 hours, so the
 dashboard can tell you when a newer release is out. It sends nothing from your traces or
@@ -619,8 +600,8 @@ code, over HTTPS.
   Task definition (your data is left alone). `service install` under `npx` also installed
   `traceroost` globally; remove that with `npm uninstall -g traceroost` (or, for a Homebrew
   install, `brew uninstall traceroost`).
-- **Docker:** stop and remove the container (`docker rm -f <container>`) and, if you like, the
-  image (`docker rmi traceroost/traceroost`).
+- **Docker** (no longer published; images up to 1.4.0 remain): stop and remove the container
+  (`docker rm -f <container>`) and, if you like, the image (`docker rmi traceroost/traceroost`).
 
 **Remove its data:** delete `~/.traceroost`. The standalone server's `config.json` (ports, access
 token) always lives there, even when you pointed `DATA_DIR` / `--data-dir` somewhere else. If you
@@ -660,7 +641,7 @@ When **Write prompts file** is enabled for an automation rule, each trigger appe
 | Cursor CLI | `traceroost-prompts-cursor.md` |
 | Antigravity | `traceroost-prompts-antigravity.md` |
 
-In the VS Code extension, files are written to the workspace root. The standalone server (`npx`, the background service, Docker) writes them to its data directory: `~/.traceroost` unless you set `DATA_DIR` / `--data-dir` (in Docker, `/data`).
+In the VS Code extension, files are written to the workspace root. The standalone server (`npx`, the background service) writes them to its data directory: `~/.traceroost` unless you set `DATA_DIR` / `--data-dir`.
 
 Each entry uses this format:
 
