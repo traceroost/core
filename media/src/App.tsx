@@ -885,7 +885,8 @@ export function App() {
           if (typeof msg.anchor === 'string') openAlertCard(msg.anchor)
           else openAlertsPanel('active')
         } else if (tab === 'automation' || tab === 'settings-automation') {
-          openAlertsPanel('automation')
+          // Correction prompts live on their alert's card in Configure now.
+          openAlertCard('context_window')
         } else if (tab === 'help' && typeof msg.anchor === 'string') {
           goToHelp(msg.anchor)
         } else if (tab === 'export') {

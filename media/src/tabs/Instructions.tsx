@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'preact/hooks'
+import type { McpServerRef } from '../mcpUsage'
 import { signal, computed } from '@preact/signals'
 import {
   currentWorkspace, filteredSessions, showTraces, vscode,
@@ -50,8 +51,11 @@ interface AppliedRecord {
 // All keyed by workspace: the standalone dashboard shows every repo's suggestions at once, and the
 // same suggestion id (behavior:high_turns, …) can be applied in one repo and pending in another.
 
-interface WorkspaceFiles { files: InstructionFile[]; missing: boolean; cloudStorage?: boolean }
+interface WorkspaceFiles { files: InstructionFile[]; missing: boolean; cloudStorage?: boolean; mcpServers?: McpServerRef[] }
 export const instructionFilesByWorkspace = signal<Record<string, WorkspaceFiles>>({})
+/** The MCP servers each answered repo has set up (names and scope only), for the Advisor. */
+export const mcpServersByWorkspace = computed<Record<string, McpServerRef[] | undefined>>(() =>
+  Object.fromEntries(Object.entries(instructionFilesByWorkspace.value).map(([ws, f]) => [ws, f.mcpServers])))
 /** The open folder's instruction files (extension) — what the Advisor's cost-saving list reads. */
 export const instructionFiles = computed<InstructionFile[]>(() =>
   currentWorkspace.value === null ? [] : instructionFilesByWorkspace.value[currentWorkspace.value]?.files ?? [])
@@ -91,7 +95,10 @@ export function receiveInstructionMessage(msg: Record<string, unknown>): void {
     if (ws === null) return
     instructionFilesByWorkspace.value = {
       ...instructionFilesByWorkspace.value,
-      [ws]: { files: msg.files as InstructionFile[], missing: msg.missing === true, cloudStorage: msg.cloudStorage === true },
+      [ws]: {
+        files: msg.files as InstructionFile[], missing: msg.missing === true, cloudStorage: msg.cloudStorage === true,
+        mcpServers: Array.isArray(msg.mcpServers) ? (msg.mcpServers as McpServerRef[]).filter(m => m && typeof m.name === 'string') : undefined,
+      },
     }
   } else if (msg.type === 'appliedSuggestions' && Array.isArray(msg.records)) {
     const records = msg.records as AppliedRecord[]
