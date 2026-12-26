@@ -104,8 +104,11 @@ test('per-agent thresholds list only the agents with traces', async ({ page }) =
   }
   await expect(content.locator('input[aria-label^="Cursor "]')).toHaveCount(0)
 
-  await panel.getByRole('checkbox', { name: 'Loop Breaker correction prompt enabled' }).check()
+  // The checkbox is the toggle switch's hidden input: click its label, as a person would.
   const option = panel.locator('#alert-card-tool_loop .automation-option')
+  const toggle = panel.getByRole('checkbox', { name: 'Loop Breaker correction prompt enabled' })
+  await option.locator('label.toggle-switch').click()
+  await expect(toggle).toBeChecked()
   await expect(option.locator('input[aria-label^="Codex "]').first()).toBeVisible()
   await expect(option.locator('input[aria-label^="Cursor "]')).toHaveCount(0)
 })
