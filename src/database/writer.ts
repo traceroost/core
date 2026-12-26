@@ -242,7 +242,6 @@ export class DatabaseWriter {
         const rows = this.db.exec(`SELECT 1 FROM sessions WHERE session_id = ? AND data_source = 'log'`, [key])
         if ((rows[0]?.values.length ?? 0) === 0) continue
         this.db.run(`DELETE FROM sessions WHERE session_id = ? AND data_source = 'log'`, [key])
-        this.db.run('DELETE FROM conversation_text WHERE session_id = ?', [key])
         this.writtenFingerprints.delete(key)
         removed.push(key)
       } catch (err) {
@@ -387,15 +386,16 @@ export class DatabaseWriter {
 
         for (let i = 0; i < card.timeline.length; i++) {
           stmts.run(INSERT_TIMELINE_SQL, timelineParams[i])
-          for (const [kind, text] of entryTexts(card.timeline[i])) {
-            stmts.run(INSERT_CONVERSATION_TEXT_SQL, [card.sessionId, i, kind, text])
-          }
           const edits = editParams[i]
           if (edits) {
+            // Read before any other insert: lastInsertRowId is the timeline row's only until then.
             const entryId = stmts.lastInsertRowId()
             for (const params of edits) {
               stmts.run(INSERT_EDIT_SQL, [entryId, ...params])
             }
+          }
+          for (const [kind, text] of entryTexts(card.timeline[i])) {
+            stmts.run(INSERT_CONVERSATION_TEXT_SQL, [card.sessionId, i, kind, text])
           }
         }
       }
