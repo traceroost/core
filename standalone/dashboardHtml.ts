@@ -511,6 +511,11 @@ export function renderDashboardHtml(v: DashboardHtmlVars): string {
             }
           } else if (msg.type === 'clearAll') {
             fetch('/api/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+          } else if (msg.type === 'searchConversations' && typeof msg.text === 'string') {
+            fetch('/api/conversation-search?q=' + encodeURIComponent(msg.text))
+              .then(function(r) { return r.json(); })
+              .then(function(data) { window.dispatchEvent(new MessageEvent('message', { data: data })); })
+              .catch(function() {});
           } else if (Object.prototype.hasOwnProperty.call(INSTRUCTION_ROUTES, msg.type)) {
             // Instructions tab — answered by the same messages dashboardPanel.ts posts back
             // (standalone/instructionActions.ts); an error is what the extension would show.

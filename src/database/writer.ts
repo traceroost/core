@@ -1,5 +1,6 @@
 import * as crypto from 'crypto'
 import * as vscode from 'vscode'
+import { entryTexts } from '../conversationSearch'
 import type { SessionSummaryCard, TimelineEntry, EditDetail } from '../summarizers/summarizerTypes'
 import { calcSessionCostUsd } from '../pricing'
 import { bumpSessionsVersion } from './sessionsVersion'
@@ -46,6 +47,8 @@ const INSERT_TIMELINE_SQL = `INSERT INTO timeline_entries (
         ttft, duration_ms, action, decision,
         is_error, error_message, timestamp, has_blob
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+
+const INSERT_CONVERSATION_TEXT_SQL = `INSERT INTO conversation_text (session_id, position, kind, text) VALUES (?,?,?,?)`
 
 const INSERT_EDIT_SQL = `INSERT INTO edit_details (timeline_entry_id, file_path, tool_name, has_blob)
        VALUES (?,?,?,?)`
@@ -298,6 +301,7 @@ export class DatabaseWriter {
       // Delete order respects FK constraints (child tables first).
       // CASCADE would handle it, but explicit order is clearer.
       this.db.run('DELETE FROM edit_details')
+      this.db.run('DELETE FROM conversation_text')
       this.db.run('DELETE FROM timeline_entries')
       this.db.run('DELETE FROM sessions')
     } catch (err) {
@@ -378,9 +382,13 @@ export class DatabaseWriter {
         // Delete-then-reinsert: no stable PK on timeline_entries to upsert against.
         // CASCADE on the FK handles edit_details cleanup.
         this.db.run('DELETE FROM timeline_entries WHERE session_id = ?', [card.sessionId])
+        this.db.run('DELETE FROM conversation_text WHERE session_id = ?', [card.sessionId])
 
         for (let i = 0; i < card.timeline.length; i++) {
           stmts.run(INSERT_TIMELINE_SQL, timelineParams[i])
+          for (const [kind, text] of entryTexts(card.timeline[i])) {
+            stmts.run(INSERT_CONVERSATION_TEXT_SQL, [card.sessionId, i, kind, text])
+          }
           const edits = editParams[i]
           if (edits) {
             const entryId = stmts.lastInsertRowId()

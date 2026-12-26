@@ -283,6 +283,18 @@ CREATE TABLE IF NOT EXISTS edit_details (
 
 CREATE INDEX IF NOT EXISTS idx_edit_details_entry ON edit_details (timeline_entry_id);
 
+-- Searchable conversation text, one row per field per step (see src/conversationSearch.ts): the
+-- agent's replies, thinking, tool inputs and results, and errors, each cut to 8,000 characters.
+-- Rewritten with the session's timeline; removed with the session.
+CREATE TABLE IF NOT EXISTS conversation_text (
+  session_id  TEXT    NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+  position    INTEGER NOT NULL,
+  kind        TEXT    NOT NULL,
+  text        TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_conversation_text_session ON conversation_text (session_id);
+
 CREATE TABLE IF NOT EXISTS instruction_applied (
   id                     TEXT PRIMARY KEY,
   workspace              TEXT NOT NULL,

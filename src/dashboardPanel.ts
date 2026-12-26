@@ -254,6 +254,8 @@ export class DashboardPanel {
           offset: (msg.query as { offset?: number }).offset ?? 0,
           context: (msg as { context?: string }).context ?? 'search',
         })
+      } else if (msg.type === 'searchConversations' && typeof msg.text === 'string') {
+        this.panel.webview.postMessage({ type: 'conversationMatches', text: msg.text, matches: this.repo.searchConversationText(msg.text) })
       } else if (msg.type === 'importSessionData' && Array.isArray(msg.sessions)) {
         void this.importSessions(msg.sessions as Record<string, unknown>[])
       } else if (msg.type === 'exportSessionData' || msg.type === 'exportSessionDataRedacted') {

@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { receiveConversationMatches, startConversationSearch } from './conversationSearch'
 import {
   sessionSummary, toolCalls,
   selectedAgentFilter, availableAgents, showAgentFilter, languageFilter, availableLanguages, initiatorFilter, dataSourceFilter, captureFilter, sessionLimit, activeTab,
@@ -9,7 +10,7 @@ import {
   dailyStats, lifetimeStats, burnRateData, searchResults, rangedSearchResults, exportSearchResults,
   timeRange, makeTimeRange, makeCustomTimeRange, TIME_PRESETS, CHART_MAX, type TimePreset, type TimeRange,
   vscode, displaySessions,
-  sessionTextFilter, filteredSessions, evidenceSessionIds, evidenceSessionLabel, evidenceSessionPrompt,
+  sessionTextFilter, conversationSearchOn, conversationMatches, filteredSessions, evidenceSessionIds, evidenceSessionLabel, evidenceSessionPrompt,
   sessionSortKey, sessionSortDir,
   workspaceFilter, currentWorkspace, availableWorkspaces, hasAnyWorkspace, requestRepoHash, shortWorkspaceName,
   enableOtelIngestion, enableLogIngestion, otlpPort, otelReconfigureResult, type OtelReconfigureResult,
@@ -547,6 +548,7 @@ function SuggestButton() {
 }
 
 export function App() {
+  useEffect(() => { startConversationSearch() }, [])
   // Global smart tooltip for [data-tip] elements, and a fast replacement for the browser's own
   // [title] tooltip — native title tooltips take ~1s+ (OS/browser-controlled, not something CSS
   // or JS can shorten) to appear, which reads as sluggish given how many small badges/pills
@@ -919,6 +921,8 @@ export function App() {
         if (msg.textFilter !== undefined) {
           sessionTextFilter.value = msg.textFilter
         }
+      } else if (msg.type === 'conversationMatches') {
+        receiveConversationMatches(msg as { text?: unknown; matches?: unknown })
       } else if (msg.type === 'instructionFiles' || msg.type === 'appliedSuggestions' || msg.type === 'dismissedSuggestions') {
         // Each reply names the workspace it answers for; stored per workspace (see Instructions.tsx).
         receiveInstructionMessage(msg as unknown as Record<string, unknown>)
@@ -1843,6 +1847,18 @@ function FiltersPopover({ anchor }: { anchor: { current: HTMLElement | null } })
             value={sessionTextFilter.value}
             onInput={e => { evidenceSessionIds.value = null; evidenceSessionPrompt.value = null; sessionTextFilter.value = (e.target as HTMLInputElement).value }}
           />
+          <span />
+          <label class="tr-filter-check" title="Also match the agent's replies and thinking, the tool calls it made and the results it got back, and errors">
+            <input
+              type="checkbox"
+              checked={conversationSearchOn.value}
+              onChange={e => { conversationSearchOn.value = (e.target as HTMLInputElement).checked }}
+            />
+            {' '}Search whole conversations
+            {conversationSearchOn.value && conversationMatches.value !== null && conversationMatches.value.text === sessionTextFilter.value.trim().toLowerCase() && (
+              <span style="color:var(--muted)"> ({conversationMatches.value.bySession.size} match{conversationMatches.value.bySession.size === 1 ? '' : 'es'})</span>
+            )}
+          </label>
 
           {/* Language — only the languages loaded traces actually have (availableLanguages), so a
               <select> rather than pills. Matches a trace whose primary or secondary language is
