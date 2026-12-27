@@ -41,7 +41,7 @@ Run TraceRoost on the same computer as your agents. They send it their prompts, 
 npx traceroost@latest service install     # with Homebrew: traceroost service install
 ```
 
-Manage it later with `traceroost service status`, `service stop`, `service uninstall`, etc. See [Ways to Run](#ways-to-run) below to customize ports/data directory, or for Docker. Does a dev server of yours need the dashboard's port? [Move the dashboard](#moving-the-dashboard-to-another-port) in one step.
+Manage it later with `traceroost service status`, `service stop`, `service uninstall`, etc. See [Ways to Run](#ways-to-run) below to customize ports/data directory. Does a dev server of yours need the dashboard's port? [Move the dashboard](#moving-the-dashboard-to-another-port) in one step.
 
 - [Features](#features)
 - [Data Sources](#data-sources)
@@ -66,10 +66,11 @@ Manage it later with `traceroost service status`, `service stop`, `service unins
   - [Local (OTel and log files)](#local-otel-and-log-files)
   - [Background Service (macOS / Windows / Linux)](#background-service-macos--windows--linux)
   - [Headless forwarder (servers, VMs, SSH-only boxes)](#headless-forwarder-servers-vms-ssh-only-boxes)
-  - [Docker (OTel only)](#docker-otel-only)
+  - [Configuring agents with the setup scripts](#configuring-agents-with-the-setup-scripts)
   - [Moving the dashboard to another port](#moving-the-dashboard-to-another-port)
   - [Projects in OneDrive, Dropbox, Google Drive or Box (macOS)](#projects-in-onedrive-dropbox-google-drive-or-box-macos)
   - [Settings and environment variables](#settings-and-environment-variables)
+  - [Docker (not recommended)](#docker-not-recommended)
 - [Manual Configuration](#manual-configuration)
   - [GitHub Copilot](#github-copilot-1)
   - [Claude Code](#claude-code-1)
@@ -431,27 +432,9 @@ Copilot; answer from the same terminal). `traceroost org leave` stops forwarding
 local credential, even offline. The credential is an owner-only (0600) file,
 `~/.traceroost/team.json`, so it works without an OS keychain or a logged-in desktop session.
 
-### Docker (OTel only)
+### Configuring agents with the setup scripts
 
-> **Docker is the least capable way to run TraceRoost. Prefer the [desktop app](#desktop-app-macos-linux-windows), or the [background service](#background-service-macos--windows--linux) on a machine with no desktop.** It receives live OTel traces only: no log-file history, no agent setup on your host, and no git outcomes.
-
-```bash
-# Data kept in ~/.traceroost on the host (Windows: -v "$env:USERPROFILE\.traceroost:/data")
-docker run --pull=always -p 127.0.0.1:4315:3000 -p 127.0.0.1:4318:4318 \
-  -v ~/.traceroost:/data \
-  traceroost/traceroost
-```
-
-In Docker every request needs the access token TraceRoost creates on first start. Read it with
-`docker exec <container> cat /data/.traceroost/config.json` (`"authToken"`), open
-`http://localhost:4315/?token=<authToken>` once, and give the same token to your agents with the
-setup scripts below (`--token` / `-Token`). The container and a TraceRoost on the host can't share
-one data directory at the same time. Change the host ports in the `-p` mappings if `4315` or `4318`
-is taken.
-
-#### Configuring Agents for Local / Docker
-
-Use the included setup scripts to configure agents automatically, or see [Manual Configuration](#manual-configuration) for the manual steps. For a local native run on `127.0.0.1` (the default) no token is needed; for Docker or LAN mode, add the token:
+Use the included setup scripts to configure agents automatically, or see [Manual Configuration](#manual-configuration) for the manual steps. For a local native run on `127.0.0.1` (the default) no token is needed; for LAN mode or Docker, add the token:
 
 ```bash
 # macOS / Linux
@@ -516,13 +499,40 @@ in `config.json`, or `service install --retention-days N`; `0` keeps everything)
 
 Requires Node.js 22+ and this repository cloned locally: `pnpm install`, then `pnpm run local`.
 
+### Docker (not recommended)
+
+> **We don't recommend running TraceRoost in Docker.** Use the [desktop app](#desktop-app-macos-linux-windows), or the [background service](#background-service-macos--windows--linux) on a machine with no desktop. The image is still published for people who need a container, but it leaves out much of what TraceRoost does:
+
+- **No history from your agents' log files.** A container can't read the logs and databases that Claude Code, Codex, Copilot and the other agents write on your computer. It sees only traces sent to it live over OpenTelemetry, and nothing from before it started.
+- **Traces sent while it's stopped are lost for good.** It records only while the container runs, and the container stops whenever Docker does, for example when Docker Desktop quits. With no log files to fall back on, those traces never come back.
+- **Your data lasts only as long as the container, unless you mount `/data`.** Without `-v`, removing or replacing the container, which is how you update it, throws away your traces, settings and access token.
+- **It can't set up your agents.** You configure each one yourself, with the [setup scripts](#configuring-agents-with-the-setup-scripts) and the access token.
+- **It can't see your repositories or your agents' settings.** Git outcomes, plan limits, and the Advisor's instruction files, skills, MCP servers and Apply need files on your computer, so they don't work.
+- **Every request needs the access token, and updates are manual:** pull the new image and start a new container.
+
+If you still need it:
+
+```bash
+# Data kept in ~/.traceroost on the host (Windows: -v "$env:USERPROFILE\.traceroost:/data")
+docker run -d --restart unless-stopped --pull=always \
+  -p 127.0.0.1:4315:3000 -p 127.0.0.1:4318:4318 \
+  -v ~/.traceroost:/data \
+  traceroost/traceroost
+```
+
+Read the access token with `docker exec <container> cat /data/.traceroost/config.json` (`"authToken"`), open
+`http://localhost:4315/?token=<authToken>` once, and give the same token to your agents with the
+[setup scripts](#configuring-agents-with-the-setup-scripts) (`--token` / `-Token`). The container and a TraceRoost on the host can't share
+one data directory at the same time. Change the host ports in the `-p` mappings if `4315` or `4318`
+is taken.
+
 ## Manual Configuration
 
 TraceRoost sets up Copilot, Claude Code and Codex for you once you say yes (**Set up agents**), so
 you shouldn't need this. It asks first, never touches a setting that already sends to another
 collector, and only keeps its own port current after that. **Remove agent setup** in Settings (or
 `traceroost agents remove`) takes out only what it added. Docker can't set up your host's agents;
-use the [setup scripts](#configuring-agents-for-local--docker) or the steps below. Replace `4318`
+use the [setup scripts](#configuring-agents-with-the-setup-scripts) or the steps below. Replace `4318`
 with your port if you changed it.
 
 ### GitHub Copilot
