@@ -25,6 +25,7 @@ import { ToolsChart } from './Tools'
 import { CHANGE_COLOR } from './SessionCharts'
 import { LogIngestionNote } from './IngestionNote'
 import { ResultsStrip } from './ResultsStrip'
+import { WeekGlanceStrip } from './WeekGlanceStrip'
 import { AgentHealthBanner } from './AgentHealth'
 import { NoTracesYet } from './GettingStarted'
 import { CaptureBadge, CaptureNotice } from './CaptureNotice'
@@ -1325,6 +1326,7 @@ export function Sessions() {
   return (
     <div id="sessions-content" ref={contentRef} style="padding-top:8px">
       <AgentHealthBanner />
+      <WeekGlanceStrip />
       <ResultsStrip />
       <div role="region" aria-label="Traces table" tabIndex={0}>
       {/* Every column but Prompt has a fixed width, so a wide panel's spare space all goes to
