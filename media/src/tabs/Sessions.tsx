@@ -11,7 +11,7 @@ import {
 } from '../state'
 import { PageSizeSelect, SessionsPager } from './Settings'
 import {
-  getAgentColorVar, getAgentSourceLabel, formatMs, formatCompact, formatSessionTime,
+  getAgentColorVar, getAgentSourceLabel, getAgentTagLabel, formatMs, formatCompact, formatSessionTime,
   getDataSourceBadgeHtml, getInitiatorBadgeHtml, getConversationColor, formatTraceIdHash, esc, activateOnKey,
 } from '../utils'
 import { calcSessionCost, oneShotRate, avgEditsPerFile } from '../sessionMetrics'
@@ -991,6 +991,8 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation,
   const rowRef = useRef<HTMLTableRowElement>(null)
   const cost = calcSessionCost(sess)
   const color = getAgentColorVar(sess.source)
+  const agentName = getAgentSourceLabel(sess.source)
+  const agentTag = getAgentTagLabel(sess.source)
   const prompt = sess.userRequest ?? ''
   const isIsolatedToThisGroup = conversation ? isSameIdSet(evidenceSessionIds.value, conversation.memberIds) : false
 
@@ -1108,7 +1110,7 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation,
             (colors match the Outcome bar's own Source/From pills — see
             DATA_SOURCE_COLORS/INITIATOR_COLORS in utils.ts) */}
         <td style="padding:4px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-          <span style={`display:inline-block;width:14px;height:8px;box-sizing:border-box;border-radius:999px;border:1.5px solid ${color};background:color-mix(in srgb, ${color} 35%, transparent);flex-shrink:0;vertical-align:middle`} title={getAgentSourceLabel(sess.source)} />
+          <span class="agent-tag" style={`--agent-tag-color:${color}`} title={agentTag !== agentName ? agentName : undefined}>{agentTag}</span>
           <span style="margin-left:6px;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums">{formatSessionTime(sess)}</span>
           <span style="margin-left:6px" dangerouslySetInnerHTML={{ __html: getDataSourceBadgeHtml(sess.dataSource ?? 'otel') }} />
           <span dangerouslySetInnerHTML={{ __html: getInitiatorBadgeHtml(sess.initiator) }} />

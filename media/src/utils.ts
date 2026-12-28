@@ -263,6 +263,12 @@ export function getAgentSourceLabel(source: string | null | undefined): string {
   return 'Copilot'
 }
 
+/** The short name on an agent's tag in the Traces table: the same as getAgentSourceLabel, but
+ *  "Gemini" rather than "Gemini CLI", so every tag fits a narrow column. */
+export function getAgentTagLabel(source: string | null | undefined): string {
+  return source === 'gemini' ? 'Gemini' : getAgentSourceLabel(source)
+}
+
 /** The agent's colour as #rrggbb for the current theme — for canvas and string-built colours.
  *  DOM styles should use getAgentColorVar, which follows a theme change without a re-render.
  *  Both come from agentColors.ts, the one place agent colours are defined. */

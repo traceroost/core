@@ -333,6 +333,11 @@ button:disabled { cursor: default; opacity: .5; }
 .sig-cell { display: inline-flex; align-items: center; gap: 2px; }
 .sig-more { display: inline-flex; align-items: center; height: 14px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); padding: 0 2px; border-radius: 3px; background: var(--sig-neutral-bg); line-height: 14px; flex-shrink: 0; }
 .trace-expand { color: var(--muted); background: none; border: 0; font: inherit; cursor: pointer; padding: 3px; }
+/* The Traces table's agent tag: the agent's short name in a pill tinted with its colour
+ * (agentColors.ts). The name carries the meaning, so two agents whose colours look alike (Claude
+ * and Cursor, or Codex and Cline for red-green colour blindness) still read apart; the text stays
+ * the foreground colour so a pale agent colour never drops below readable contrast. */
+.agent-tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; border-radius: 999px; border: 1px solid var(--agent-tag-color, var(--muted)); background: color-mix(in srgb, var(--agent-tag-color, var(--muted)) 18%, transparent); color: var(--fg); font-size: var(--fs-xs); line-height: 16px; white-space: nowrap; vertical-align: middle; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; }
 }

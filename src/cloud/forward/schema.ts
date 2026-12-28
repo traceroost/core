@@ -26,7 +26,7 @@ export const SCHEMA_VERSION = '1' as const
 // ── Enums (closed sets — a value outside the set maps to the catch-all, never passes through) ──
 
 /** Wire agent identifier. Hyphenated, unlike the internal `SessionSummaryCard.source`. */
-export type WireAgent = 'claude-code' | 'copilot' | 'codex' | 'cursor' | 'opencode' | 'antigravity' | 'other'
+export type WireAgent = 'claude-code' | 'copilot' | 'codex' | 'cursor' | 'opencode' | 'antigravity' | 'gemini-cli' | 'cline' | 'other'
 
 export type WireAttribution = 'certain' | 'probable' | 'unknown'
 
@@ -89,7 +89,10 @@ export function toWireAgent(source: string): WireAgent {
     case 'opencode':    return 'opencode'
     case 'cursor':      return 'cursor'
     case 'antigravity': return 'antigravity'
-    // Gemini CLI and Cline have no wire id yet: Cloud shows them as Other until it adds them.
+    // Cloud's schema/rollup.v1.json lists both. A Cloud deploy older than that rejects these two
+    // values, so Cloud ships the enum first and a core release carries this after it.
+    case 'gemini':      return 'gemini-cli'
+    case 'cline':       return 'cline'
     default:            return 'other'
   }
 }
