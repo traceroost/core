@@ -575,6 +575,74 @@ suite('DatabaseWriter — source precedence on one key', () => {
   })
 })
 
+suite('DatabaseWriter — a partial OTEL copy of a Claude turn', () => {
+  // The collector started while the turn was running: OTEL saw req_3 only, the transcript all three.
+  const KEY = traceKey('claude', 'prompt-bbbb-2222')
+  const call = (requestId: string, input: number) =>
+    ({ type: 'llm' as const, spanId: `s-${requestId}`, label: 'Response', inputTokens: input, outputTokens: 10, durationMs: 0, isError: false, timestamp: '2024-01-01T00:00:00.000Z', requestId })
+  const otelCard = (o: Partial<SessionSummaryCard> = {}) => makeCard({
+    sessionId: KEY, traceId: 'otel-trace-2', dataSource: 'otel', sourceRank: 3, inputTokens: 300, cacheReadTokens: 0, cacheCreateTokens: 0,
+    totalLlmCalls: 1, timeline: [call('req_3', 300)], ...o,
+  })
+  const logCard = (o: Partial<SessionSummaryCard> = {}) => makeCard({
+    sessionId: KEY, traceId: KEY, dataSource: 'log', sourceRank: 2, inputTokens: 600, cacheReadTokens: 0, cacheCreateTokens: 0,
+    totalLlmCalls: 3, timeline: [call('req_1', 100), call('req_2', 200), call('req_3', 300)], ...o,
+  })
+  const where = `FROM sessions WHERE session_id = '${KEY}'`
+
+  test('OTEL then transcript: the transcript replaces the partial OTEL row, and a re-sent OTEL card keeps it', async () => {
+    const db = await openInMemoryDb()
+    const w = new DatabaseWriter(db, makeStorageUri(), () => {})
+    w.enqueue(otelCard(), 'ws')
+    await w.drain()
+    assert.strictEqual(queryValue(db, `SELECT data_source ${where}`), 'otel')
+    w.enqueue(logCard(), 'ws')
+    await w.drain()
+    assert.strictEqual(queryValue(db, `SELECT data_source ${where}`), 'log')
+    assert.strictEqual(queryInt(db, `SELECT input_tokens ${where}`), 600)
+    assert.strictEqual(queryInt(db, "SELECT COUNT(*) FROM timeline_entries WHERE request_id IS NOT NULL"), 3)
+    w.enqueue(otelCard({ durationMs: 6000 }), 'ws')
+    await w.drain()
+    assert.strictEqual(queryValue(db, `SELECT data_source ${where}`), 'log')
+    db.close()
+  })
+
+  test('transcript then OTEL: the partial OTEL card never replaces the stored transcript', async () => {
+    const db = await openInMemoryDb()
+    const w = new DatabaseWriter(db, makeStorageUri(), () => {})
+    w.enqueue(logCard(), 'ws')
+    await w.drain()
+    w.enqueue(otelCard(), 'ws')
+    await w.drain()
+    assert.strictEqual(queryValue(db, `SELECT data_source ${where}`), 'log')
+    assert.strictEqual(queryInt(db, `SELECT input_tokens ${where}`), 600)
+    db.close()
+  })
+
+  test('queued together: the transcript wins over the partial OTEL card either way round', async () => {
+    for (const order of [['otel', 'log'], ['log', 'otel']]) {
+      const db = await openInMemoryDb()
+      const w = new DatabaseWriter(db, makeStorageUri(), () => {})
+      w.enqueue(makeCard({ sessionId: 'another-trace', traceId: 'another-trace' }), 'ws')
+      for (const o of order) w.enqueue(o === 'otel' ? otelCard() : logCard(), 'ws')
+      await w.drain()
+      assert.strictEqual(queryValue(db, `SELECT data_source ${where}`), 'log', order.join(' then '))
+      db.close()
+    }
+  })
+
+  test('a whole OTEL copy (every transcript call present) still wins by rank', async () => {
+    const db = await openInMemoryDb()
+    const w = new DatabaseWriter(db, makeStorageUri(), () => {})
+    w.enqueue(logCard(), 'ws')
+    await w.drain()
+    w.enqueue(otelCard({ inputTokens: 600, totalLlmCalls: 3, timeline: logCard().timeline }), 'ws')
+    await w.drain()
+    assert.strictEqual(queryValue(db, `SELECT data_source ${where}`), 'otel')
+    db.close()
+  })
+})
+
 suite('DatabaseWriter — OTEL downgrade guard', () => {
   test('a card with fewer calls never replaces a richer stored OTEL row', async () => {
     const db = await openInMemoryDb()

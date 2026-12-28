@@ -260,6 +260,7 @@ CREATE TABLE IF NOT EXISTS timeline_entries (
   cache_read_tokens   INTEGER,
   cache_create_tokens INTEGER,
   cache_create_1h_tokens INTEGER,
+  request_id    TEXT,
   ttft          INTEGER,
   duration_ms   INTEGER NOT NULL DEFAULT 0,
   action        TEXT,
