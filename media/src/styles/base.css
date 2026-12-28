@@ -325,6 +325,10 @@ button:disabled { cursor: default; opacity: .5; }
 .sig-badge { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 18px; height: 18px; border-radius: 4px; vertical-align: middle; background: var(--sig-neutral-bg); color: var(--fg); }
 .sig-badge svg { width: 12px; height: 12px; }
 .sig-badge.sm { width: 14px; height: 14px; border-radius: 3px; }
+/* The Traces table's Out column: the outcome shape in a tile the size of the Signals column's
+ * tiles, tinted in the outcome's own colour. */
+.outcome-tile { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 18px; height: 18px; border-radius: 4px; vertical-align: middle; cursor: default; background: color-mix(in srgb, currentColor 16%, transparent); }
+.outcome-tile svg { width: 12px; height: 12px; }
 .sig-badge.sm svg { width: 10px; height: 10px; }
 .sig-badge.warning { background: color-mix(in srgb, var(--sig-warning) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sig-warning) 35%, transparent); color: var(--sig-warning-fg); }
 .sig-badge.critical { background: var(--sig-critical); color: var(--sig-critical-fg); }

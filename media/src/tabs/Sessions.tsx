@@ -71,10 +71,10 @@ export function OutcomeShape({ outcome }: { outcome: FileOutcome }) {
   return (
     <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="display:block">
       {outcome === 'merged' && <path d="M20 6 9 17l-5-5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />}
-      {outcome === 'committed' && <circle cx="12" cy="12" r="7" fill="currentColor" />}
+      {outcome === 'committed' && <circle cx="12" cy="12" r="9" fill="currentColor" />}
       {outcome === 'abandoned' && <>
-        <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.5" />
-        <path d="M12 5a7 7 0 0 1 0 14z" fill="currentColor" />
+        <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="3" />
+        <path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" />
       </>}
     </svg>
   )
@@ -90,7 +90,8 @@ function GitOutcomeBadge({ sessionId }: { sessionId: string }) {
       role="img"
       tabIndex={0}
       aria-label={`${meta.label}. ${meta.description}`}
-      style={`display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;color:${meta.color};vertical-align:middle;cursor:default;flex-shrink:0`}
+      class="outcome-tile"
+      style={`color:${meta.color}`}
       // data-tip-html renders this as markup: go.reason names the repo's trunk branch, and a ref
       // name may contain `<`/`>` — escape it, the one non-static piece here.
       title={`<b>${meta.label}</b>\n${meta.description}\n${esc(go.reason)}`}
