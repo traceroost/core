@@ -4,7 +4,7 @@ import { entryTexts } from '../conversationSearch'
 import type { SessionSummaryCard, TimelineEntry, EditDetail } from '../summarizers/summarizerTypes'
 import { calcSessionCostUsd } from '../pricing'
 import { bumpSessionsVersion } from './sessionsVersion'
-import { conversationKey } from '../claudeConversation'
+import { conversationKey, callRequestIds, otelMissedCalls } from '../claudeConversation'
 import { sourceRankOf } from '../traceIdentity'
 
 // Strings below this length are kept inline in the DB row rather than written to a blob file.
@@ -44,9 +44,9 @@ const CREATED_AT_NOW_SQL = "CAST(strftime('%s', 'now') AS INTEGER) * 1000"
 const INSERT_TIMELINE_SQL = `INSERT INTO timeline_entries (
         session_id, span_id, position, type, label, model,
         input_tokens, output_tokens, cache_read_tokens, cache_create_tokens, cache_create_1h_tokens,
-        ttft, duration_ms, action, decision,
+        request_id, ttft, duration_ms, action, decision,
         is_error, error_message, timestamp, has_blob
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 
 const INSERT_CONVERSATION_TEXT_SQL = `INSERT INTO conversation_text (session_id, position, kind, text) VALUES (?,?,?,?)`
 
@@ -129,18 +129,22 @@ export class DatabaseWriter {
     // lower-rank card never replaces a higher-rank row — a transcript re-scan after the OTEL card
     // landed keeps the OTEL row. Within a rank the newer card wins. Checked again at write time.
     try {
-      const stored = this._storedRank(card.sessionId)
-      if (stored !== null && stored > sourceRankOf(card)) {
+      const stored = this._storedRow(card.sessionId)
+      const completeness = stored ? this._completeness(card, stored.dataSource, () => this._storedRequestIds(card.sessionId)) : null
+      if (stored !== null && stored.rank > sourceRankOf(card) && completeness !== 'replace') {
         this._backfillFrom(card)
         return
       }
+      if (completeness === 'keep') return
     } catch { /* non-fatal — proceed to enqueue */ }
     // The same rule against a card still waiting to be written: a transcript card queued behind a
     // higher-rank OTEL card for its key (both waiting while another write is in flight) would
     // otherwise replace it in `pending`, and the OTEL card, which no new span may ever re-send,
     // would be lost. Keep the queued card, with what only the transcript knows carried onto it.
     const queued = this.pending.get(card.sessionId)?.card
-    if (queued && sourceRankOf(queued) > sourceRankOf(card)) {
+    const queuedCompleteness = queued ? this._completeness(card, queued.dataSource === 'log' ? 'log' : 'otel', () => callRequestIds(queued)) : null
+    if (queuedCompleteness === 'keep') return
+    if (queued && sourceRankOf(queued) > sourceRankOf(card) && queuedCompleteness !== 'replace') {
       queued.conversationId ??= card.conversationId
       queued.subagentCount ??= card.subagentCount
       queued.gitBranch ??= card.gitBranch
@@ -156,14 +160,28 @@ export class DatabaseWriter {
     }
   }
 
-  /** The stored row's source rank (inferred for a row written before ranks existed), or null. */
-  private _storedRank(sessionId: string): number | null {
-    return this._storedRow(sessionId)?.rank ?? null
+  /**
+   * Claude only: a turn's transcript and OTEL copies compared call by call (claudeConversation.ts
+   * otelMissedCalls), `card` against the copy already held (stored or queued). 'replace': the
+   * incoming transcript has calls the held OTEL copy missed, so it replaces that copy despite its
+   * lower rank. 'keep': the incoming OTEL copy missed calls the held transcript has, so it must not
+   * replace it. null: the usual rank rules decide. `heldIds` is only read when needed.
+   */
+  private _completeness(card: SessionSummaryCard, held: 'log' | 'otel', heldIds: () => Set<string>): 'replace' | 'keep' | null {
+    if (card.source !== 'claude_code' || card.dataSource === held) return null
+    if (card.dataSource === 'log') return otelMissedCalls(heldIds(), callRequestIds(card)) ? 'replace' : null
+    return otelMissedCalls(callRequestIds(card), heldIds()) ? 'keep' : null
+  }
+
+  /** The request ids of a stored session's calls (timeline_entries.request_id). */
+  private _storedRequestIds(sessionId: string): Set<string> {
+    const rows = this.db.exec('SELECT request_id FROM timeline_entries WHERE session_id = ? AND request_id IS NOT NULL', [sessionId])
+    return new Set((rows[0]?.values ?? []).map(r => String(r[0])))
   }
 
   /** What a write needs to know about the stored row, in one lookup: its source rank, and — for an
    *  OTEL row — its call count (see _isDowngradeOfStoredOtelRow). Null when there is no row. */
-  private _storedRow(sessionId: string): { rank: number; otelCalls: number | null } | null {
+  private _storedRow(sessionId: string): { rank: number; otelCalls: number | null; dataSource: 'log' | 'otel' } | null {
     const rows = this.db.exec(
       'SELECT source_rank, data_source, total_llm_calls, input_tokens, output_tokens, total_tool_calls FROM sessions WHERE session_id = ?',
       [sessionId],
@@ -177,7 +195,7 @@ export class DatabaseWriter {
       inputTokens: Number(row[3] ?? 0),
       outputTokens: Number(row[4] ?? 0),
     })
-    return { rank, otelCalls: row[1] === 'otel' ? Number(row[2] ?? 0) + Number(row[5] ?? 0) : null }
+    return { rank, otelCalls: row[1] === 'otel' ? Number(row[2] ?? 0) + Number(row[5] ?? 0) : null, dataSource: row[1] === 'log' ? 'log' : 'otel' }
   }
 
   /** A lower-rank card that lost to the stored row still carries what only its source knows: the
@@ -354,8 +372,13 @@ export class DatabaseWriter {
     }
     // Precedence again at write time: a higher-rank card may have been written since enqueue.
     const storedRank = stored?.rank ?? null
-    if (storedRank !== null && storedRank > sourceRankOf(card)) {
+    const completeness = stored ? this._completeness(card, stored.dataSource, () => this._storedRequestIds(card.sessionId)) : null
+    if (storedRank !== null && storedRank > sourceRankOf(card) && completeness !== 'replace') {
       this._backfillFrom(card)
+      return
+    }
+    if (completeness === 'keep') {
+      this.log(`DatabaseWriter: kept stored transcript of ${card.sessionId}; the OTel copy missed some of its calls`)
       return
     }
     // Everything the rows below will hold, computed up front: if it's exactly what this writer
@@ -512,6 +535,7 @@ export class DatabaseWriter {
       entry.cacheReadTokens ?? null,
       entry.cacheCreateTokens ?? null,
       entry.cacheCreate1hTokens ?? null,
+      entry.requestId ?? null,
       entry.ttft ?? null,
       entry.durationMs,
       entry.action ?? null,

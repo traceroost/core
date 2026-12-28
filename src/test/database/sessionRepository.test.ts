@@ -27,6 +27,14 @@ suite('mergeSessions', () => {
     assert.strictEqual(result[0].model, 'db-model')
   })
 
+  test('a live Claude OTEL card with fewer calls than the stored transcript does not replace it', () => {
+    const stored = makeCard('k', '2024-01-01T10:00:00Z', { source: 'claude_code', dataSource: 'log', sourceRank: 2, totalLlmCalls: 45, inputTokens: 6_000_000 })
+    const partial = makeCard('k', '2024-01-01T10:00:00Z', { source: 'claude_code', dataSource: 'otel', sourceRank: 3, totalLlmCalls: 14, inputTokens: 2_600_000 })
+    assert.strictEqual(mergeSessions([stored], [partial])[0].dataSource, 'log')
+    const whole = { ...partial, totalLlmCalls: 45 }
+    assert.strictEqual(mergeSessions([stored], [whole])[0].dataSource, 'otel')
+  })
+
   test('live sessions win on conflict with the same sessionId', () => {
     const db = [makeCard('s1', '2024-01-01T00:00:00.000Z', { model: 'db-model' })]
     const live = [makeCard('s1', '2024-01-01T00:00:00.000Z', { model: 'live-model' })]

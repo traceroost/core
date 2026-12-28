@@ -285,6 +285,7 @@ export class DatabaseReader {
         cacheReadTokens:   (ecol(row, 'cache_read_tokens') as number | null) ?? undefined,
         cacheCreateTokens: (ecol(row, 'cache_create_tokens') as number | null) ?? undefined,
         cacheCreate1hTokens: (ecol(row, 'cache_create_1h_tokens') as number | null) ?? undefined,
+        requestId:    (ecol(row, 'request_id') as string | null) ?? undefined,
         ttft:         (ecol(row, 'ttft') as number | null) ?? undefined,
         durationMs:   (ecol(row, 'duration_ms') as number) ?? 0,
         action:       (ecol(row, 'action') as string | null) ?? undefined,

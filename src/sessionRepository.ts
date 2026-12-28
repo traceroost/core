@@ -78,6 +78,11 @@ export function mergeSessions(
     // Source precedence first (stable trace identity: a stored transcript row and a live OTEL
     // card of the same turn share one key), then the fuller card within a rank.
     const live = sourceRankOf(s), kept = sourceRankOf(stored)
+    // A live Claude OTEL copy with fewer model calls than the stored transcript missed part of the
+    // turn (the writer keeps that transcript: claudeConversation.ts otelMissedCalls), so it doesn't
+    // replace it here either. Listed rows carry no timeline, so the call counts stand in for ids.
+    if (live > kept && s.source === 'claude_code' && s.dataSource === 'otel' && stored.dataSource === 'log'
+      && stored.totalLlmCalls > s.totalLlmCalls) return false
     return live !== kept ? live > kept : calls(stored) <= calls(s)
   })
   const liveIds = new Set(liveWinners.map(s => s.sessionId))

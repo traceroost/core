@@ -1,6 +1,6 @@
 import * as assert from 'assert'
 import type { SessionSummaryCard } from '../summarizers/summarizerTypes'
-import { conversationKey, mergeCardsByKey } from '../claudeConversation'
+import { conversationKey, mergeCardsByKey, otelMissedCalls } from '../claudeConversation'
 import { traceKey, toUuid, traceKeysInWindow, localHorizonOf } from '../traceIdentity'
 
 function card(overrides: Partial<SessionSummaryCard>): SessionSummaryCard {
@@ -47,6 +47,29 @@ suite('claudeConversation — merging a turn\'s OTEL and log cards by key', () =
   test('different keys are never merged — e.g. a derived OTEL key and a transcript turn', () => {
     const merged = mergeCardsByKey([otel({ sessionId: 'derived-key', derived: true })], [log()])
     assert.strictEqual(merged.length, 2)
+  })
+})
+
+suite('claudeConversation — a partial OTEL copy of a turn', () => {
+  const call = (requestId: string | undefined) =>
+    ({ type: 'llm', spanId: `s-${requestId}`, label: 'Response', inputTokens: 100, outputTokens: 10, durationMs: 0, isError: false, timestamp: '2026-01-01T00:02:00.000Z', requestId })
+  const calls = (...ids: Array<string | undefined>) => ids.map(call) as SessionSummaryCard['timeline']
+
+  test('the transcript wins when it has calls the OTEL copy missed (the collector started mid-turn)', () => {
+    const merged = mergeCardsByKey([otel({ timeline: calls('req_3') })], [log({ timeline: calls('req_1', 'req_2', 'req_3') })])
+    assert.strictEqual(merged.length, 1)
+    assert.strictEqual(merged[0].dataSource, 'log')
+  })
+
+  test('a whole OTEL copy keeps winning, extra OTEL-only calls (prompt suggestions) included', () => {
+    const merged = mergeCardsByKey([otel({ timeline: calls('req_1', 'req_2', 'req_s') })], [log({ timeline: calls('req_1', 'req_2') })])
+    assert.strictEqual(merged[0].dataSource, 'otel')
+  })
+
+  test('an OTEL copy with no request ids (an older agent version) is never judged partial', () => {
+    assert.strictEqual(otelMissedCalls(new Set(), ['req_1']), false)
+    const merged = mergeCardsByKey([otel({ timeline: calls(undefined) })], [log({ timeline: calls('req_1') })])
+    assert.strictEqual(merged[0].dataSource, 'otel')
   })
 })
 

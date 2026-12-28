@@ -31,7 +31,7 @@ export function mergeCardsByKey(otelCards: SessionSummaryCard[], logCards: Itera
   for (const log of logs) {
     const otel = byKey.get(log.sessionId)
     if (!otel) { merged.push(log); continue }
-    const winner = sourceRankOf(log) > sourceRankOf(otel) ? log : otel
+    const winner = sourceRankOf(log) > sourceRankOf(otel) || otelMissedCalls(callRequestIds(otel), callRequestIds(log)) ? log : otel
     const loser = winner === log ? otel : log
     const extra: Partial<SessionSummaryCard> = {}
     if (!winner.conversationId && loser.conversationId) extra.conversationId = loser.conversationId
@@ -43,6 +43,29 @@ export function mergeCardsByKey(otelCards: SessionSummaryCard[], logCards: Itera
     byKey.set(log.sessionId, Object.keys(extra).length > 0 ? { ...winner, ...extra } : winner)
   }
   return [...byKey.values(), ...merged]
+}
+
+/** The Anthropic request ids of a card's model calls (Claude OTEL `request_id`, transcript
+ *  `requestId`). Empty for a source or an agent version that records none. */
+export function callRequestIds(card: Pick<SessionSummaryCard, 'timeline'>): Set<string> {
+  const ids = new Set<string>()
+  for (const e of card.timeline ?? []) if (e.requestId) ids.add(e.requestId)
+  return ids
+}
+
+/**
+ * Whether a turn's OTEL copy missed model calls its transcript recorded: the transcript has a
+ * request id the OTEL copy doesn't. OTEL only sees what was exported while a collector listened,
+ * so a turn already running when the collector started (or one whose spans were dropped) is
+ * partial there, subagents included, and the transcript holds the whole turn. That copy then
+ * wins whatever the source ranks say, or the turn's tokens and cost would be short. An OTEL copy
+ * with no request ids at all (an agent version that records none) is never judged this way.
+ * Shared by mergeCardsByKey and database/writer.ts, so both surfaces keep the same copy.
+ */
+export function otelMissedCalls(otelIds: ReadonlySet<string>, transcriptIds: Iterable<string>): boolean {
+  if (otelIds.size === 0) return false
+  for (const id of transcriptIds) if (!otelIds.has(id)) return true
+  return false
 }
 
 /** A Claude OTEL turn whose root span hasn't arrived (still running, or never sent: Claude Code
