@@ -73,10 +73,10 @@ export function OutcomeShape({ outcome }: { outcome: FileOutcome }) {
   return (
     <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="display:block">
       {outcome === 'merged' && <path d="M20 6 9 17l-5-5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />}
-      {outcome === 'committed' && <circle cx="12" cy="12" r="7" fill="currentColor" />}
+      {outcome === 'committed' && <circle cx="12" cy="12" r="9" fill="currentColor" />}
       {outcome === 'abandoned' && <>
-        <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.5" />
-        <path d="M12 5a7 7 0 0 1 0 14z" fill="currentColor" />
+        <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="3" />
+        <path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" />
       </>}
     </svg>
   )
@@ -92,7 +92,8 @@ function GitOutcomeBadge({ sessionId }: { sessionId: string }) {
       role="img"
       tabIndex={0}
       aria-label={`${meta.label}. ${meta.description}`}
-      style={`display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;color:${meta.color};vertical-align:middle;cursor:default;flex-shrink:0`}
+      class="outcome-tile"
+      style={`color:${meta.color}`}
       // data-tip-html renders this as markup: go.reason names the repo's trunk branch, and a ref
       // name may contain `<`/`>` — escape it, the one non-static piece here.
       title={`<b>${meta.label}</b>\n${meta.description}\n${esc(go.reason)}`}
@@ -114,7 +115,7 @@ function LogMarker() {
       aria-label="Log file: built from conversation logs, with tokens, tool calls and messages but no timing or speed data"
       title={'<b>Log file</b>\nBuilt from conversation logs: tokens, tool calls, messages (no timing or speed data)'}
       data-tip-html
-    >log</span>
+    >Log</span>
   )
 }
 
@@ -1221,7 +1222,7 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, cols, columnC
 
         {/* Chevron */}
         <td style="padding:4px 2px 4px 4px;width:16px;color:var(--muted);font-size:var(--fs-xs);white-space:nowrap">
-          <button class="trace-expand" aria-label={expanded ? 'Collapse trace' : 'Expand trace'} aria-expanded={expanded} onClick={e => { e.stopPropagation(); toggle() }}><IconChevron direction={expanded ? 'down' : 'right'} size={10} /></button>
+          <button class="trace-expand" aria-label={expanded ? 'Collapse trace' : 'Expand trace'} aria-expanded={expanded} onClick={e => { e.stopPropagation(); toggle() }}><IconChevron direction={expanded ? 'down' : 'right'} size={14} /></button>
         </td>
 
         {/* Agent: its short name on a tag tinted in its colour (agentColors.ts). */}
@@ -1543,7 +1544,7 @@ export function Sessions() {
   const conversationInfo = buildConversationInfo(sessions)
   // Fixed widths for every column but Prompt, which takes the rest (and at least 240px).
   const widths: Array<number | null> = [
-    8, 18, 84, 216,
+    8, 24, 84, 216,
     ...(cols.has('model') ? [100] : []),
     ...(cols.has('language') ? [64] : []),
     ...(cols.has('changes') ? [80] : []),
@@ -1587,7 +1588,7 @@ export function Sessions() {
             </th>
             <th style="width:16px;padding:3px 2px 3px 4px" />
             {sortHeader('source', 'Agent')}
-            {sortHeader('start_time', 'Started', 'left', `<b>Started</b>\nWhen the trace began. Marks after the time flag what's unusual about a trace:\nlog = read from a log file, with no timing or speed data\nArrow = started by the agent (a sub-task or an API call), not typed by a person\nP = partial capture: the trace's record is incomplete\nRed count = errors in the trace (in the Turns column when that's showing)`)}
+            {sortHeader('start_time', 'Started', 'left', `<b>Started</b>\nWhen the trace began. Marks after the time flag what's unusual about a trace:\nLog = read from a log file, with no timing or speed data\nArrow = started by the agent (a sub-task or an API call), not typed by a person\nP = partial capture: the trace's record is incomplete\nRed count = errors in the trace (in the Turns column when that's showing)`)}
             {cols.has('model') && sortHeader('model', 'Model')}
             {cols.has('language') && sortHeader('language', 'Lang', 'left', '<b>Language</b>\nMost common code language among the files the agent read or changed (README/config/lockfiles excluded), abbreviated (TS, Py, C++…); hover a cell for the full name. "+1" means a second language was touched too; hover it for both. "—" means a trace stored before language tracking.')}
             {cols.has('changes') && sortHeader('lines', 'Changes', 'left', '<b>Changes</b>\nFiles the agent edited or wrote, and lines its own edit/write tool calls added (+) and removed (−). Agent-authored edits, not git commit stats. Lines show "+? −?" (unknown, not zero) when the agent\'s logs don\'t record edit contents.')}
