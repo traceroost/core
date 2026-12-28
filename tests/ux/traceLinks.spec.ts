@@ -103,7 +103,7 @@ test('Advisor › a suggestion’s View traces shows just its traces, from page 
     files: [{ agent: 'claude_code', label: 'Claude Code', relativePath: 'CLAUDE.md', exists: false, content: '' }],
   }, '*'))
   const card = page.locator('[data-suggestion-id]').filter({ hasText: 'Add hotModule.ts to instruction file' }).first()
-  await card.getByRole('button', { name: 'View traces ↗' }).click()
+  await card.getByRole('button', { name: 'View traces' }).click()
 
   await expect(page.locator('.tabs').getByRole('button', { name: 'Traces', exact: true })).toHaveAttribute('aria-current', 'page')
   const banner = page.getByText(/^Showing \d+ traces? from instruction suggestion$/)

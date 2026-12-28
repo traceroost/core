@@ -3,34 +3,56 @@ import { sessions } from './fixtures'
 
 /**
  * The header's icon-only buttons (App.tsx) draw just an SVG — each needs an accessible name of
- * its own, or a screen reader announces a row of unlabeled "button"s.
+ * its own, or a screen reader announces a row of unlabeled "button"s. The less-used actions
+ * (Action log, Model rates, Make a suggestion) sit behind More, each with its name in words.
  */
-test('header icon buttons have accessible names', async ({ page }) => {
+test('header icon buttons have accessible names; More holds the less-used actions', async ({ page }) => {
   await page.goto('/')
   await page.locator('#sessions-content').waitFor()
-  for (const name of ['Alerts', 'Action log', 'Settings', 'Pricing', 'Help']) {
+  for (const name of ['Alerts', 'Settings', 'Help', 'More']) {
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(1)
+  }
+  for (const name of ['Action log', 'Pricing']) {
+    await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
   }
   const help = page.getByRole('button', { name: 'Help', exact: true })
   await expect(help).toHaveAttribute('aria-pressed', 'false')
   await help.click()
   await expect(help).toHaveAttribute('aria-pressed', 'true')
+
+  const more = page.getByRole('button', { name: 'More', exact: true })
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  await more.click()
+  await expect(more).toHaveAttribute('aria-expanded', 'true')
+  const menu = page.locator('#header-more-menu')
+  await expect(menu.getByRole('button', { name: /^Action log/ })).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(more).toBeFocused()
+
+  // Model rates opens the per-token rates and closes the menu; More stays lit while it shows.
+  await more.click()
+  await menu.getByRole('button', { name: /^Model rates/ }).click()
+  await expect(menu).toHaveCount(0)
+  await expect(more).toHaveClass(/active/)
 })
 
 /**
- * "Make a suggestion" (App.tsx's SuggestButton, URL from media/src/suggest.ts) sits in the same
- * icon group and opens TraceRoost Cloud's public /suggest page in a new browser tab — carrying
+ * "Make a suggestion" (App.tsx's MoreMenu, URL from media/src/suggest.ts) sits under More in the
+ * same icon group and opens TraceRoost Cloud's public /suggest page in a new browser tab — carrying
  * only from=core and a "core <version> · <tab>" context, never workspace paths or prompts.
  */
 test('suggestion link opens the public /suggest page with a context free of user data', async ({ page, context }) => {
   await context.route('https://stage.traceroost.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>suggest</title>' }))
   await page.goto('/')
   await page.locator('#sessions-content').waitFor()
-  const suggest = page.getByRole('link', { name: 'Make a suggestion', exact: true })
+  const more = page.getByRole('button', { name: 'More', exact: true })
+  await more.click()
+  const suggest = page.getByRole('link', { name: /^Make a suggestion/ })
   await expect(suggest).toHaveCount(1)
-  // Same icon group as Help: both are children of the right-hand header container.
+  // Same icon group as Help: More is in the right-hand header container.
   const group = page.locator('.tabs > div').filter({ has: page.getByRole('button', { name: 'Help', exact: true }) })
-  await expect(group.getByRole('link', { name: 'Make a suggestion', exact: true })).toHaveCount(1)
+  await expect(group.getByRole('link', { name: /^Make a suggestion/ })).toHaveCount(1)
   await expect(suggest).toHaveAttribute('target', '_blank')
 
   const [popup] = await Promise.all([page.waitForEvent('popup'), suggest.click()])
@@ -42,6 +64,7 @@ test('suggestion link opens the public /suggest page with a context free of user
 
   // The context follows the active tab, and still carries nothing from the fixture traces.
   await page.getByRole('button', { name: 'Help', exact: true }).click()
+  await more.click()
   const href = new URL((await suggest.getAttribute('href'))!)
   expect(href.searchParams.get('context')).toBe('core UX fixture · Help')
   expect(href.search).not.toMatch(/fixtures|Task|ux-/)

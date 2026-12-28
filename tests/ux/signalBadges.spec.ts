@@ -79,9 +79,9 @@ test('signal icons share one tile across the dashboard, differing only by severi
   const tiles = cell.locator('.sig-badge')
   await expect(tiles).toHaveCount(3)
   await expect(cell.locator('.sig-more')).toHaveText('+2')
-  await expect(tiles.nth(0)).toHaveClass('sig-badge critical sm')
-  await expect(tiles.nth(1)).toHaveClass('sig-badge warning sm')
-  await expect(tiles.nth(2)).toHaveClass('sig-badge warning sm')
+  await expect(tiles.nth(0)).toHaveClass('sig-badge critical md')
+  await expect(tiles.nth(1)).toHaveClass('sig-badge warning md')
+  await expect(tiles.nth(2)).toHaveClass('sig-badge warning md')
   // Tooltip, label and focus behaviour unchanged by the new wrapper.
   await expect(tiles.nth(0)).toHaveAttribute('role', 'img')
   await expect(tiles.nth(0)).toHaveAttribute('tabindex', '0')

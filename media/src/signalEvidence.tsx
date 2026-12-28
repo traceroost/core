@@ -4,6 +4,7 @@ import { SIGNAL_SEVERITY_COLOR } from './signalIcons'
 import { formatCompact, formatLlmLabel, formatMs, formatToolLabel } from './utils'
 import { calcEntryCost } from './sessionMetrics'
 import { fmtUsd } from './sessionMetrics'
+import { IconError } from './icons'
 
 // Step-level evidence for an insight: which timeline entries made it fire. Loop signals carry
 // theirs from the detectors (src/signalEvidence.ts — the loaded timeline has no tool results or
@@ -303,7 +304,7 @@ export function InsightEvidence({ ins, timeline, model, stepNumber, onShowSteps 
                   <div class="ev-step-main">
                     {no !== undefined && <span class="ev-step-no">#{no}</span>}
                     {entry && <span class="ev-badge">{stepBadge(entry)}</span>}
-                    {entry?.isError && <span class="ev-error" title="This step errored">✕</span>}
+                    {entry?.isError && <span class="ev-error" role="img" aria-label="This step errored" title="This step errored"><IconError size={11} /></span>}
                     <span class="ev-label" title={stepLabel(step, entry)}>{stepLabel(step, entry)}</span>
                     <span class="ev-note">{step.note}</span>
                   </div>

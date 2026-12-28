@@ -2,6 +2,7 @@ import { signal } from '@preact/signals'
 import { useEffect } from 'preact/hooks'
 import { vscode, goToHelp } from '../../state'
 import { useDialog } from '../../a11y'
+import { IconWarning } from '../../icons'
 
 // ── The one description of the payload promise ──────────────────────────────
 // Mirrors src/cloud/org/privacy.ts, which mirrors the OAuth consent screen. A test on the extension
@@ -282,7 +283,7 @@ export function OrgNoticeBanner() {
   if (!notice) return null
   return (
     <div class="collector-conflict-banner" role="alert">
-      <span class="collector-conflict-banner-icon">⚠</span>
+      <span class="collector-conflict-banner-icon" aria-hidden="true"><IconWarning size={14} /></span>
       <div style="flex:1">
         <strong>{NOTICE_TITLE[notice.kind]}</strong>
         <div style="margin-top:2px">{notice.message}</div>

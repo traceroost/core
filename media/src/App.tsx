@@ -43,11 +43,12 @@ import { checkAutomations } from './tabs/Automation'
 import { receiveInstructionMessage, receiveInstructionApplied } from './tabs/Instructions'
 import { AgentsSettings } from './tabs/AgentHealth'
 import { adapterHealth, type AgentHealthRow } from './agentHealth'
-import { IngestionToggles, McpToggle, OtelReconfigureButton, DashboardPortSetting, CloudStorageProjectsSetting, ThemeToggle, SessionsPageSizeControl, ShowPlanLimitsToggle, PageSizeSelect, SessionsPager } from './tabs/Settings'
+import { IngestionToggles, McpToggle, OtelReconfigureButton, DashboardPortSetting, CloudStorageProjectsSetting, ThemeToggle, SessionsPageSizeControl, ShowPlanLimitsToggle } from './tabs/Settings'
 import { OrgButton, OrgPanel, OrgNoticeBanner, orgOpen, requestOrgStatus, handleOrgPanelMessage } from './orgPanel'
 import { planUsageSnapshot, type PlanUsageSnapshot } from './planUsage'
 import { suggestionUrl } from './suggest'
 import { AGENT_SETUP_DECLINED, AGENT_SETUP_DONT, AGENT_SETUP_EXPLANATION, AGENT_SETUP_NOT_NOW, AGENT_SETUP_QUESTION, AGENT_SETUP_YES } from './agentSetupText'
+import { IconChevron, IconClose, IconWarning } from './icons'
 
 /** The REPO filter's empty state, shown as its placeholder and first list entry. */
 const REPO_ALL = 'All'
@@ -110,7 +111,7 @@ function ConfigPanel() {
           style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px;padding:0 4px;line-height:1"
           title="Close (Esc)"
           aria-label="Close settings"
-        >×</button>
+        ><IconClose size={14} /></button>
       </div>
       {window.__STANDALONE__ === true && <ThemeToggle />}
       <SessionsPageSizeControl />
@@ -229,7 +230,7 @@ function ActionLogPanel() {
           style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px;padding:0 4px;line-height:1"
           title="Close (Esc)"
           aria-label="Close action log"
-        >×</button>
+        ><IconClose size={14} /></button>
       </div>
       {entries.length === 0
         ? <div style="padding:14px;font-size:11px;color:var(--muted)">Nothing has run yet since TraceRoost started.</div>
@@ -353,35 +354,47 @@ function IconLog() {
   )
 }
 
-// A person shouting — head and shoulders with sound waves from the mouth. Same path data as
-// TraceRoost Cloud's public/brand/suggest.svg, at the header icons' stroke width.
+// A speech bubble: say something to the people who make TraceRoost.
 function IconSuggest() {
   return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block">
-      <circle cx="8" cy="8" r="3.5" />
-      <path d="M2 21v-1.5A5.5 5.5 0 0 1 7.5 14h1a5.5 5.5 0 0 1 5.5 5.5V21" />
-      <path d="M14.5 6a3.5 3.5 0 0 1 0 5" />
-      <path d="M17.5 4a6.5 6.5 0 0 1 0 9" />
-      <path d="M20.5 2a9.5 9.5 0 0 1 0 13" />
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block" aria-hidden="true">
+      <path d="M21 12a8 8 0 0 1-8 8H4l2.5-3A8 8 0 1 1 21 12z" />
     </svg>
   )
 }
 
-function IconDollar() {
+// A small table: the per-token rates behind every cost estimate. Not a dollar sign, which read as
+// TraceRoost's own price.
+function IconRates() {
   return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block">
-      <circle cx="12" cy="12" r="10" />
-      <path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" />
-      <path d="M12 6v12" />
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 10h18" />
+      <path d="M3 15h18" />
+      <path d="M10 10v10" />
     </svg>
   )
 }
 
+// Three dots: the less-used header actions.
+function IconMore() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" style="display:block" aria-hidden="true">
+      <circle cx="5" cy="12" r="1.8" />
+      <circle cx="12" cy="12" r="1.8" />
+      <circle cx="19" cy="12" r="1.8" />
+    </svg>
+  )
+}
+
+// A download arrow: a new version is ready to get. Good news, so it carries a blue dot rather than
+// the amber "!" an alert would.
 function IconUpdate() {
   return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block">
-      <path d="M12 19V5" />
-      <path d="M5 12l7-7 7 7" />
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block" aria-hidden="true">
+      <path d="M12 3v12" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M5 21h14" />
     </svg>
   )
 }
@@ -471,7 +484,7 @@ function UpdateButton() {
         aria-expanded={open}
         onClick={() => { versionCheckOpen.value = !versionCheckOpen.value }}
       ><IconUpdate /></button>
-      <span class="alert-badge">!</span>
+      <span class="update-dot" aria-hidden="true" />
       {open && <UpdateStatusCard info={info} />}
     </div>
   )
@@ -503,47 +516,70 @@ function HelpButton() {
   )
 }
 
-function LogButton() {
-  const active = actionLogOpen.value
-  return (
-    <button
-      class={'icon-btn' + (active ? ' active' : '')}
-      title="Action log: every command TraceRoost has run on your machine"
-      aria-label="Action log"
-      aria-expanded={active}
-      onClick={() => { actionLogOpen.value = !actionLogOpen.value }}
-    ><IconLog /></button>
-  )
-}
-
-function PricingButton() {
-  const isActive = normalizeTabId(activeTab.value) === 'pricing'
-  return (
-    <button
-      class={'icon-btn' + (isActive ? ' active' : '')}
-      title="Pricing"
-      aria-label="Pricing"
-      aria-pressed={isActive}
-      onClick={() => { activeTab.value = 'pricing' }}
-    ><IconDollar /></button>
-  )
-}
-
-// A link, not a message to the host: like Help's external links, VS Code opens an https link
-// clicked in a webview with env.openExternal, and the standalone dashboard opens a new tab.
-// See suggest.ts for what the URL may carry.
-function SuggestButton() {
+/** The header's More menu: the action log, the model rates and the suggestion page, which most
+ *  people open rarely. Keeping them here leaves the alerts bell, Settings and Help in the header.
+ *  A plain disclosure (a button and a short list of buttons and a link), so Tab and Enter reach
+ *  everything with no menu keyboard model to learn; Escape or a click outside closes it. */
+function MoreMenu() {
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const tab = normalizeTabId(activeTab.value)
-  const tabLabel = TABS.find(t => t.id === tab)?.label ?? (tab === 'help' ? 'Help' : tab === 'pricing' ? 'Pricing' : tab)
+  const tabLabel = TABS.find(t => t.id === tab)?.label ?? (tab === 'help' ? 'Help' : tab === 'pricing' ? 'Model rates' : tab)
+  useEffect(() => {
+    if (!open) return
+    function onPointer(e: MouseEvent) {
+      if (e.target instanceof Node && !wrapRef.current?.contains(e.target)) setOpen(false)
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      buttonRef.current?.focus()
+    }
+    document.addEventListener('mousedown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  // Lit while one of its own views is showing, so the header still says where you are.
+  const active = open || actionLogOpen.value || tab === 'pricing'
   return (
-    <a
-      class="icon-btn"
-      href={suggestionUrl(window.__VERSION__, tabLabel)}
-      target="_blank"
-      rel="noreferrer"
-      title="Make a suggestion (opens TraceRoost's suggestion page in your browser)"
-      aria-label="Make a suggestion"
-    ><IconSuggest /></a>
+    <div ref={wrapRef} style="position:relative;display:flex;align-items:center">
+      <button
+        ref={buttonRef}
+        class={'icon-btn' + (active ? ' active' : '')}
+        title="More: action log, model rates, make a suggestion"
+        aria-label="More"
+        aria-expanded={open}
+        aria-controls={open ? 'header-more-menu' : undefined}
+        onClick={() => setOpen(o => !o)}
+      ><IconMore /></button>
+      {open && (
+        <div id="header-more-menu" class="header-more-menu">
+          <button
+            type="button"
+            aria-expanded={actionLogOpen.value}
+            onClick={() => { setOpen(false); actionLogOpen.value = true }}
+          ><IconLog /><span>Action log<span class="header-more-note">Every command TraceRoost has run on your machine</span></span></button>
+          <button
+            type="button"
+            aria-pressed={tab === 'pricing'}
+            onClick={() => { setOpen(false); activeTab.value = 'pricing' }}
+          ><IconRates /><span>Model rates<span class="header-more-note">The per-token prices behind cost estimates</span></span></button>
+          {/* A link, not a message to the host: like Help's external links, VS Code opens an https
+              link clicked in a webview with env.openExternal, and the standalone dashboard opens a
+              new tab. See suggest.ts for what the URL may carry. */}
+          <a
+            href={suggestionUrl(window.__VERSION__, tabLabel)}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => setOpen(false)}
+          ><IconSuggest /><span>Make a suggestion<span class="header-more-note">Opens TraceRoost's suggestion page in your browser</span></span></a>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -992,11 +1028,9 @@ export function App() {
           <OrgButton />
           {window.__STANDALONE__ === true && <UpdateButton />}
           <BellButton />
-          <LogButton />
           <GearButton />
-          <PricingButton />
-          <SuggestButton />
           <HelpButton />
+          <MoreMenu />
         </div>
       </div>
 
@@ -1007,7 +1041,6 @@ export function App() {
       <LogIngestBanner />
       {showFilterBars && <TimeRangePicker />}
       {showFilterBars && <SearchFilterBar />}
-      {showFilterBars && <FilterActionsBar />}
       <div class="panel active h-scroll-hint">
         <ActivePanel />
         {tab === 'sessions' && <GitCommandStatusBar />}
@@ -1064,7 +1097,7 @@ function CollectorConflictBanner() {
   if (dismissedKey === key) return null
   return (
     <div class="collector-conflict-banner" role="alert">
-      <span class="collector-conflict-banner-icon">⚠</span>
+      <span class="collector-conflict-banner-icon" aria-hidden="true"><IconWarning size={14} /></span>
       <div style="flex:1">
         {owner === 'standalone' ? (
           <>
@@ -1103,7 +1136,7 @@ function CollectorConflictBanner() {
         aria-label="Dismiss"
         onClick={() => setDismissedKey(key)}
         style="background:none;border:none;color:inherit;opacity:0.7;cursor:pointer;font-size:13px;line-height:1;padding:1px 2px;flex-shrink:0"
-      >✕</button>
+      ><IconClose size={12} /></button>
     </div>
   )
 }
@@ -1168,7 +1201,7 @@ function AgentRestartBanner() {
         title="Dismiss"
         onClick={dismiss}
         style="background:none;border:none;color:inherit;opacity:0.7;cursor:pointer;font-size:13px;line-height:1;padding:1px 2px;flex-shrink:0"
-      >✕</button>
+      ><IconClose size={12} /></button>
     </div>
   )
 }
@@ -1377,7 +1410,7 @@ function TimeRangeMenu({ range, onSelectPreset, onApplyCustom }: {
           instead. */}
       <summary ref={summaryRef} style={`list-style:none;cursor:pointer;font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--border);color:${range.preset !== 'all' ? 'var(--accent)' : 'var(--muted)'};display:inline-flex;align-items:center;gap:2px;width:96px;box-sizing:border-box`}>
         <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0">{timeRangeLabel(range)}</span>
-        <span style="flex-shrink:0">▾</span>
+        <span style="flex-shrink:0;display:inline-flex" aria-hidden="true"><IconChevron direction="down" size={10} /></span>
       </summary>
       {/* class="tr-time-popover" — this panel and its contents mount/unmount with open/close,
           which is expected, real UI motion (a user opened it), not jank; excluded from
@@ -1551,13 +1584,13 @@ function TimeRangePicker({ hideAgentFilter = false }: { hideAgentFilter?: boolea
           "Filters (n)" button, with the active ones as removable chips beside it. */}
       {!hideAgentFilter && <FiltersControl />}
 
-      {/* Search status/loading stay grouped together, immediately after the last filter control
-          (no margin-left:auto) so there's no dead gap before them. Clear Filters and trace paging
-          live in their own row below the filter bars (FilterActionsBar) rather than here, so they
-          read as acting on the whole filter stack rather than looking scoped to just this row. */}
+      {/* Clear Filters (only while something is filtered), then search status and loading, grouped
+          immediately after the last filter control (no margin-left:auto) so there's no dead gap
+          before them. */}
       <span class="tr-trailing-controls" style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);white-space:nowrap">
+        <ClearFiltersButton />
         <span role="status" class="range-status" title={searchError ?? undefined}>
-          {searchError ? `⚠ ${searchError}` : ''}
+          {searchError ? <><IconWarning size={11} /> {searchError}</> : ''}
         </span>
 
         {loading && (
@@ -1570,25 +1603,10 @@ function TimeRangePicker({ hideAgentFilter = false }: { hideAgentFilter?: boolea
   )
 }
 
-// Clear Filters + trace paging, on their own row directly above the table — pulled out of
-// TimeRangePicker's trailing controls (where they used to live) so they read as acting on every
-// filter (Time, Agent and everything behind the Filters button) instead of on just one of them.
-// Paging mirrors the table's own footer in Sessions.tsx exactly (same styling, same sessionsPage
-// signal) so the two never disagree; kept mounted for short/empty results so the row stays steady.
-function FilterActionsBar() {
-  const tab = normalizeTabId(activeTab.value)
-  const showReset = tab !== 'help'
-  // Pagination only makes sense for the Sessions tab's own table — every other tab sharing this
-  // row has no notion of "pages."
-  const showPaging = tab === 'sessions'
-  const sessionCount = filteredSessions.value.length
-  const { page: sessPage, totalPages: sessTotalPages, pageSize: sessPageSize } = showPaging
-    ? getSessionsPagination(sessionCount)
-    : { page: 0, totalPages: 1, pageSize: 0 }
-  const rangeStart = sessionCount === 0 ? 0 : sessPage * sessPageSize + 1
-  const rangeEnd = Math.min((sessPage + 1) * sessPageSize, sessionCount)
-
-  const isFiltered = sessionTextFilter.value !== '' ||
+/** Whether any filter, the sort or the time range differs from the default view, which is what
+ *  Clear Filters resets. */
+function tracesAreFiltered(): boolean {
+  return sessionTextFilter.value !== '' ||
     evidenceSessionIds.value !== null ||
     selectedAgentFilter.value !== 'all' ||
     languageFilter.value !== 'all' ||
@@ -1601,44 +1619,19 @@ function FilterActionsBar() {
     timeRange.value.preset !== 'all' ||
     sessionSortKey.value !== 'start_time' ||
     sessionSortDir.value !== 'desc'
+}
 
-
-  if (!showReset && !showPaging) return null
-
+// Clear Filters, at the end of the filter bar and only while something is filtered, so the filter
+// controls are one row above the table. Export, the "Showing" count and paging live in the Traces
+// table's footer (Sessions.tsx).
+function ClearFiltersButton() {
+  if (!tracesAreFiltered()) return null
   return (
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;font-size:11px;color:var(--muted);white-space:nowrap;border-bottom:1px solid var(--vscode-panel-border);flex-shrink:0">
-      <span style="display:flex;align-items:center;gap:8px">
-        {showReset && (
-          <button
-            class="tr-reset-btn"
-            disabled={!isFiltered}
-            onClick={clearTraceFilters}
-            style={
-              isFiltered
-                ? 'border:1px solid var(--accent);background:color-mix(in srgb, var(--accent) 14%, transparent);color:var(--accent)'
-                : 'border:1px solid var(--vscode-panel-border);background:transparent;color:var(--muted)'
-            }
-          >Clear Filters</button>
-        )}
-        {showPaging && (
-          <button
-            class="tr-reset-btn"
-            title="Export the traces that match your filters, redacted or in full"
-            aria-expanded={exportOpen.value}
-            onClick={() => { exportOpen.value = true }}
-            style="border:1px solid var(--vscode-panel-border);background:transparent;color:var(--fg)"
-          >Export…</button>
-        )}
-      </span>
-
-      {showPaging && (
-        <span style="display:flex;align-items:center;gap:8px">
-          <span style="display:inline-block;min-width:23ch;font-variant-numeric:tabular-nums">Showing {rangeStart}–{rangeEnd} of {sessionCount}</span>
-          <PageSizeSelect />
-          <SessionsPager page={sessPage} totalPages={sessTotalPages} />
-        </span>
-      )}
-    </div>
+    <button
+      class="tr-reset-btn"
+      onClick={clearTraceFilters}
+      style="border:1px solid var(--accent);background:color-mix(in srgb, var(--accent) 14%, transparent);color:var(--accent)"
+    >Clear Filters</button>
   )
 }
 
@@ -1738,7 +1731,7 @@ function FiltersControl() {
         title="Prompt, Language, Repo, Outcome, Source and From filters"
       >
         <span>Filters{n > 0 ? ` (${n})` : ''}</span>
-        <span aria-hidden="true">▾</span>
+        <IconChevron direction="down" size={10} />
       </button>
       {/* Fixed-size slot, always present, so the spinner popping in/out while git outcomes resolve
           never shifts the chips next to it. */}
@@ -1753,7 +1746,7 @@ function FiltersControl() {
       {chips.map(c => (
         <span key={c.key} class="tr-filter-chip">
           <span class="tr-filter-chip-text" title={`${c.label}: ${c.value}`}>{c.label}: {c.value}</span>
-          <button type="button" aria-label={`Remove ${c.label} filter`} onClick={c.clear}>×</button>
+          <button type="button" aria-label={`Remove ${c.label} filter`} onClick={c.clear}><IconClose size={10} /></button>
         </span>
       ))}
       {open && <FiltersPopover anchor={btnRef} />}
@@ -1838,7 +1831,7 @@ function FiltersPopover({ anchor }: { anchor: { current: HTMLElement | null } })
             style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px;padding:0 4px;line-height:1"
             title="Close (Esc)"
             aria-label="Close filters"
-          >×</button>
+          ><IconClose size={14} /></button>
         </div>
         <div class="tr-filters-grid">
           {/* Prompt — substring match against the trace's captured prompt text, Trace ID or its

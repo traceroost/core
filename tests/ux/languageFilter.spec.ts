@@ -10,7 +10,7 @@ async function openFilters(page: Page) {
 
 /**
  * The filter bar's Language select narrows the Traces table to traces whose primary or secondary
- * language matches; the Lang column shows the abbreviation (full name on hover), Lang and Changes
+ * language matches; the Lang column (turned on in the Columns menu) shows the abbreviation (full name on hover), Lang and Changes
  * show "—" when unrecorded;
  * Analytics gets a By language section (cloud's format: intro, lines-changed summary, table).
  */
@@ -32,6 +32,7 @@ test('Language filter narrows traces; Lang/Changes columns and the breakdown ren
     }
   })
 
+  await page.addInitScript(() => localStorage.setItem('traceroost-trace-columns', JSON.stringify(['language', 'changes'])))
   await page.goto('/')
   await page.locator('#sessions-content').waitFor()
   await page.evaluate(
@@ -106,6 +107,7 @@ test('Shell, SQL, HTML, CSS and Dart get their own abbreviations and filter opti
   const NEW = [['css', 'CSS'], ['shell', 'Sh'], ['dart', 'Dart'], ['sql', 'SQL'], ['html', 'HTML']] as const
   const withLang = sessions.slice(0, NEW.length).map((s, i) => ({ ...s, language: NEW[i][0], languageSecondary: null }))
 
+  await page.addInitScript(() => localStorage.setItem('traceroost-trace-columns', JSON.stringify(['language', 'changes'])))
   await page.goto('/')
   await page.locator('#sessions-content').waitFor()
   await page.evaluate(

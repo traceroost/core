@@ -538,6 +538,55 @@ export function setSessionsPageSize(choice: SessionsPageSizeChoice): void {
   } catch { /* localStorage unavailable — preference just won't survive a reload */ }
 }
 
+// ── Traces table: optional columns ───────────────────────────────────────────
+
+/** Columns the Traces table hides unless the user turns them on in its Columns menu. Agent,
+ *  Started, Prompt, Repo, Outcome, Signals and Est Cost always show; these six are in every
+ *  trace's expanded Overview, so hiding them loses nothing. The Limit column has its own setting
+ *  (Show plan limits) and isn't listed here. */
+export type OptionalTraceColumn = 'model' | 'language' | 'changes' | 'turns' | 'duration' | 'tokens'
+export const OPTIONAL_TRACE_COLUMNS: ReadonlyArray<{ id: OptionalTraceColumn; label: string; sortKey: SortKey }> = [
+  { id: 'model',    label: 'Model',    sortKey: 'model' },
+  { id: 'language', label: 'Language', sortKey: 'language' },
+  { id: 'changes',  label: 'Changes',  sortKey: 'lines' },
+  { id: 'turns',    label: 'Turns',    sortKey: 'turns' },
+  { id: 'duration', label: 'Duration', sortKey: 'duration_ms' },
+  { id: 'tokens',   label: 'Tokens',   sortKey: 'total_tokens' },
+]
+const TRACE_COLUMNS_STORAGE_KEY = 'traceroost-trace-columns'
+
+/** The stored list (a JSON array of column ids), keeping only ids this version knows. */
+export function parseTraceColumns(raw: string | null | undefined): Set<OptionalTraceColumn> {
+  const known = new Set<string>(OPTIONAL_TRACE_COLUMNS.map(c => c.id))
+  try {
+    const v: unknown = raw ? JSON.parse(raw) : []
+    return new Set((Array.isArray(v) ? v : []).filter((id): id is OptionalTraceColumn => typeof id === 'string' && known.has(id)))
+  } catch { return new Set() }
+}
+
+function readStoredTraceColumns(): Set<OptionalTraceColumn> {
+  try { return parseTraceColumns(localStorage.getItem(TRACE_COLUMNS_STORAGE_KEY)) } catch { return new Set() }
+}
+
+/** The optional columns turned on. Empty by default. */
+export const shownTraceColumns = signal<ReadonlySet<OptionalTraceColumn>>(readStoredTraceColumns())
+
+export function setTraceColumnShown(id: OptionalTraceColumn, shown: boolean): void {
+  const next = new Set(shownTraceColumns.value)
+  if (shown) next.add(id); else next.delete(id)
+  shownTraceColumns.value = next
+  // A hidden column can't show which way it sorts: go back to the default order.
+  const col = OPTIONAL_TRACE_COLUMNS.find(c => c.id === id)
+  if (!shown && col && sessionSortKey.value === col.sortKey) {
+    sessionSortKey.value = 'start_time'
+    sessionSortDir.value = 'desc'
+    sessionsPage.value = 0
+  }
+  try {
+    localStorage.setItem(TRACE_COLUMNS_STORAGE_KEY, JSON.stringify(OPTIONAL_TRACE_COLUMNS.map(c => c.id).filter(c => next.has(c))))
+  } catch { /* localStorage unavailable: the choice just won't survive a reload */ }
+}
+
 /**
  * How many rows of `rowHeight` fit in `available` pixels, never fewer than MIN_FIT_ROWS.
  * Undefined when there is nothing sensible to measure yet (no row rendered, a hidden tab).

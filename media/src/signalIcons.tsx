@@ -15,7 +15,7 @@ import type { LoopSignalType } from './types'
 // maps to it (cloud-only, computed across sessions) so it never appears here. "context-thrash" did
 // not either until 2026-09-26's signal-catalog stages 02-03 (file_reread/cache_miss/ttl_expiry/
 // low_cache_hit_ratio) — the first local signals to actually fill that wire slot; see
-// IconRefreshCcw below. budget_overrun/model_tier_mismatch (added the same pass) are local-only
+// IconLayers below. budget_overrun/model_tier_mismatch (added the same pass) are local-only
 // and never reach toWireLoopSignal at all, but still need an entry here since this map is
 // exhaustive over LoopSignalType.
 export const LOOP_SIGNAL_ICON_TYPE: Record<LoopSignalType, string> = {
@@ -59,8 +59,9 @@ export const SIGNAL_SEVERITY_COLOR: Record<'warning' | 'critical', string> = {
 // Same stroke-icon convention as Settings.tsx's IconMonitor/IconMoon/IconSun (24x24 viewBox,
 // stroke-width 2) rather than a second icon convention or emoji — recolored per signal severity
 // instead of currentColor, since that's the whole point here. Path data adapted from Lucide
-// (lucide.dev, ISC license): waves / repeat-2 / rotate-cw / bomb / brick-wall / arrow-right-left /
-// trending-up, one per signal so each reads literally (a wall for stuck, a climbing line for
+// (lucide.dev, ISC license): waves / repeat-2 / rotate-cw / bomb / arrow-right-left / trending-up,
+// plus a barrier and stacked layers of our own, one per signal so each reads literally (a barrier
+// for stuck, a climbing line for
 // runaway cost — a bare $ just says "money", not "spiraling") without needing the hover tooltip
 // just to identify the shape.
 function IconWaves({ color }: { color: string }) {
@@ -103,17 +104,14 @@ function IconBomb({ color }: { color: string }) {
   )
 }
 
-function IconBrickWall({ color }: { color: string }) {
+// No progress: a plain barrier (a bar between two posts). It replaced a brick wall, whose eight
+// lines ran together at 10 to 12px.
+function IconBarrier({ color }: { color: string }) {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={color} stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block">
-      <rect width="18" height="18" x="3" y="3" rx="2" />
-      <path d="M12 9v6" />
-      <path d="M16 15v6" />
-      <path d="M16 3v6" />
-      <path d="M3 15h18" />
-      <path d="M3 9h18" />
-      <path d="M8 15v6" />
-      <path d="M8 3v6" />
+      <rect width="20" height="6" x="2" y="7" rx="1" />
+      <path d="M6 13v7" />
+      <path d="M18 13v7" />
     </svg>
   )
 }
@@ -138,17 +136,16 @@ function IconTrendingUp({ color }: { color: string }) {
   )
 }
 
-// Added 2026-09-26 for the context-thrash bucket (file_reread/cache_miss/ttl_expiry/
-// low_cache_hit_ratio) — distinct from IconRotateCw's single arrow (retry-loop) with a double
-// counter-rotating arrow (refresh-ccw), reading as "re-fetching the same thing" rather than
-// "retrying an attempt."
-function IconRefreshCcw({ color }: { color: string }) {
+// The context-thrash bucket (file_reread/cache_miss/ttl_expiry/low_cache_hit_ratio): stacked
+// layers, for context loaded again and again. It used to be a pair of round arrows, which at
+// table size looked like repeated edit's and retry loop's round arrows. TraceRoost Cloud draws
+// the same layers for the same signal.
+function IconLayers({ color }: { color: string }) {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={color} stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block">
-      <path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
-      <path d="M21 3v5h-5" />
-      <path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
-      <path d="M3 21v-5h5" />
+      <path d="m12 3 9 5-9 5-9-5z" />
+      <path d="m3 13 9 5 9-5" />
+      <path d="m3 17.5 9 5 9-5" />
     </svg>
   )
 }
@@ -158,10 +155,10 @@ export const SIGNAL_ICON: Record<string, (props: { color: string }) => JSX.Eleme
   'repeated-edit': IconRepeat,
   'retry-loop': IconRotateCw,
   'tool-failure-cascade': IconBomb,
-  'no-progress': IconBrickWall,
+  'no-progress': IconBarrier,
   oscillation: IconArrowRightLeft,
   'runaway-cost': IconTrendingUp,
-  'context-thrash': IconRefreshCcw,
+  'context-thrash': IconLayers,
 }
 
 export type SignalBadgeSeverity = 'warning' | 'critical' | 'neutral'

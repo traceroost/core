@@ -4,8 +4,8 @@ import { captureFilter } from '../state'
 
 const WARN = 'var(--vscode-editorWarning-foreground,#cca700)'
 
-/** A "P" beside the trace row's Source and From badges when the trace's record is damaged or cut
- *  short; nothing for a whole trace or one still running. */
+/** A "P" in the trace row's Started cell when the trace's record is damaged or cut short; nothing
+ *  for a whole trace or one still running. */
 export function CaptureBadge({ sess }: { sess: SessionSummaryCard }) {
   if (captureState(sess) !== 'partial') return null
   const detail = (sess.captureGaps ?? []).map(gapShort).join(', ')

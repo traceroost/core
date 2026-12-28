@@ -8,11 +8,12 @@ import {
   evidenceSessionIds, evidenceSessionLabel, evidenceSessionPrompt,
   repoInfo, repoDisplayName, repoTooltipName,
   requestGitOutcomesFor, availableWorkspaces, hasAnyWorkspace, logIngestProgress,
+  shownTraceColumns, OPTIONAL_TRACE_COLUMNS, setTraceColumnShown, type OptionalTraceColumn, exportOpen,
 } from '../state'
 import { PageSizeSelect, SessionsPager } from './Settings'
 import {
-  getAgentColorVar, getAgentSourceLabel, formatMs, formatCompact, formatSessionTime,
-  getDataSourceBadgeHtml, getInitiatorBadgeHtml, getConversationColor, formatTraceIdHash, esc, activateOnKey,
+  getAgentColorVar, getAgentSourceLabel, getAgentTagLabel, formatMs, formatCompact, formatSessionTime,
+  getConversationColor, formatTraceIdHash, esc, activateOnKey,
 } from '../utils'
 import { calcSessionCost, oneShotRate, avgEditsPerFile } from '../sessionMetrics'
 import { fmtUsd } from './Cost'
@@ -39,32 +40,46 @@ import { isNonCodeCategory, languageAbbreviation, languageLabel } from '../langu
 import { planUsage, showLimitColumn } from '../planUsage'
 import { LimitUsedCell, LimitHitBanner, PlanLimitDetail } from './PlanLimits'
 import { scrollBehavior } from '../a11y'
+import { IconChevron, IconError } from '../icons'
 
 // ── Session detail panel (shown in expanded row) ──────────────────────────────
 
 type Section = 'overview' | 'waterfall' | 'files' | 'flow' | 'tools'
 
-// Each letter is the first letter of its own label (Merged/Committed/Uncommitted), not the
-// internal FileOutcome key — 'abandoned' displays as "Uncommitted" so it gets 'U', not 'A'.
-// 'merged' vs 'committed' is a real, verified distinction (see gitOutcome.ts's trunk-branch
-// check), not just wording — so they get their own letters rather than sharing one. 'ambiguous'
+// 'abandoned' displays as "Uncommitted". 'merged' vs 'committed' is a real, verified distinction
+// (see gitOutcome.ts's trunk-branch check), not just wording, so each has its own shape
+// (OutcomeShape below: a check, a filled dot, a half-filled circle). 'ambiguous'
 // has no entry at all — there's nothing meaningful to show for it (a deleted/moved file, or
 // classification not applicable), so every consumer below renders blank rather than a "?" badge.
 // `description` matches App.tsx's OUTCOME_FILTER_OPTIONS titles exactly (kept in sync by hand,
 // same as that map's own comment already notes) — the badge tooltip states the value first (bold
 // heading), then what it means, then (where available) the specific per-session reason.
-export const OUTCOME_META: Partial<Record<FileOutcome, { icon: string; letter: string; color: string; label: string; description: string }>> = {
-  merged:    { icon: '✓', letter: 'M', color: 'var(--tr-merged-text)', label: 'Merged',    description: "Changed files are committed and match the tip of this repo's trunk branch (main/master), per git history." },
-  committed: { icon: '●', letter: 'C', color: 'var(--tr-committed-text)', label: 'Committed', description: "Changed files are committed, but haven't reached the trunk branch yet (e.g. still on a feature branch), or no trunk branch could be resolved locally." },
-  abandoned: { icon: '◑', letter: 'U', color: 'var(--tr-uncommitted-text)', label: 'Uncommitted', description: "Changed files haven't been committed yet (not necessarily abandoned, may still be in progress)." },
+export const OUTCOME_META: Partial<Record<FileOutcome, { color: string; label: string; description: string }>> = {
+  merged:    { color: 'var(--tr-merged-text)', label: 'Merged',    description: "Changed files are committed and match the tip of this repo's trunk branch (main/master), per git history." },
+  committed: { color: 'var(--tr-committed-text)', label: 'Committed', description: "Changed files are committed, but haven't reached the trunk branch yet (e.g. still on a feature branch), or no trunk branch could be resolved locally." },
+  abandoned: { color: 'var(--tr-uncommitted-text)', label: 'Uncommitted', description: "Changed files haven't been committed yet (not necessarily abandoned, may still be in progress)." },
 }
 
-// Small one-letter badge for the session's overall git outcome — same visual language as the
-// Source/From badges in the row above it (getDataSourceBadgeHtml/getInitiatorBadgeHtml, utils.ts):
-// a bordered square, colored to match OUTCOME_META / the Outcome filter pills (App.tsx's
+// The session's overall git outcome as a drawn shape, not a letter: a check for merged, a filled
+// dot for committed, a half-filled circle for uncommitted. Three different silhouettes, so it
+// reads without its colour and without a letter that means something else a column away (U was
+// both User and Uncommitted). Coloured to match OUTCOME_META / the Outcome filter pills (App.tsx's
 // OUTCOME_FILTER_OPTIONS). Renders nothing while the outcome hasn't resolved yet (undefined),
 // isn't applicable (null — no repo, no changed files), or is ambiguous (no OUTCOME_META entry)
 // rather than reserving space for it.
+export function OutcomeShape({ outcome }: { outcome: FileOutcome }) {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" style="display:block">
+      {outcome === 'merged' && <path d="M20 6 9 17l-5-5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />}
+      {outcome === 'committed' && <circle cx="12" cy="12" r="7" fill="currentColor" />}
+      {outcome === 'abandoned' && <>
+        <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.5" />
+        <path d="M12 5a7 7 0 0 1 0 14z" fill="currentColor" />
+      </>}
+    </svg>
+  )
+}
+
 function GitOutcomeBadge({ sessionId }: { sessionId: string }) {
   const go = gitOutcomes.value[sessionId]
   if (!go) return null
@@ -72,12 +87,50 @@ function GitOutcomeBadge({ sessionId }: { sessionId: string }) {
   if (!meta) return null
   return (
     <span
-      style={`display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;font-size:var(--fs-xs);font-weight:700;border-radius:3px;border:1px solid ${meta.color};color:${meta.color};vertical-align:middle;cursor:default;flex-shrink:0`}
+      role="img"
+      tabIndex={0}
+      aria-label={`${meta.label}. ${meta.description}`}
+      style={`display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;color:${meta.color};vertical-align:middle;cursor:default;flex-shrink:0`}
       // data-tip-html renders this as markup: go.reason names the repo's trunk branch, and a ref
       // name may contain `<`/`>` — escape it, the one non-static piece here.
       title={`<b>${meta.label}</b>\n${meta.description}\n${esc(go.reason)}`}
       data-tip-html
-    >{meta.letter}</span>
+    ><OutcomeShape outcome={go.overall} /></span>
+  )
+}
+
+// The Started cell marks only what's unusual about a trace, so a typical row carries no badges:
+// "log" when it was read from a log file (no timing or speed data), and a sub-task arrow when the
+// agent started it rather than a person. A trace received over OTel and typed by a person (the
+// usual case) shows neither.
+function LogMarker() {
+  return (
+    <span
+      class="trace-marker"
+      role="img"
+      tabIndex={0}
+      aria-label="Log file: built from conversation logs, with tokens, tool calls and messages but no timing or speed data"
+      title={'<b>Log file</b>\nBuilt from conversation logs: tokens, tool calls, messages (no timing or speed data)'}
+      data-tip-html
+    >log</span>
+  )
+}
+
+function SubtaskMarker() {
+  return (
+    <span
+      class="trace-marker-icon"
+      role="img"
+      tabIndex={0}
+      aria-label="Started by the agent: a sub-task it delegated, or a non-interactive API call"
+      title={'<b>Started by the agent</b>\nA sub-task the agent delegated, or a non-interactive API call (claude -p)'}
+      data-tip-html
+    >
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block">
+        <path d="M6 4v8a4 4 0 0 0 4 4h9" />
+        <path d="m15 12 4 4-4 4" />
+      </svg>
+    </span>
   )
 }
 
@@ -135,7 +188,7 @@ function SignalsCell({ signals }: { signals: LoopSignal[] }) {
       .filter(Boolean)
       .join('\n\n')
     + (e.triggers.length > 0 ? `\n\n<b>In this trace:</b> ${e.triggers.map(esc).join('\n')}` : '')
-  // Up to MAX_SIGNAL_ICONS, drawn as small SignalBadge tiles so they fit the Signals column;
+  // Up to MAX_SIGNAL_ICONS, drawn as 18px SignalBadge tiles, large enough to tell apart;
   // anything past the cap becomes a "+N" badge (same tile height/radius) whose tooltip lists the
   // rest. Severity isn't colour alone: a critical tile is solid with the glyph knocked out, a
   // warning tile is a soft tint — same tile, different fill weight.
@@ -150,7 +203,7 @@ function SignalsCell({ signals }: { signals: LoopSignal[] }) {
             key={type}
             type={type}
             severity={e.severity}
-            size="sm"
+            size="md"
             role="img"
             tabIndex={0}
             aria-label={`${label} (${e.severity}). ${plain(formulaFor(e))}`}
@@ -782,7 +835,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
                       data-tip-html
                       style={`display:flex;align-items:center;gap:6px;padding:5px 8px;margin-bottom:2px;font-size:11px;color:${OUTCOME_META[gitOutcome.overall]!.color};cursor:help`}
                     >
-                      <span>{OUTCOME_META[gitOutcome.overall]!.icon}</span>
+                      <OutcomeShape outcome={gitOutcome.overall} />
                       <span>{gitOutcome.reason}</span>
                     </div>
                   )}
@@ -800,7 +853,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
                         <span style="color:var(--vscode-charts-green,#81c784);font-size:var(--fs-xs);flex-shrink:0">M</span>
                         <span style={`font-family:monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1${vscode ? ';color:var(--accent)' : ''}`}>{f}</span>
                         {meta && (
-                          <span style={`color:${meta.color};font-size:var(--fs-xs);flex-shrink:0`} title={`<b>${meta.label}</b>\n${meta.description}`} data-tip-html>{meta.icon} {meta.label}</span>
+                          <span style={`display:inline-flex;align-items:center;gap:4px;color:${meta.color};font-size:var(--fs-xs);flex-shrink:0`} title={`<b>${meta.label}</b>\n${meta.description}`} data-tip-html><OutcomeShape outcome={fileOutcome!} /> {meta.label}</span>
                         )}
                       </div>
                     )
@@ -975,12 +1028,14 @@ function ConversationGlyph() {
 // The prompt cell truncates in JS to this many characters, rather than leaving it to CSS
 // ellipsis alone, so the trailing "(<trace id>)" always survives intact — CSS text-overflow would
 // otherwise just as happily cut the id off mid-character as the prompt text. Not a measured
-// number, same honesty standard as every other threshold in this project — picked to leave room
-// for the id suffix within the column's own max-width.
-const PROMPT_PREVIEW_CHARS = 60
+// number, same honesty standard as every other threshold in this project — enough to fill a wide
+// Prompt column; CSS ellipsis trims the rest on a narrow one.
+const PROMPT_PREVIEW_CHARS = 140
 
-function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation, linkAbove, linkBelow }: {
+function SessionRow({ sess, showWorkspace, showOutcome, showLimit, cols, columnCount, conversation, linkAbove, linkBelow }: {
   sess: SessionSummaryCard; showWorkspace: boolean; showOutcome: boolean; showLimit: boolean
+  /** The optional columns turned on in the Columns menu, and the row's total column count. */
+  cols: ReadonlySet<OptionalTraceColumn>; columnCount: number
   conversation?: { color: string; index: number; total: number; memberIds: string[]; firstPrompt: string }
   /** The neighbouring visible row is another part of this same conversation, so the line joining
    *  their dots runs up / down through this row. Only set while the conversation is isolated. */
@@ -991,6 +1046,8 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation,
   const rowRef = useRef<HTMLTableRowElement>(null)
   const cost = calcSessionCost(sess)
   const color = getAgentColorVar(sess.source)
+  const agentName = getAgentSourceLabel(sess.source)
+  const agentTag = getAgentTagLabel(sess.source)
   const prompt = sess.userRequest ?? ''
   const isIsolatedToThisGroup = conversation ? isSameIdSet(evidenceSessionIds.value, conversation.memberIds) : false
 
@@ -1101,34 +1158,49 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation,
 
         {/* Chevron */}
         <td style="padding:4px 2px 4px 4px;width:16px;color:var(--muted);font-size:var(--fs-xs);white-space:nowrap">
-          <button class="trace-expand" aria-label={expanded ? 'Collapse trace' : 'Expand trace'} aria-expanded={expanded} onClick={e => { e.stopPropagation(); toggle() }}>{expanded ? '▼' : '▶'}</button>
+          <button class="trace-expand" aria-label={expanded ? 'Collapse trace' : 'Expand trace'} aria-expanded={expanded} onClick={e => { e.stopPropagation(); toggle() }}><IconChevron direction={expanded ? 'down' : 'right'} size={10} /></button>
         </td>
 
-        {/* Agent / Start / Indicators (Source, From, partial Capture), merged into one column, in that left-to-right order
-            (colors match the Outcome bar's own Source/From pills — see
-            DATA_SOURCE_COLORS/INITIATOR_COLORS in utils.ts) */}
-        <td style="padding:4px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-          <span style={`display:inline-block;width:14px;height:8px;box-sizing:border-box;border-radius:999px;border:1.5px solid ${color};background:color-mix(in srgb, ${color} 35%, transparent);flex-shrink:0;vertical-align:middle`} title={getAgentSourceLabel(sess.source)} />
-          <span style="margin-left:6px;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums">{formatSessionTime(sess)}</span>
-          <span style="margin-left:6px" dangerouslySetInnerHTML={{ __html: getDataSourceBadgeHtml(sess.dataSource ?? 'otel') }} />
-          <span dangerouslySetInnerHTML={{ __html: getInitiatorBadgeHtml(sess.initiator) }} />
-          <CaptureBadge sess={sess} />
+        {/* Agent: its short name on a tag tinted in its colour (agentColors.ts). */}
+        <td style="padding:4px 2px;white-space:nowrap;overflow:hidden">
+          <span class="agent-tag" style={`--agent-tag-color:${color}`} title={agentTag !== agentName ? agentName : undefined}>{agentTag}</span>
+        </td>
+
+        {/* Started, then only the markers that set this trace apart: read from a log file, started
+            by the agent, or partially captured. */}
+        <td style="padding:4px 2px;white-space:nowrap;overflow:hidden">
+          <span class="trace-started">
+            <span style="font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums">{formatSessionTime(sess)}</span>
+            {sess.dataSource === 'log' && <LogMarker />}
+            {(sess.initiator === 'agent' || sess.initiator === 'api') && <SubtaskMarker />}
+            <CaptureBadge sess={sess} />
+            {/* The Turns column carries the error count when it's showing; otherwise it shows here. */}
+            {sess.errors > 0 && !cols.has('turns') && (
+              <span
+                class="trace-marker-icon trace-errors"
+                role="img"
+                tabIndex={0}
+                aria-label={`${sess.errors} error${sess.errors === 1 ? '' : 's'}`}
+                title={`${sess.errors} error${sess.errors === 1 ? '' : 's'}`}
+              ><IconError size={11} />{sess.errors}</span>
+            )}
+          </span>
         </td>
 
         {/* Model */}
-        <td style="padding:4px 2px;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);max-width:100px;overflow:hidden;text-overflow:ellipsis">
+        {cols.has('model') && <td style="padding:4px 2px;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);max-width:100px;overflow:hidden;text-overflow:ellipsis">
           {sess.model || '—'}
           {(sess.models?.length ?? 0) > 1 && (
             <span
               style="margin-left:4px;padding:0 4px;border-radius:3px;background:var(--hover);color:var(--muted);font-size:var(--fs-xs);vertical-align:middle"
             >+{sess.models!.length - 1}</span>
           )}
-        </td>
+        </td>}
 
         {/* Language — the primary's short form (LANGUAGE_ABBREVIATIONS: "TS", "Py"), since this is a
             compact cell; the full names stay in the title and aria-label. The "+1" badge's own
             title names both full languages. */}
-        <td class="trace-language" style="padding:4px 2px;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis" title={sessionLanguageTitle(sess)} aria-label={sessionLanguageAriaLabel(sess)}>
+        {cols.has('language') && <td class="trace-language" style="padding:4px 2px;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis" title={sessionLanguageTitle(sess)} aria-label={sessionLanguageAriaLabel(sess)}>
           {languageAbbreviation(sess.language)}
           {sess.languageSecondary && (
             <span
@@ -1137,18 +1209,20 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation,
               style="margin-left:4px;padding:0 4px;border-radius:3px;background:var(--hover);color:var(--muted);font-size:var(--fs-xs);vertical-align:middle"
             >+1</span>
           )}
-        </td>
+        </td>}
 
         {/* Changes — agent-authored change size (src/editStats.ts), not git stats */}
-        <td class="trace-changes" style="padding:4px 2px;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums" title={sessionChangesTitle(sess)}>
+        {cols.has('changes') && <td class="trace-changes" style="padding:4px 2px;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums" title={sessionChangesTitle(sess)}>
           <SessionChanges sess={sess} />
-        </td>
+        </td>}
 
         {/* Prompt (Trace ID) */}
-        <td style="padding:4px 2px;overflow:hidden;max-width:140px">
+        {/* The column people read: it takes the table's spare width at the normal text size.
+            max-width:0 lets it shrink to its column instead of widening the table. */}
+        <td style="padding:4px 2px;overflow:hidden;max-width:0">
           {prompt
-            ? <span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px" title={prompt}>
-                <span style="font-style:italic;color:var(--foreground)">
+            ? <span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sm)" title={prompt}>
+                <span style="color:var(--fg)">
                   {prompt.length > PROMPT_PREVIEW_CHARS ? prompt.slice(0, PROMPT_PREVIEW_CHARS).trimEnd() + '…' : prompt}
                 </span>
                 <span style="font-family:monospace;color:var(--muted)"> ({formatTraceIdHash(sess.traceId || sess.sessionId).slice(0, 8)})</span>
@@ -1185,20 +1259,20 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation,
         </td>
 
         {/* Turns */}
-        <td style="padding:4px 2px;text-align:left;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted)">
+        {cols.has('turns') && <td style="padding:4px 2px;text-align:left;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted)">
           {sess.turns}
           {sess.errors > 0 && <> · <span style="color:var(--error)" title={`${sess.errors} error${sess.errors === 1 ? '' : 's'}`}>{sess.errors}</span></>}
-        </td>
+        </td>}
 
         {/* Duration */}
-        <td style="padding:4px 2px;text-align:left;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted)">
+        {cols.has('duration') && <td style="padding:4px 2px;text-align:left;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted)">
           {formatMs(sess.durationMs)}
-        </td>
+        </td>}
 
         {/* Tokens */}
-        <td style="padding:4px 2px;text-align:left;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted)" title={sess.turns > 1 ? 'Input is accumulated across all turns (cache reads counted each turn). See Peak ctx/turn in trace detail for actual context window size.' : undefined}>
+        {cols.has('tokens') && <td style="padding:4px 2px;text-align:left;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted)" title={sess.turns > 1 ? 'Input is accumulated across all turns (cache reads counted each turn). See Peak ctx/turn in trace detail for actual context window size.' : undefined}>
           {formatCompact(sess.inputTokens + sess.outputTokens)}
-        </td>
+        </td>}
 
         {/* Cost */}
         <td style="padding:4px 6px 4px 2px;text-align:left;white-space:nowrap;font-size:var(--fs-xs)">
@@ -1225,7 +1299,7 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation,
 
       {expanded && (
         <tr ref={detailRef} style="border-bottom:1px solid var(--vscode-panel-border)">
-          <td colspan={12 + (showWorkspace ? 1 : 0) + (showOutcome ? 1 : 0) + (showLimit ? 1 : 0)} style="padding:0">
+          <td colspan={columnCount} style="padding:0">
             <SessionDetail sess={sess} />
           </td>
         </tr>
@@ -1234,7 +1308,70 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation,
   )
 }
 
+// ── Columns menu ──────────────────────────────────────────────────────────────
+
+/** The table footer's Columns menu: turns the optional columns (OPTIONAL_TRACE_COLUMNS in
+ *  state.ts) on and off. A <details>, so it opens and closes from the keyboard with no extra
+ *  code; a click outside it or Escape closes it too. */
+function ColumnsMenu() {
+  const ref = useRef<HTMLDetailsElement>(null)
+  const cols = shownTraceColumns.value
+  // The footer scrolls sideways on a narrow panel, which would clip a popover positioned inside
+  // it, so the popover is placed against the window, just above the summary.
+  const [place, setPlace] = useState<{ bottom: number; right: number } | null>(null)
+  function onToggle() {
+    const el = ref.current
+    const summary = el?.querySelector('summary')
+    if (!el?.open || !summary) return setPlace(null)
+    const r = summary.getBoundingClientRect()
+    setPlace({ bottom: window.innerHeight - r.top + 4, right: Math.max(4, window.innerWidth - r.right) })
+  }
+  useEffect(() => {
+    function onPointer(e: MouseEvent) {
+      const el = ref.current
+      if (el?.open && e.target instanceof Node && !el.contains(e.target)) el.open = false
+    }
+    function onKey(e: KeyboardEvent) {
+      const el = ref.current
+      if (e.key !== 'Escape' || !el?.open) return
+      el.open = false
+      el.querySelector('summary')?.focus()
+    }
+    document.addEventListener('mousedown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [])
+  return (
+    <details ref={ref} class="tr-columns-menu" onToggle={onToggle}>
+      <summary title="Show more columns. Every trace's Overview has all of them.">Columns{cols.size > 0 ? ` (+${cols.size})` : ''}</summary>
+      <div
+        class="tr-columns-popover"
+        role="group"
+        aria-label="More columns"
+        style={place ? `bottom:${place.bottom}px;right:${place.right}px` : undefined}
+      >
+        {OPTIONAL_TRACE_COLUMNS.map(c => (
+          <label key={c.id} class="tr-columns-option">
+            <input
+              type="checkbox"
+              checked={cols.has(c.id)}
+              onChange={e => setTraceColumnShown(c.id, (e.target as HTMLInputElement).checked)}
+            />
+            {c.label}
+          </label>
+        ))}
+      </div>
+    </details>
+  )
+}
+
 // ── Main Sessions component ───────────────────────────────────────────────────
+
+/** The Traces table's narrowest width, so an opened trace's waterfall keeps room for its labels. */
+const TABLE_MIN_WIDTH = 900
 
 /** Space kept under the pager so it doesn't sit flush against the window's bottom edge. */
 const FIT_BOTTOM_GAP = 4
@@ -1339,10 +1476,31 @@ export function Sessions() {
   useFitPageSize(contentRef, footerRef, sessionsPageSizeChoice.value === 'fit' && pageSessions.length > 0)
   // Only when a row on this page has a value — an all-blank column is UI without data.
   const showLimit = showLimitColumn(pageSessions, planUsage.value)
+  const cols = shownTraceColumns.value
   const conversationInfo = buildConversationInfo(sessions)
+  // Fixed widths for every column but Prompt, which takes the rest (and at least 240px).
+  const widths: Array<number | null> = [
+    8, 18, 84, 216,
+    ...(cols.has('model') ? [100] : []),
+    ...(cols.has('language') ? [64] : []),
+    ...(cols.has('changes') ? [80] : []),
+    null,
+    ...(showWorkspace ? [110] : []),
+    ...(showOutcome ? [40] : []),
+    92,
+    ...(cols.has('turns') ? [50] : []),
+    ...(cols.has('duration') ? [66] : []),
+    ...(cols.has('tokens') ? [58] : []),
+    68,
+    ...(showLimit ? [72] : []),
+  ]
+  const columnCount = widths.length
+  // An opened trace's detail spans the whole table, and its waterfall needs room to label each
+  // idle stretch, so a narrow panel scrolls sideways at TABLE_MIN_WIDTH rather than squeezing it.
+  const minWidth = Math.max(TABLE_MIN_WIDTH, widths.reduce<number>((sum, w) => sum + (w ?? 240), 0))
 
   // Fetches git outcomes for just the current page (bounded by pagination already, same cap/
-  // stagger the Outcome filter uses — see requestGitOutcomesFor) so the one-letter outcome badge
+  // stagger the Outcome filter uses — see requestGitOutcomesFor) so the outcome shape
   // next to each repo name has data without computing it for every off-screen session.
   useEffect(() => { if (showOutcome) requestGitOutcomesFor(pageSessions) }, [showOutcome, pageSessions])
 
@@ -1354,15 +1512,10 @@ export function Sessions() {
       <div role="region" aria-label="Traces table" tabIndex={0}>
       {/* Every column but Prompt has a fixed width, so a wide panel's spare space all goes to
           Prompt instead of being spread across the narrow number columns as gaps. min-width
-          keeps Prompt at least 160px when every optional column is showing. */}
-      <table class="trace-table" style={`width:100%;border-collapse:collapse;font-size:11px;min-width:${768 + (showWorkspace ? 110 : 0) + (showOutcome ? 40 : 0) + (showLimit ? 72 : 0) + 160}px`}>
+          keeps Prompt at least 240px whichever optional columns are showing. */}
+      <table class="trace-table" style={`width:100%;border-collapse:collapse;font-size:11px;min-width:${minWidth}px`}>
         <colgroup>
-          <col style="width:8px" /><col style="width:18px" /><col style="width:196px" /><col style="width:100px" /><col style="width:64px" /><col style="width:80px" />
-          <col />
-          {showWorkspace && <col style="width:110px" />}
-          {showOutcome && <col style="width:40px" />}
-          <col style="width:76px" /><col style="width:50px" /><col style="width:66px" /><col style="width:58px" /><col style="width:68px" />
-          {showLimit && <col style="width:72px" />}
+          {widths.map((w, i) => <col key={i} style={w === null ? undefined : `width:${w}px`} />)}
         </colgroup>
         <thead>
           <tr style="border-bottom:2px solid var(--vscode-panel-border)">
@@ -1370,16 +1523,11 @@ export function Sessions() {
               <ConversationGlyph />
             </th>
             <th style="width:16px;padding:3px 2px 3px 4px" />
-            <th scope="col" aria-sort={sortKey === 'start_time' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={'text-align:left;' + thSort}>
-              <button class="sort-button" onClick={() => onSortClick('start_time')} title={`<b>Agent / Start / Indicators</b>\nSource: O = OTel, L = Log file\nFrom: U = User, A = Agent\nP = partial capture: the trace's record is incomplete\nSorted by start time only`} data-tip-html>
-                Agent / <strong style="font-weight:800">Start</strong> / Indicators{sortArrow('start_time')}
-              </button>
-            </th>
-            <th scope="col" aria-sort={sortKey === 'model' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={'text-align:left;' + thSort}>
-              <button class="sort-button" onClick={() => onSortClick('model')}>Model{sortArrow('model')}</button>
-            </th>
-            {sortHeader('language', 'Lang', 'left', '<b>Language</b>\nMost common code language among the files the agent read or changed (README/config/lockfiles excluded), abbreviated (TS, Py, C++…); hover a cell for the full name. "+1" means a second language was touched too; hover it for both. "—" means a trace stored before language tracking.')}
-            {sortHeader('lines', 'Changes', 'left', '<b>Changes</b>\nFiles the agent edited or wrote, and lines its own edit/write tool calls added (+) and removed (−). Agent-authored edits, not git commit stats. Lines show "+? −?" (unknown, not zero) when the agent\'s logs don\'t record edit contents.')}
+            {sortHeader('source', 'Agent')}
+            {sortHeader('start_time', 'Started', 'left', `<b>Started</b>\nWhen the trace began. Marks after the time flag what's unusual about a trace:\nlog = read from a log file, with no timing or speed data\nArrow = started by the agent (a sub-task or an API call), not typed by a person\nP = partial capture: the trace's record is incomplete\nRed count = errors in the trace (in the Turns column when that's showing)`)}
+            {cols.has('model') && sortHeader('model', 'Model')}
+            {cols.has('language') && sortHeader('language', 'Lang', 'left', '<b>Language</b>\nMost common code language among the files the agent read or changed (README/config/lockfiles excluded), abbreviated (TS, Py, C++…); hover a cell for the full name. "+1" means a second language was touched too; hover it for both. "—" means a trace stored before language tracking.')}
+            {cols.has('changes') && sortHeader('lines', 'Changes', 'left', '<b>Changes</b>\nFiles the agent edited or wrote, and lines its own edit/write tool calls added (+) and removed (−). Agent-authored edits, not git commit stats. Lines show "+? −?" (unknown, not zero) when the agent\'s logs don\'t record edit contents.')}
             {sortHeader('prompt', 'Prompt (ID)')}
             {showWorkspace && (
               <th scope="col" aria-sort={sortKey === 'workspace' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={'text-align:left;' + thSort}>
@@ -1388,15 +1536,15 @@ export function Sessions() {
             )}
             {showOutcome && (
               <th scope="col" aria-sort={sortKey === 'outcome' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={thSort + ';text-align:left;color:var(--tr-brand);padding-left:0;padding-right:0'}>
-                <button class="sort-button" onClick={() => onSortClick('outcome')} title={`<b>Git outcome</b>\nWhether each trace's changed files are merged into the trunk branch (M), committed but not yet merged (C), or still uncommitted (U), per local git history`} data-tip-html>Out{sortArrow('outcome')}</button>
+                <button class="sort-button" onClick={() => onSortClick('outcome')} title={`<b>Git outcome</b>\nWhether each trace's changed files are merged into the trunk branch (check), committed but not yet merged (filled dot), or still uncommitted (half-filled circle), per local git history`} data-tip-html>Out{sortArrow('outcome')}</button>
               </th>
             )}
             <th scope="col" aria-sort={sortKey === 'signals' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={thSort + ';text-align:left;color:var(--fg);padding-left:0'}>
               <button class="sort-button" onClick={() => onSortClick('signals')} title={`<b>Signals</b>\nBehavioral signals detected during the trace: context flooding, retry loops, runaway cost, and similar patterns Advisor also flags. Based on general heuristics and may include false positives. Review before acting on them.`} data-tip-html>Signals{sortArrow('signals')}</button>
             </th>
-            {sortHeader('turns', 'Turns')}
-            {sortHeader('duration_ms', 'Duration')}
-            {sortHeader('total_tokens', 'Tokens', 'left', '<b>Tokens</b>\nAccumulated input and output tokens across all turns')}
+            {cols.has('turns') && sortHeader('turns', 'Turns')}
+            {cols.has('duration') && sortHeader('duration_ms', 'Duration')}
+            {cols.has('tokens') && sortHeader('total_tokens', 'Tokens', 'left', '<b>Tokens</b>\nAccumulated input and output tokens across all turns')}
             {sortHeader('cost', 'Est Cost')}
             {showLimit && (
               <th scope="col" tabIndex={0} style={thSort + ';text-align:left'} title={`<b>Limit</b>\nShare of your Claude or ChatGPT plan's 5-hour window this trace used (weekly when there's no 5-hour reading). Expand a trace for every window and any limit hits. ≈ means estimated. ⛔ means the trace hit a limit.`} data-tip-html>Limit</th>
@@ -1404,7 +1552,7 @@ export function Sessions() {
           </tr>
         </thead>
         <tbody>
-          {sessions.length === 0 && <tr><td colspan={12 + (showWorkspace ? 1 : 0) + (showOutcome ? 1 : 0) + (showLimit ? 1 : 0)}><div class="empty-state" role="status">{hasAny ? 'No traces match the active filters. Change a filter or use Clear Filters to show all traces.' : logIngestProgress.value ? 'Loading traces from local logs…' : <NoTracesYet />}</div></td></tr>}
+          {sessions.length === 0 && <tr><td colspan={columnCount}><div class="empty-state" role="status">{hasAny ? 'No traces match the active filters. Change a filter or use Clear Filters to show all traces.' : logIngestProgress.value ? 'Loading traces from local logs…' : <NoTracesYet />}</div></td></tr>}
           {pageSessions.map((sess, i) => {
             const conversation = conversationInfo.get(sess.sessionId)
             const sameAs = (other: SessionSummaryCard | undefined) =>
@@ -1412,6 +1560,7 @@ export function Sessions() {
             return (
               <SessionRow
                 key={sess.sessionId} sess={sess} showWorkspace={showWorkspace} showOutcome={showOutcome} showLimit={showLimit}
+                cols={cols} columnCount={columnCount}
                 conversation={conversation}
                 linkAbove={sameAs(pageSessions[i - 1])} linkBelow={sameAs(pageSessions[i + 1])}
               />
@@ -1420,9 +1569,20 @@ export function Sessions() {
         </tbody>
       </table>
       </div>
+      {/* The table's one control row: Export, the count, columns and paging. The filter bar above
+          holds only filters. */}
       <div class="trace-pagination" ref={footerRef} style="padding:6px 8px;font-size:11px;color:var(--muted);border-top:1px solid var(--vscode-panel-border);display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:8px">
         {window.__VERSION__ && <span title="TraceRoost version">v{window.__VERSION__}</span>}
+        <button
+          class="tr-reset-btn"
+          title="Export the traces that match your filters, redacted or in full"
+          aria-expanded={exportOpen.value}
+          onClick={() => { exportOpen.value = true }}
+          style="border:1px solid var(--vscode-panel-border);background:transparent;color:var(--fg)"
+        >Export…</button>
         <span style="display:flex;align-items:center;gap:8px;margin-left:auto">
+            <span style="font-variant-numeric:tabular-nums">Showing {sessions.length === 0 ? 0 : page * pageSize + 1}–{Math.min((page + 1) * pageSize, sessions.length)} of {sessions.length}</span>
+            <ColumnsMenu />
             <PageSizeSelect />
             <SessionsPager page={page} totalPages={totalPages} />
         </span>

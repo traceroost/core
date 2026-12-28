@@ -17,7 +17,7 @@ test('a tooltip dismissed with Escape shows again on the next hover', async ({ p
     }, '*')
   }, { sessions })
 
-  const badge = page.locator('#sessions-content tbody tr').first().locator('span[data-tip-html]', { hasText: /^C$/ })
+  const badge = page.locator('#sessions-content tbody tr').first().getByRole('img', { name: /^Committed\./ })
   await badge.waitFor()
   const tip = page.locator('.metric-tooltip')
 

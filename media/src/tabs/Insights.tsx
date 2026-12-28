@@ -6,6 +6,7 @@ import type { Insight, InsightFilter, SessionSummaryCard, SignalStep, TimelineEn
 import { LOOP_SIGNAL_ICON_TYPE, SIGNAL_ICON, SignalBadge } from '../signalIcons'
 import { formulaFor } from '../signalFormulas'
 import { capSteps, evidenceStep, evidenceClipboardLines, InsightEvidence } from '../signalEvidence'
+import { IconInfo, IconWarning } from '../icons'
 
 type EffSummary = ReturnType<typeof buildDisplaySummary>['efficiency']
 
@@ -420,9 +421,9 @@ export function InsightIcon({ ins, size = 'md' }: { ins: Insight; size?: 'sm' | 
     if (iconType && SIGNAL_ICON[iconType]) {
       return <SignalBadge type={iconType} severity={ins.severity === 'loop-critical' ? 'critical' : 'warning'} size={size} />
     }
-    return <>↺</>
+    return <IconWarning size={size === 'sm' ? 10 : 12} />
   }
-  return <>{ins.severity === 'warning' ? '⚠' : 'ℹ'}</>
+  return ins.severity === 'warning' ? <IconWarning size={size === 'sm' ? 10 : 12} /> : <IconInfo size={size === 'sm' ? 10 : 12} />
 }
 
 export function InsightCard({ ins, isIgnored, sessions, timeline, stepNumber, onShowSteps }: {

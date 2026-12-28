@@ -18,6 +18,7 @@ import {
   generateSuggestions as generateSuggestionsWithCost, SCOPE_PATTERNS, BASH_TOOLS, READ_TOOLS,
   type SuggestionCard, type SuggestionCategory,
 } from '../suggestionRules'
+import { IconChevron, IconClose, IconGoTo } from '../icons'
 
 // Suggestion rules (IDs, thresholds, text) are shared with the extension host — see
 // ../suggestionRules.ts. This file keeps only the UI and its diagnostics.
@@ -357,7 +358,8 @@ function SuggestionCardView({
           onClick={() => onDismiss(card.id)}
           style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px;padding:0 2px;line-height:1;flex-shrink:0"
           title="Dismiss"
-        >×</button>
+          aria-label="Dismiss"
+        ><IconClose size={12} /></button>
       </div>
 
       <div style="padding:10px 12px;border-top:1px solid var(--border);background:var(--card-bg);display:flex;flex-direction:column;gap:10px">
@@ -368,7 +370,7 @@ function SuggestionCardView({
             onClick={() => showTraces(card.evidenceSessions, 'from instruction suggestion')}
             style="padding:2px 8px;font-size:var(--fs-xs);border-radius:3px;cursor:pointer;border:1px solid var(--border);background:transparent;color:var(--muted);white-space:nowrap"
             title="View the traces that triggered this suggestion"
-          >View traces ↗</button>
+          >View traces <IconGoTo size={10} /></button>
           {files.length > 0 && (
             <div style="display:flex;align-items:center;gap:4px;margin-left:auto;min-width:0">
               <select
@@ -516,13 +518,13 @@ function AppliedCard({
               <button
                 onClick={() => onViewBefore(new Set(before.map(s => s.sessionId)))}
                 style="padding:2px 8px;font-size:var(--fs-xs);border-radius:4px;cursor:pointer;border:1px solid var(--border);background:transparent;color:var(--muted)"
-              >View {before.length} before ↗</button>
+              >View {before.length} before <IconGoTo size={10} /></button>
             )}
             {after.length > 0 && (
               <button
                 onClick={() => onViewAfter(new Set(after.map(s => s.sessionId)))}
                 style="padding:2px 8px;font-size:var(--fs-xs);border-radius:4px;cursor:pointer;border:1px solid var(--border);background:transparent;color:var(--muted)"
-              >View {after.length} after ↗</button>
+              >View {after.length} after <IconGoTo size={10} /></button>
             )}
           </div>
         </div>
@@ -818,7 +820,7 @@ function WorkspaceGroup({ view, canApply, highlight, part }: { view: WorkspaceVi
         title={workspace ? repoTooltipName(workspace, info) : undefined}
         style={`display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;width:100%;min-width:0;padding:10px 12px;border:none;${collapsed ? '' : 'border-bottom:1px solid var(--border);'}background:var(--card-bg);color:var(--fg);font:inherit;text-align:left;cursor:pointer`}
       >
-        <span aria-hidden="true" style="flex-shrink:0;width:10px;font-size:10px;color:var(--muted)">{collapsed ? '▶' : '▼'}</span>
+        <span aria-hidden="true" style="flex-shrink:0;width:10px;display:inline-flex;color:var(--muted)"><IconChevron direction={collapsed ? 'right' : 'down'} size={10} /></span>
         <span style="display:flex;flex-direction:column;gap:2px;flex:1 1 220px;min-width:0">
           <span style="font-size:14px;font-weight:600;overflow-wrap:anywhere">
             {workspace ? `Repo: ${repoDisplayName(workspace, info)}` : 'No repo recorded'}

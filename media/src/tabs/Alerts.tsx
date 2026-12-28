@@ -28,6 +28,7 @@ import {
 } from '../agentProfiles'
 import type { SessionSummaryCard } from '../types'
 import { planUsage, PROVIDER_LABEL } from '../planUsage'
+import { IconCheck, IconError, IconInfo, IconOff, IconWarning } from '../icons'
 
 const ALERT_TOOLTIPS: Record<string, string> = {
   context_window: 'Peak context use is the largest single LLM input in a trace, not the average. Cache hits can make high input cheap, but they still occupy the context window.',
@@ -490,7 +491,7 @@ export function Alerts() {
         </div>
       ) : triggeredCount > 0 ? (
         <div style="background:rgba(239,83,80,0.12);border:1px solid var(--error);border-radius:6px;padding:10px 14px;margin-bottom:14px;display:flex;align-items:center;gap:10px">
-          <span style="font-size:18px">⚠</span>
+          <span style="display:inline-flex;color:var(--error)" aria-hidden="true"><IconWarning size={18} /></span>
           <div>
             <strong class="err">{triggeredCount} alert{triggeredCount > 1 ? 's' : ''} triggered</strong>
             <span style="color:var(--muted);font-size:12px;margin-left:8px">based on your displayed traces</span>
@@ -510,7 +511,7 @@ export function Alerts() {
         const sev = cfg.severity
         const trigColor = sev === 'error' ? 'var(--error)' : sev === 'info' ? 'var(--vscode-editorInfo-foreground, #4fc3f7)' : 'var(--vscode-editorWarning-foreground, #f6a623)'
         const borderColor = triggered ? trigColor : 'var(--border)'
-        const statusIcon = !cfg.enabled ? '○' : triggered ? (sev === 'error' ? '⛔' : sev === 'info' ? 'ℹ' : '⚠') : '✓'
+        const StatusIcon = !cfg.enabled ? IconOff : triggered ? (sev === 'error' ? IconError : sev === 'info' ? IconInfo : IconWarning) : IconCheck
         const statusColor = !cfg.enabled ? 'var(--muted)' : triggered ? trigColor : 'var(--vscode-charts-green, #81c784)'
         const profileMetrics = alertProfileMetrics(cfg)
 
@@ -518,7 +519,7 @@ export function Alerts() {
           <div key={cfg.id} id={alertCardId(cfg.id)} style={`border:1px solid ${borderColor};border-left:4px solid ${borderColor};border-radius:6px;padding:12px 14px;margin-bottom:10px`}>
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
               <div class="flex-8">
-                <span style={`font-size:15px;color:${statusColor};line-height:1`}>{statusIcon}</span>
+                <span style={`display:inline-flex;color:${statusColor};line-height:1`} aria-hidden="true"><StatusIcon size={15} /></span>
                 <strong style="font-size:13px">{cfg.label}</strong>
                 {triggered && <span style={`font-size:var(--fs-xs);background:${trigColor};color:#000;padding:1px 7px;border-radius:3px;font-weight:700;letter-spacing:.4px`}>TRIGGERED</span>}
               </div>

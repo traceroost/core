@@ -4,6 +4,7 @@ import { getAgentSourceLabel, getAgentColor, formatMs, formatSessionTime } from 
 import { calcEntryCost, fmtUsd } from '../sessionMetrics'
 import { LogIngestionNote } from './IngestionNote'
 import type { SessionSummaryCard, TimelineEntry } from '../types'
+import { IconPause, IconPlay } from '../icons'
 
 type FlowCanvasEl = HTMLCanvasElement & { __flowDraw?: () => void; __flowCenter?: () => void }
 
@@ -650,7 +651,7 @@ export function FlowCanvas({ sess, height = 520 }: { sess: SessionSummaryCard; h
         <button class="flow-btn" onClick={handleZoomOut}>−</button>
         <button class="flow-btn" onClick={handleReset}>Reset</button>
         <span style="width:1px;height:16px;background:var(--border);margin:0 2px" />
-        <button class="flow-btn" title="Animate turn sequence" onClick={handlePlayPause}>{isPlaying ? '⏸' : '▶'}</button>
+        <button class="flow-btn" title="Animate turn sequence" aria-label={isPlaying ? 'Pause the turn sequence' : 'Animate turn sequence'} onClick={handlePlayPause}>{isPlaying ? <IconPause size={12} /> : <IconPlay size={12} />}</button>
         <select
           class="toolbar-select"
           onChange={e => { speedRef.current = parseInt((e.target as HTMLSelectElement).value) || 800 }}

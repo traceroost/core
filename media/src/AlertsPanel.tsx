@@ -1,6 +1,7 @@
 import { alertsOpen, alertsPanelTab, displaySessions, openTrace, type AlertsPanelTab } from './state'
 import { useDialog, scrollBehavior } from './a11y'
 import { Alerts, alertCardId, getTriggeredAlerts, type TriggeredAlert } from './tabs/Alerts'
+import { IconClose } from './icons'
 
 /**
  * The Alerts panel — a slide-in drawer opened from the header bell, in place of the old bell
@@ -128,7 +129,7 @@ export function AlertsPanel() {
             style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px;padding:0 4px;line-height:1"
             title="Close (Esc)"
             aria-label="Close alerts"
-          >×</button>
+          ><IconClose size={14} /></button>
         </div>
         <div role="tablist" aria-label="Alerts" style="display:flex;gap:0;padding:0 8px">
           {PANEL_TABS.map(t => (

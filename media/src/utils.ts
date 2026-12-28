@@ -211,44 +211,13 @@ export function isLlmSpan(span: Span): boolean {
   return name === 'claude_code.llm_request' || name.startsWith('chat ')
 }
 
-// ── Data source / initiator badge helpers ───────────────────────────────────────
+// ── Data source / initiator filter colours ──────────────────────────────────────
 //
-// Single source of truth for the Source/From column's per-row badges AND the Outcome filter
-// bar's own Source/From pills (App.tsx's DATA_SOURCE_FILTER_OPTIONS / INITIATOR_FILTER_OPTIONS,
-// which import these same maps) — so a badge's color always matches its pill in the nav above.
+// The filter bar's Source/From pills (traceFilters.ts) use these. The Traces table marks only a
+// log-file or agent-started trace, with its own markers (Sessions.tsx's LogMarker/SubtaskMarker).
 
 export const DATA_SOURCE_COLORS = { all: 'var(--fg)', otel: 'var(--fg)', log: '#90a4ae' } as const
 export const INITIATOR_COLORS = { all: 'var(--fg)', user: '#4a90d9', agent: '#90a4ae' } as const
-
-// name/description split (not one sentence) so the tooltip can state the value first, as a bold
-// heading, then what it means — matching the Signals column's tooltip format.
-const DATA_SOURCE_TOOLTIP = {
-  otel: { name: 'OTel', description: 'Full telemetry: timing, speed, TTFT, loop signals' },
-  log:  { name: 'Log',  description: 'Conversation logs: tokens, tool calls, messages (no timing or speed data)' },
-}
-
-export function getDataSourceBadgeHtml(dataSource: 'otel' | 'log' | undefined): string {
-  const ds = dataSource ?? 'otel'
-  const label = ds === 'log' ? 'L' : 'O'
-  const color = DATA_SOURCE_COLORS[ds]
-  const { name, description } = DATA_SOURCE_TOOLTIP[ds]
-  return `<span style="display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;font-size:var(--fs-xs);font-weight:700;border-radius:3px;border:1px solid ${color};color:${color};vertical-align:middle;cursor:default" title="<b>${name}</b>&#10;${description}" data-tip-html>${label}</span>`
-}
-
-// 'agent' and 'api' (isSidechain sub-tasks vs. non-interactive `claude -p` calls) collapse into
-// one "Agent" bucket here — see InitiatorFilter's own doc comment (types.ts) for why.
-const INITIATOR_TOOLTIP = {
-  user:  { name: 'User',  description: 'Typed directly by a human in the chat' },
-  agent: { name: 'Agent', description: 'Agent-spawned sub-task, or a non-interactive API call (claude -p)' },
-} as const
-
-export function getInitiatorBadgeHtml(initiator: 'user' | 'agent' | 'api' | undefined): string {
-  const key = initiator === 'api' ? 'agent' : (initiator ?? 'user')
-  const color = INITIATOR_COLORS[key]
-  const label = key === 'user' ? 'U' : 'A'
-  const { name, description } = INITIATOR_TOOLTIP[key]
-  return `<span style="display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;font-size:var(--fs-xs);font-weight:700;border-radius:3px;border:1px solid ${color};color:${color};vertical-align:middle;cursor:default;margin-left:3px" title="<b>${name}</b>&#10;${description}" data-tip-html>${label}</span>`
-}
 
 // ── Agent label / color helpers ───────────────────────────────────────────────
 
@@ -261,6 +230,12 @@ export function getAgentSourceLabel(source: string | null | undefined): string {
   if (source === 'gemini') return 'Gemini CLI'
   if (source === 'cline') return 'Cline'
   return 'Copilot'
+}
+
+/** The short name on an agent's tag in the Traces table: the same as getAgentSourceLabel, but
+ *  "Gemini" rather than "Gemini CLI", so every tag fits a narrow column. */
+export function getAgentTagLabel(source: string | null | undefined): string {
+  return source === 'gemini' ? 'Gemini' : getAgentSourceLabel(source)
 }
 
 /** The agent's colour as #rrggbb for the current theme — for canvas and string-built colours.

@@ -28,7 +28,7 @@ test('secondary filters live in the Filters popover; chips show and remove them'
   await expect(bar.locator('.tr-agent-filter')).toBeVisible()
   for (const id of ['#tr-filter-prompt', '#tr-filter-language', '#tr-filter-repo']) await expect(page.locator(id)).toHaveCount(0)
   const button = bar.getByRole('button', { name: /^Filters/ })
-  await expect(button).toHaveText(/^Filters\s*▾$/)
+  await expect(button).toHaveText(/^Filters$/)
   await expect(button).toHaveAttribute('aria-expanded', 'false')
 
   // Opens from the keyboard, with focus moved inside.
@@ -60,7 +60,7 @@ test('secondary filters live in the Filters popover; chips show and remove them'
   await expect(button).toBeFocused()
   await expect(button).toHaveText(/^Filters \(3\)/)
   const chips = bar.locator('.tr-filter-chip')
-  await expect(chips).toHaveText(['Prompt: Implement×', 'Source: Log×', 'From: Agent×'])
+  await expect(chips).toHaveText(['Prompt: Implement', 'Source: Log', 'From: Agent'])
   // Log and "Implement" are the odd ids; From: Agent keeps agent- and API-initiated traces
   // (i % 3 !== 0) — 21 of the 32 odd ids.
   await expect(page.getByText('Showing 1–20 of 21')).toBeVisible()
@@ -69,12 +69,12 @@ test('secondary filters live in the Filters popover; chips show and remove them'
   // A chip's × removes just that filter.
   await bar.getByRole('button', { name: 'Remove Source filter' }).click()
   await expect(button).toHaveText(/^Filters \(2\)/)
-  await expect(chips).toHaveText(['Prompt: Implement×', 'From: Agent×'])
+  await expect(chips).toHaveText(['Prompt: Implement', 'From: Agent'])
 
   // Clear Filters still resets everything.
   await page.getByRole('button', { name: 'Clear Filters' }).click()
   await expect(chips).toHaveCount(0)
-  await expect(button).toHaveText(/^Filters\s*▾$/)
+  await expect(button).toHaveText(/^Filters$/)
   await expect(rows).toHaveCount(20)
   expect(errors).toEqual([])
 })

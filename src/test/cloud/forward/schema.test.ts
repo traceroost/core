@@ -78,6 +78,12 @@ suite('forward/schema', () => {
     assert.strictEqual(toWireAgent('antigravity'), 'antigravity')
   })
 
+  // Gemini CLI and Cline used to collapse to 'other', so Cloud showed them as a grey "Other agent".
+  test('toWireAgent gives Gemini CLI and Cline sessions their own wire identities', () => {
+    assert.strictEqual(toWireAgent('gemini'), 'gemini-cli')
+    assert.strictEqual(toWireAgent('cline'), 'cline')
+  })
+
   test('every WireAgent value toWireAgent can produce is present in the committed schema enum', () => {
     const schema = JSON.parse(fs.readFileSync(SCHEMA_PATH, 'utf-8'))
     const agentEnum: string[] = schema.$defs.agent.enum
