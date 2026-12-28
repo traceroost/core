@@ -1,6 +1,6 @@
 // Pricing data for extension-host cost computation (cost_usd stored in sessions table).
 // Rate table is kept in sync with media/src/pricing.ts — update both when rates change.
-// PRICING_LAST_UPDATED: 2026-12-09
+// PRICING_LAST_UPDATED: 2026-12-27
 
 export interface ModelRates {
   inputPerMTok: number
@@ -80,11 +80,17 @@ const RATES: Record<string, ModelRates> = {
   'gpt-5.6-cyber':      { inputPerMTok: 12.50, cacheReadPerMTok: 1.25,   cacheWritePerMTok: 15.625, outputPerMTok: 75.00, contextWindowTokens: 0 },
   // gpt-6-cyber: added 2026-11-08 — new on OpenAI's API pricing page (Cyber table), the GPT-6 successor to
   // gpt-5.6-cyber. Long-context tier added 2026-11-29: the page now lists a "gpt-6-cyber (long context)" row
-  // ($40.00/$4.00/$150.00) with no cache-write figure, so cache writes stay at the short-context $25.00. The
-  // 272K threshold is the page's one shared definition. Context window not stated, left at 0 (unknown).
+  // ($40.00/$4.00/$150.00). Long-context cache write added 2026-12-27: the page now gives both rows a 30m-write
+  // column ($25.00 short, $50.00 long). The 272K threshold is the page's one shared definition. Context window
+  // not stated, left at 0 (unknown).
   'gpt-6-cyber':        { inputPerMTok: 20.00, cacheReadPerMTok: 2.00,   cacheWritePerMTok: 25.00, outputPerMTok: 100.00, contextWindowTokens: 0,
                           longContextThresholdTokens: 272_000,
-                          inputAboveThresholdPerMTok: 40.00, cacheReadAboveThresholdPerMTok: 4.00, outputAboveThresholdPerMTok: 150.00 },
+                          inputAboveThresholdPerMTok: 40.00, cacheReadAboveThresholdPerMTok: 4.00, cacheWriteAboveThresholdPerMTok: 50.00, outputAboveThresholdPerMTok: 150.00 },
+  // gpt-6.2-cyber: added 2026-12-27 — new on OpenAI's API pricing page (Specialized models), the successor to
+  // gpt-6-cyber. Short $40.00/$2.00 cached/$50.00 30m write/$200.00; long (above 272K) $80.00/$4.00/$100.00/$300.00.
+  'gpt-6.2-cyber':      { inputPerMTok: 40.00, cacheReadPerMTok: 2.00,   cacheWritePerMTok: 50.00, outputPerMTok: 200.00, contextWindowTokens: 0,
+                          longContextThresholdTokens: 272_000,
+                          inputAboveThresholdPerMTok: 80.00, cacheReadAboveThresholdPerMTok: 4.00, cacheWriteAboveThresholdPerMTok: 100.00, outputAboveThresholdPerMTok: 300.00 },
   // gpt-6-astra: added 2026-09-15 — new flagship, confirmed on Copilot's model pricing page, OpenAI's own API
   // pricing page, and the Codex CLI credits page (250/25/1250 credits ÷25 = $10.00/$1.00/$50.00). Same tiered
   // shape as the 5.6 family: cache-write at 1.25x input, long-context surcharge above 272K (2x input/cache/
@@ -129,6 +135,11 @@ const RATES: Record<string, ModelRates> = {
   'gpt-6.2-sol':        { inputPerMTok: 2.00,  cacheReadPerMTok: 0.10,   cacheWritePerMTok: 2.50, outputPerMTok: 10.00, contextWindowTokens: 0,
                           longContextThresholdTokens: 272_000,
                           inputAboveThresholdPerMTok: 4.00, cacheReadAboveThresholdPerMTok: 0.20, cacheWriteAboveThresholdPerMTok: 5.00, outputAboveThresholdPerMTok: 15.00 },
+  // gpt-6.3-astra: added 2026-12-27 — three-way confirmed (Copilot's pricing page, OpenAI's own API pricing page,
+  // and the Codex CLI credits page: 200/10/1000 credits ÷25). The same rate and shape as gpt-6.2-astra.
+  'gpt-6.3-astra':      { inputPerMTok: 8.00,  cacheReadPerMTok: 0.40,   cacheWritePerMTok: 10.00, outputPerMTok: 40.00, contextWindowTokens: 0,
+                          longContextThresholdTokens: 272_000,
+                          inputAboveThresholdPerMTok: 16.00, cacheReadAboveThresholdPerMTok: 0.80, cacheWriteAboveThresholdPerMTok: 20.00, outputAboveThresholdPerMTok: 60.00 },
   // daybreak-blue, daybreak-red: added 2026-11-08, codenamed models listed only on the Codex CLI credits page.
   // The page says "Daybreak Blue uses GPT-5.6 Sol credit rates", so it moved with Sol on 2026-12-01: 125/12.5/750
   // credits ÷25 = $5.00/$0.50/$30.00 (was 100/10/500). Daybreak Red is 312.5/31.25/1875 = $12.50/$1.25/$75.00,
@@ -176,6 +187,9 @@ const RATES: Record<string, ModelRates> = {
                           longContextThresholdTokens: 200_000,
                           inputAboveThresholdPerMTok: 4.00, cacheReadAboveThresholdPerMTok: 1.00, outputAboveThresholdPerMTok: 12.00 },
   'kimi-k3':            { inputPerMTok: 3.00,  cacheReadPerMTok: 0.30,   cacheWritePerMTok: 0, outputPerMTok: 15.00, contextWindowTokens: 0 },
+  // kimi-k3.1-pro: added 2026-12-27 — new on the Copilot pricing page ("Kimi K3.1 Pro"); slug from OpenCode Zen's
+  // endpoints table. Copilot is the only rate source, as for kimi-k3.
+  'kimi-k3.1-pro':      { inputPerMTok: 2.00,  cacheReadPerMTok: 0.20,   cacheWritePerMTok: 0, outputPerMTok: 10.00, contextWindowTokens: 0 },
   'kimi-k2.7-code':     { inputPerMTok: 0.95,  cacheReadPerMTok: 0.19,   cacheWritePerMTok: 0, outputPerMTok: 4.00,  contextWindowTokens: 0 },
   'mai-code-1-flash':   { inputPerMTok: 0.75,  cacheReadPerMTok: 0.075,  cacheWritePerMTok: 0, outputPerMTok: 4.50,  contextWindowTokens: 0 },
   // mai-code-1.1-flash: added 2026-08-12 — new on the Copilot pricing page this refresh.
@@ -223,6 +237,10 @@ const RATES: Record<string, ModelRates> = {
   // 0.05x base input ($0.10/MTok), like Opus 5.5 — corrected 2026-10-11 from $0.20 (Anthropic's pricing
   // page, footnote 2). No fast mode (only Opus 5.5/5/4.8 support it).
   'claude-sonnet-5-5':  { inputPerMTok:  2.00, cacheReadPerMTok: 0.10,  cacheWritePerMTok:  2.50, outputPerMTok: 10.00, contextWindowTokens: 1_000_000 },
+  // claude-opus-5-6, claude-sonnet-5-6: added 2026-12-27 — on both Anthropic's pricing page and Copilot's, at the
+  // same rates as Opus 5.5 and Sonnet 5.5 (0.05x cache hits). Sonnet 5.6 has no fast mode.
+  'claude-opus-5-6':    { inputPerMTok:  4.00, cacheReadPerMTok: 0.20,  cacheWritePerMTok:  5.00, outputPerMTok: 20.00, contextWindowTokens: 1_000_000 },
+  'claude-sonnet-5-6':  { inputPerMTok:  2.00, cacheReadPerMTok: 0.10,  cacheWritePerMTok:  2.50, outputPerMTok: 10.00, contextWindowTokens: 1_000_000 },
   // fast mode for Opus 4.6 was removed 2026-06-29 — requests now run at standard speed/rates despite the -fast suffix.
   'claude-opus-4-6-fast':{ inputPerMTok:  5.00, cacheReadPerMTok: 0.50, cacheWritePerMTok:  6.25, outputPerMTok:  25.00, contextWindowTokens: 1_000_000 },
   // fast mode for Opus 4.7 is confirmed removed as of this refresh (2026-08-07) — Anthropic's docs now state
@@ -237,6 +255,9 @@ const RATES: Record<string, ModelRates> = {
   // uses the same 1.25x-of-base-input as every other model's 5-minute-cache convention in this file, and
   // cache read uses Opus 5.5's own stated 0.05x (not the usual 0.1x), both applied to the $8 fast-mode input.
   'claude-opus-5-5-fast':{ inputPerMTok:  8.00, cacheReadPerMTok: 0.40, cacheWritePerMTok: 10.00, outputPerMTok: 40.00, contextWindowTokens: 1_000_000 },
+  // claude-opus-5-6-fast: added 2026-12-27 — Anthropic's fast-mode table: input $8, output $40, the same as Opus
+  // 5.5's; cache write/read derived the same way (1.25x and 0.05x of the $8 fast input).
+  'claude-opus-5-6-fast':{ inputPerMTok:  8.00, cacheReadPerMTok: 0.40, cacheWritePerMTok: 10.00, outputPerMTok: 40.00, contextWindowTokens: 1_000_000 },
   'claude-fable-5':      { inputPerMTok: 10.00, cacheReadPerMTok: 1.00, cacheWritePerMTok: 12.50, outputPerMTok:  50.00, contextWindowTokens: 1_000_000 },
   // claude-mythos-5: limited-availability preview (anthropic.com/glasswing), same rates as Fable 5.
   'claude-mythos-5':     { inputPerMTok: 10.00, cacheReadPerMTok: 1.00, cacheWritePerMTok: 12.50, outputPerMTok:  50.00, contextWindowTokens: 1_000_000 },
@@ -299,6 +320,8 @@ const RATES: Record<string, ModelRates> = {
   // rates, with no promotion, prompt-length tier or cache-write charge.
   'gemini-4-hydrogen': { inputPerMTok: 1.50, cacheReadPerMTok: 0.075, cacheWritePerMTok: 0, outputPerMTok: 7.50, contextWindowTokens: 0 },
   'gemini-4-neon':   { inputPerMTok: 3.00, cacheReadPerMTok: 0.15,  cacheWritePerMTok: 0, outputPerMTok: 15.00, contextWindowTokens: 0 },
+  // gemini-helium: added 2026-12-27 — on Google's own pricing page and Copilot's at the same rate (Hydrogen's).
+  'gemini-helium':   { inputPerMTok: 1.50, cacheReadPerMTok: 0.075, cacheWritePerMTok: 0, outputPerMTok: 7.50, contextWindowTokens: 0 },
   // ── Fine-tuned ─────────────────────────────────────────────────────────────
   // raptor-mini: no longer an included/$0 model as of the 2026-07-19 Copilot pricing page — now billed at standard rates.
   'raptor-mini': { inputPerMTok: 0.25, cacheReadPerMTok: 0.025, cacheWritePerMTok: 0, outputPerMTok:  2.00,  contextWindowTokens: 0 },

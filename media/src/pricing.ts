@@ -1,6 +1,6 @@
 // Pricing data for Copilot cost estimation.
 // Token rates: https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing
-export const PRICING_LAST_UPDATED = '2026-12-09'
+export const PRICING_LAST_UPDATED = '2026-12-27'
 
 export interface ModelRates {
   inputPerMTok: number              // USD per 1M input tokens
@@ -85,11 +85,15 @@ export const RATES: Record<string, ModelRates> = {
   // gpt-5.6-cyber: added 2026-08-26 — new on OpenAI's API pricing page.
   'gpt-5.6-cyber':       { inputPerMTok: 12.50, cacheReadPerMTok: 1.25,   cacheWritePerMTok: 15.625, outputPerMTok: 75.00 },
   // gpt-6-cyber: added 2026-11-08 — new on OpenAI's API pricing page (Cyber table), the GPT-6 successor to
-  // gpt-5.6-cyber. Long-context tier added 2026-11-29 ($40.00/$4.00/$150.00 above 272K; no cache-write
-  // figure published, so cache writes stay at $25.00).
+  // gpt-5.6-cyber. Long-context tier added 2026-11-29 ($40.00/$4.00/$150.00 above 272K); its $50.00 cache
+  // write added 2026-12-27, when the page first published one.
   'gpt-6-cyber':         { inputPerMTok: 20.00, cacheReadPerMTok: 2.00,   cacheWritePerMTok: 25.00, outputPerMTok: 100.00,
                            longContextThresholdTokens: 272_000,
-                           inputAboveThresholdPerMTok: 40.00, cacheReadAboveThresholdPerMTok: 4.00, outputAboveThresholdPerMTok: 150.00 },
+                           inputAboveThresholdPerMTok: 40.00, cacheReadAboveThresholdPerMTok: 4.00, cacheWriteAboveThresholdPerMTok: 50.00, outputAboveThresholdPerMTok: 150.00 },
+  // gpt-6.2-cyber: added 2026-12-27 — OpenAI's API pricing page (Specialized models), gpt-6-cyber's successor.
+  'gpt-6.2-cyber':       { inputPerMTok: 40.00, cacheReadPerMTok: 2.00,   cacheWritePerMTok: 50.00, outputPerMTok: 200.00,
+                           longContextThresholdTokens: 272_000,
+                           inputAboveThresholdPerMTok: 80.00, cacheReadAboveThresholdPerMTok: 4.00, cacheWriteAboveThresholdPerMTok: 100.00, outputAboveThresholdPerMTok: 300.00 },
   // gpt-6-astra: added 2026-09-15 — new flagship, confirmed on Copilot's pricing page, OpenAI's own API pricing
   // page, and the Codex CLI credits page. Long-context surcharge above 272K (2x input/cache/cache-write, 1.5x output).
   'gpt-6-astra':         { inputPerMTok: 10.00, cacheReadPerMTok: 1.00,   cacheWritePerMTok: 12.50, outputPerMTok: 50.00,
@@ -126,6 +130,11 @@ export const RATES: Record<string, ModelRates> = {
   'gpt-6.2-sol':         { inputPerMTok: 2.00,  cacheReadPerMTok: 0.10,   cacheWritePerMTok: 2.50, outputPerMTok: 10.00,
                            longContextThresholdTokens: 272_000,
                            inputAboveThresholdPerMTok: 4.00, cacheReadAboveThresholdPerMTok: 0.20, cacheWriteAboveThresholdPerMTok: 5.00, outputAboveThresholdPerMTok: 15.00 },
+  // gpt-6.3-astra: added 2026-12-27 — three-way confirmed (Copilot, OpenAI's API page, Codex credits 200/10/1000
+  // ÷25). The same rate and shape as gpt-6.2-astra.
+  'gpt-6.3-astra':       { inputPerMTok: 8.00,  cacheReadPerMTok: 0.40,   cacheWritePerMTok: 10.00, outputPerMTok: 40.00,
+                           longContextThresholdTokens: 272_000,
+                           inputAboveThresholdPerMTok: 16.00, cacheReadAboveThresholdPerMTok: 0.80, cacheWriteAboveThresholdPerMTok: 20.00, outputAboveThresholdPerMTok: 60.00 },
   // daybreak-blue, daybreak-red: added 2026-11-08, codenamed models listed only on the Codex CLI credits page.
   // The page says "Daybreak Blue uses GPT-5.6 Sol credit rates", so it moved with Sol on 2026-12-01: 125/12.5/750
   // credits ÷25 = $5.00/$0.50/$30.00 (was 100/10/500). Daybreak Red is 312.5/31.25/1875 = $12.50/$1.25/$75.00,
@@ -190,6 +199,10 @@ export const RATES: Record<string, ModelRates> = {
   // 0.05x base input ($0.10/MTok), like Opus 5.5 — corrected 2026-10-11 from $0.20 (Anthropic's pricing page,
   // footnote 2). No fast mode (only Opus 5.5/5/4.8 support it).
   'claude-sonnet-5-5':     { inputPerMTok:  2.00, cacheReadPerMTok: 0.10, cacheWritePerMTok:  2.50, outputPerMTok: 10.00 },
+  // claude-opus-5-6, claude-sonnet-5-6: added 2026-12-27 — Anthropic's page and Copilot's agree, at Opus 5.5's
+  // and Sonnet 5.5's rates (0.05x cache hits). Sonnet 5.6 has no fast mode.
+  'claude-opus-5-6':       { inputPerMTok:  4.00, cacheReadPerMTok: 0.20, cacheWritePerMTok:  5.00, outputPerMTok: 20.00 },
+  'claude-sonnet-5-6':     { inputPerMTok:  2.00, cacheReadPerMTok: 0.10, cacheWritePerMTok:  2.50, outputPerMTok: 10.00 },
   // fast mode (/fast toggle in Claude Code) — model ID appended with -fast by logReader when usage.speed === 'fast'.
   // Opus 4.6 fast mode was removed 2026-06-29: requests run at standard speed/rates despite the -fast suffix.
   'claude-opus-4-6-fast':  { inputPerMTok:  5.00, cacheReadPerMTok: 0.50, cacheWritePerMTok:  6.25, outputPerMTok:  25.00 },
@@ -208,6 +221,8 @@ export const RATES: Record<string, ModelRates> = {
   // the same 1.25x-of-base-input as every other model's 5-minute-cache convention in this file, and cache read
   // uses Opus 5.5's own stated 0.05x (not the usual 0.1x), both applied to the $8 fast-mode input.
   'claude-opus-5-5-fast':  { inputPerMTok:  8.00, cacheReadPerMTok: 0.40, cacheWritePerMTok: 10.00, outputPerMTok:  40.00 },
+  // claude-opus-5-6-fast: added 2026-12-27 — fast-mode table $8/$40, cache derived as for claude-opus-5-5-fast.
+  'claude-opus-5-6-fast':  { inputPerMTok:  8.00, cacheReadPerMTok: 0.40, cacheWritePerMTok: 10.00, outputPerMTok:  40.00 },
   'claude-fable-5':        { inputPerMTok: 10.00, cacheReadPerMTok: 1.00, cacheWritePerMTok: 12.50, outputPerMTok:  50.00 },  // not yet listed in Copilot billing docs
   'claude-mythos-5':       { inputPerMTok: 10.00, cacheReadPerMTok: 1.00, cacheWritePerMTok: 12.50, outputPerMTok:  50.00 },  // limited availability preview; not yet listed in Copilot billing docs
   // claude-fable-5-1 / claude-mythos-5-1: added 2026-09-01 — new on Anthropic's pricing page. Same as Fable 5
@@ -262,6 +277,8 @@ export const RATES: Record<string, ModelRates> = {
   // gemini-4-hydrogen, gemini-4-neon: added 2026-11-24 — Google's page and Copilot's agree; no promotion or tier.
   'gemini-4-hydrogen': { inputPerMTok: 1.50, cacheReadPerMTok: 0.075, cacheWritePerMTok: 0, outputPerMTok: 7.50 },
   'gemini-4-neon':    { inputPerMTok: 3.00, cacheReadPerMTok: 0.15,  cacheWritePerMTok: 0, outputPerMTok: 15.00 },
+  // gemini-helium: added 2026-12-27 — Google's page and Copilot's agree, at Hydrogen's rate.
+  'gemini-helium':    { inputPerMTok: 1.50, cacheReadPerMTok: 0.075, cacheWritePerMTok: 0, outputPerMTok: 7.50 },
   // ── Fine-tuned ─────────────────────────────────────────────────────────────────────────────────
   // raptor-mini: no longer included/$0 as of 2026-07-19 — now billed at the same standard rate as gpt-5-mini.
   'raptor-mini': { inputPerMTok: 0.25, cacheReadPerMTok: 0.025, cacheWritePerMTok: 0, outputPerMTok: 2.00 },
@@ -292,6 +309,8 @@ export const RATES: Record<string, ModelRates> = {
                         longContextThresholdTokens: 200_000,
                         inputAboveThresholdPerMTok: 4.00, cacheReadAboveThresholdPerMTok: 1.00, outputAboveThresholdPerMTok: 12.00 },
   'kimi-k3':          { inputPerMTok: 3.00, cacheReadPerMTok: 0.30,  cacheWritePerMTok: 0, outputPerMTok: 15.00 },
+  // kimi-k3.1-pro: added 2026-12-27 — Copilot's pricing page; slug from OpenCode Zen's endpoints table.
+  'kimi-k3.1-pro':    { inputPerMTok: 2.00, cacheReadPerMTok: 0.20,  cacheWritePerMTok: 0, outputPerMTok: 10.00 },
   // ── OpenCode Zen  https://opencode.ai/docs/zen/ ────────────────────────────
   // big-pickle: OpenCode's stealth model, free during limited evaluation period.
   'big-pickle':  { inputPerMTok: 0,    cacheReadPerMTok: 0,     cacheWritePerMTok: 0, outputPerMTok: 0 },
@@ -365,7 +384,7 @@ export interface PricingSection {
 export const PRICING_SECTIONS: PricingSection[] = [
   {
     label: 'OpenAI (GPT / Codex family)',
-    verified: '2026-12-09',
+    verified: '2026-12-27',
     sources: [
       { label: 'Copilot model pricing', url: 'https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing' },
       { label: 'OpenAI API pricing', url: 'https://developers.openai.com/api/docs/pricing' },
@@ -377,29 +396,29 @@ export const PRICING_SECTIONS: PricingSection[] = [
       'gpt-5.2', 'gpt-5.2-codex', 'gpt-5.3-codex', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-nano',
       'gpt-5.5', 'gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol', 'gpt-5.6-cyber',
       'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6-cyber', 'gpt-6.1-sol', 'gpt-6.1-terra',
-      'gpt-6.2-astra', 'gpt-6.2-sol', 'daybreak-blue', 'daybreak-red', 'gpt-rosalind-research',
+      'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.2-cyber', 'gpt-6.3-astra', 'daybreak-blue', 'daybreak-red', 'gpt-rosalind-research',
       'gpt-rosalind-discovery', 'gpt-6-rosalind', 'codex-mini-latest',
     ],
   },
   {
     label: 'Anthropic (Claude)',
-    verified: '2026-12-09',
+    verified: '2026-12-27',
     sources: [
       { label: 'Anthropic API pricing', url: 'https://platform.claude.com/docs/en/about-claude/pricing' },
       { label: 'Copilot model pricing', url: 'https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing' },
     ],
     modelKeys: [
       'claude-opus-4', 'claude-opus-4-1', 'claude-haiku-3-5', 'claude-haiku-4-5', 'claude-haiku-5-5',
-      'claude-sonnet-4', 'claude-sonnet-4-5', 'claude-sonnet-4-6', 'claude-sonnet-5', 'claude-sonnet-5-5',
-      'claude-opus-4-5', 'claude-opus-4-6', 'claude-opus-4-7', 'claude-opus-4-8', 'claude-opus-5', 'claude-opus-5-5',
-      'claude-opus-4-6-fast', 'claude-opus-4-7-fast', 'claude-opus-4-8-fast', 'claude-opus-5-fast', 'claude-opus-5-5-fast',
+      'claude-sonnet-4', 'claude-sonnet-4-5', 'claude-sonnet-4-6', 'claude-sonnet-5', 'claude-sonnet-5-5', 'claude-sonnet-5-6',
+      'claude-opus-4-5', 'claude-opus-4-6', 'claude-opus-4-7', 'claude-opus-4-8', 'claude-opus-5', 'claude-opus-5-5', 'claude-opus-5-6',
+      'claude-opus-4-6-fast', 'claude-opus-4-7-fast', 'claude-opus-4-8-fast', 'claude-opus-5-fast', 'claude-opus-5-5-fast', 'claude-opus-5-6-fast',
       'claude-fable-5', 'claude-mythos-5', 'claude-fable-5-1', 'claude-mythos-5-1',
       'claude-fable-5-2', 'claude-mythos-5-2', 'claude-fable-5-2-fast', 'claude-mythos-5-2-fast',
     ],
   },
   {
     label: 'Google (Gemini)',
-    verified: '2026-12-09',
+    verified: '2026-12-27',
     sources: [
       { label: 'Google Gemini API pricing', url: 'https://aistudio.google.com/docs/pricing' },
       { label: 'Copilot model pricing', url: 'https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing' },
@@ -408,20 +427,20 @@ export const PRICING_SECTIONS: PricingSection[] = [
       'gemini-2.5-pro', 'gemini-3-flash', 'gemini-3-flash-preview', 'gemini-3-pro',
       'gemini-3.1-pro', 'gemini-3.1-pro-preview', 'gemini-3.5-flash', 'gemini-3.6-flash',
       'gemini-3.7-flash', 'gemini-3.8-flash', 'gemini-4-argon', 'gemini-4-carbon',
-      'gemini-4-hydrogen', 'gemini-4-neon',
+      'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-helium',
     ],
   },
   {
     label: 'Fine-tuned & other Copilot-marketplace models',
-    verified: '2026-12-09',
+    verified: '2026-12-27',
     sources: [
       { label: 'Copilot model pricing', url: 'https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing' },
     ],
-    modelKeys: ['raptor-mini', 'goldeneye', 'mai-code-1-flash', 'mai-code-1.1-flash', 'mai-code-2', 'mai-code-2-flash', 'kimi-k2.7-code', 'grok-4.5', 'grok-4.6', 'grok-4.7', 'kimi-k3'],
+    modelKeys: ['raptor-mini', 'goldeneye', 'mai-code-1-flash', 'mai-code-1.1-flash', 'mai-code-2', 'mai-code-2-flash', 'kimi-k2.7-code', 'grok-4.5', 'grok-4.6', 'grok-4.7', 'kimi-k3', 'kimi-k3.1-pro'],
   },
   {
     label: 'OpenCode Zen (free evaluation models)',
-    verified: '2026-12-09',
+    verified: '2026-12-27',
     sources: [
       { label: 'OpenCode Zen docs', url: 'https://opencode.ai/docs/zen/' },
     ],
