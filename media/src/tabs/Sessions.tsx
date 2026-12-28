@@ -40,7 +40,7 @@ import { isNonCodeCategory, languageAbbreviation, languageLabel } from '../langu
 import { planUsage, showLimitColumn } from '../planUsage'
 import { LimitUsedCell, LimitHitBanner, PlanLimitDetail } from './PlanLimits'
 import { scrollBehavior } from '../a11y'
-import { IconChevron } from '../icons'
+import { IconChevron, IconError } from '../icons'
 
 // ── Session detail panel (shown in expanded row) ──────────────────────────────
 
@@ -1028,8 +1028,8 @@ function ConversationGlyph() {
 // The prompt cell truncates in JS to this many characters, rather than leaving it to CSS
 // ellipsis alone, so the trailing "(<trace id>)" always survives intact — CSS text-overflow would
 // otherwise just as happily cut the id off mid-character as the prompt text. Not a measured
-// number, same honesty standard as every other threshold in this project — picked to leave room
-// for the id suffix within the column's own max-width.
+// number, same honesty standard as every other threshold in this project — enough to fill a wide
+// Prompt column; CSS ellipsis trims the rest on a narrow one.
 const PROMPT_PREVIEW_CHARS = 140
 
 function SessionRow({ sess, showWorkspace, showOutcome, showLimit, cols, columnCount, conversation, linkAbove, linkBelow }: {
@@ -1174,6 +1174,16 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, cols, columnC
             {sess.dataSource === 'log' && <LogMarker />}
             {(sess.initiator === 'agent' || sess.initiator === 'api') && <SubtaskMarker />}
             <CaptureBadge sess={sess} />
+            {/* The Turns column carries the error count when it's showing; otherwise it shows here. */}
+            {sess.errors > 0 && !cols.has('turns') && (
+              <span
+                class="trace-marker-icon trace-errors"
+                role="img"
+                tabIndex={0}
+                aria-label={`${sess.errors} error${sess.errors === 1 ? '' : 's'}`}
+                title={`${sess.errors} error${sess.errors === 1 ? '' : 's'}`}
+              ><IconError size={11} />{sess.errors}</span>
+            )}
           </span>
         </td>
 
@@ -1494,7 +1504,7 @@ export function Sessions() {
             </th>
             <th style="width:16px;padding:3px 2px 3px 4px" />
             {sortHeader('source', 'Agent')}
-            {sortHeader('start_time', 'Started', 'left', `<b>Started</b>\nWhen the trace began. Marks after the time flag what's unusual about a trace:\nlog = read from a log file, with no timing or speed data\nArrow = started by the agent (a sub-task or an API call), not typed by a person\nP = partial capture: the trace's record is incomplete`)}
+            {sortHeader('start_time', 'Started', 'left', `<b>Started</b>\nWhen the trace began. Marks after the time flag what's unusual about a trace:\nlog = read from a log file, with no timing or speed data\nArrow = started by the agent (a sub-task or an API call), not typed by a person\nP = partial capture: the trace's record is incomplete\nRed count = errors in the trace (in the Turns column when that's showing)`)}
             {cols.has('model') && sortHeader('model', 'Model')}
             {cols.has('language') && sortHeader('language', 'Lang', 'left', '<b>Language</b>\nMost common code language among the files the agent read or changed (README/config/lockfiles excluded), abbreviated (TS, Py, C++…); hover a cell for the full name. "+1" means a second language was touched too; hover it for both. "—" means a trace stored before language tracking.')}
             {cols.has('changes') && sortHeader('lines', 'Changes', 'left', '<b>Changes</b>\nFiles the agent edited or wrote, and lines its own edit/write tool calls added (+) and removed (−). Agent-authored edits, not git commit stats. Lines show "+? −?" (unknown, not zero) when the agent\'s logs don\'t record edit contents.')}

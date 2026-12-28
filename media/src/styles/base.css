@@ -342,6 +342,7 @@ button:disabled { cursor: default; opacity: .5; }
 .trace-started { display: inline-flex; align-items: center; gap: 4px; }
 .trace-marker { display: inline-block; padding: 0 4px; border-radius: 3px; border: 1px solid var(--border); color: var(--muted); font-size: var(--fs-xs); line-height: 13px; cursor: default; }
 .trace-marker-icon { display: inline-flex; color: var(--muted); cursor: default; }
+.trace-errors { gap: 2px; align-items: center; color: var(--error); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 /* The Traces footer's Columns menu (Sessions.tsx's ColumnsMenu). It opens upward, since the
  * footer sits at the bottom of the panel. */
 .tr-columns-menu { position: relative; }
