@@ -19,6 +19,7 @@ import { fmtUsd } from './Cost'
 import { generateInsights, InsightCard, InsightIcon } from './Insights'
 import { buildDisplaySummary } from '../utils'
 import { Step, StepRow, WfTimeRuler, type StepMark } from './Traces'
+import { buildWaterfallAxis, type WaterfallAxis } from '../waterfallAxis'
 import { hasEvidence, insightColor, insightShortName, resolveStepIndex } from '../signalEvidence'
 import { FlowCanvas } from './Flow'
 import { ToolsChart } from './Tools'
@@ -325,6 +326,15 @@ interface ResolvedEvidence {
   range?: { from: number; to: number }
 }
 
+const SEVERITY_RANK: Record<Insight['severity'], number> = { 'loop-critical': 0, 'loop-warning': 1, warning: 2, info: 3 }
+
+/** Marked on the waterfall before any signal is picked: only critical loop signals. The rest
+ *  (context growth, cache reuse and the other efficiency checks) light up their steps once picked
+ *  from the strip above, instead of covering the rows in dots that are hard to tell apart. */
+export function marksUnprompted(ins: Pick<Insight, 'severity'>): boolean {
+  return ins.severity === 'loop-critical'
+}
+
 function resolveEvidence(insights: Insight[], timeline: SessionSummaryCard['timeline'], drawn: Set<number>): ResolvedEvidence[] {
   const out: ResolvedEvidence[] = []
   for (const ins of insights) {
@@ -341,7 +351,8 @@ function resolveEvidence(insights: Insight[], timeline: SessionSummaryCard['time
       indices: [...notes.keys()].sort((a, b) => a - b), notes, range,
     })
   }
-  return out
+  // Most severe first, so the strip above the waterfall reads worst to mildest.
+  return out.sort((a, b) => SEVERITY_RANK[a.ins.severity] - SEVERITY_RANK[b.ins.severity])
 }
 
 function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
@@ -399,6 +410,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
   const stepNumber = (i: number) => stepNoByIndex.get(i)
   const evidence = resolveEvidence(sessInsights, timeline, new Set(stepNoByIndex.keys()))
   const focused = focusKey ? evidence.find(e => e.key === focusKey) : undefined
+  const unprompted = evidence.filter(e => marksUnprompted(e.ins))
 
   function showSteps(ins: Insight, focusIndex?: number) {
     const ev = evidence.find(e => e.key === ins.title)
@@ -420,8 +432,9 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
     row.classList.add('wf-ev-flash')
   }, [scrollTarget, section, visible.length])
 
-  // Every row's part in the evidence. Without a focused signal, involved rows just carry a dot per
-  // signal; with one, its steps are lit and everything else steps back.
+  // Every row's part in the evidence. Without a focused signal, a row lists every signal it is
+  // evidence for when opened, but carries a dot only for the critical ones (marksUnprompted); with
+  // one focused, its steps are lit and everything else steps back.
   const markFor = (i: number, stepNo: number): StepMark | undefined => {
     if (focused) {
       const n = focused.notes.get(i)
@@ -435,7 +448,9 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
       const n = e.notes.get(i)
       return n ? [{ name: e.name, note: n.note, color: e.color, role: n.role }] : []
     })
-    return notes.length > 0 ? { state: 'marked', stepNo, color: notes[0].color, notes } : undefined
+    if (notes.length === 0) return undefined
+    const dots = unprompted.filter(e => e.notes.has(i)).map(e => e.color)
+    return { state: 'marked', stepNo, color: dots[0] ?? notes[0].color, notes, dots }
   }
 
   // Prev/next walk the focused signal's steps from wherever the last jump landed.
@@ -460,6 +475,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
     if (maxEnd > sessionDur) sessionDur = maxEnd
   }
   if (sessionDur <= 0) sessionDur = 1
+  const axis = buildWaterfallAxis(steps, sessionDur)
 
   const tabIdBase = `trace-${sess.sessionId}`
   const sections: Section[] = ['overview', 'waterfall', 'flow', 'tools', 'files']
@@ -680,6 +696,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
                   {evidence.length > 0 && (
                     <WaterfallEvidenceBar
                       evidence={evidence}
+                      anyMarked={unprompted.length > 0}
                       focused={focused}
                       cursor={cursor}
                       stepNumber={stepNumber}
@@ -694,13 +711,13 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
                     />
                   )}
                   <div class="waterfall" ref={waterfallRef}>
-                    <WfTimeRuler sessionDur={sessionDur} />
+                    <WfTimeRuler axis={axis} />
                     {evidence.length > 0 && (
                       <EvidenceTrack
-                        evidence={focused ? [focused] : evidence}
+                        evidence={focused ? [focused] : unprompted}
                         steps={steps}
                         visible={visible}
-                        sessionDur={sessionDur}
+                        axis={axis}
                         onPick={i => setScrollTarget({ index: i, nonce: Date.now() })}
                       />
                     )}
@@ -710,7 +727,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
                         step={step}
                         idx={si}
                         sessIdx={0}
-                        sessionDur={sessionDur}
+                        axis={axis}
                         sessionModel={sess.model ?? ''}
                         tlIndex={visible[si].i}
                         mark={markFor(visible[si].i, si + 1)}
@@ -804,18 +821,18 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
 // A thin track under the time ruler with a tick at each evidence step's moment, in its signal's
 // color, so a burst of retries reads as a cluster and a slow drift as a spread — the time-axis
 // view of what the row dots show row by row. Only the focused signal's ticks while one is chosen.
-function EvidenceTrack({ evidence, steps, visible, sessionDur, onPick }: {
+function EvidenceTrack({ evidence, steps, visible, axis, onPick }: {
   evidence: ResolvedEvidence[]
   steps: Step[]
   visible: Array<{ i: number }>
-  sessionDur: number
+  axis: WaterfallAxis
   onPick: (timelineIndex: number) => void
 }) {
   const rowOf = new Map(visible.map((v, n) => [v.i, n]))
   const ticks = evidence.flatMap(ev => ev.indices.flatMap(i => {
     const row = rowOf.get(i)
     if (row === undefined) return []
-    const left = sessionDur > 0 ? (steps[row].offsetMs / sessionDur) * 100 : 0
+    const left = axis.x(steps[row].offsetMs)
     const n = ev.notes.get(i)
     return [{ i, left, color: ev.color, tip: `Step ${row + 1} · ${ev.name}${n ? ': ' + n.note : ''}` }]
   }))
@@ -842,8 +859,10 @@ function EvidenceTrack({ evidence, steps, visible, sessionDur, onPick }: {
 // The strip above a trace's waterfall: one chip per insight that names steps in it. Choosing one
 // lights its steps and dims the rest; the banner under the chips says why it fired and walks its
 // steps one at a time.
-function WaterfallEvidenceBar({ evidence, focused, cursor, stepNumber, onFocus, onJump, onClear }: {
+function WaterfallEvidenceBar({ evidence, anyMarked, focused, cursor, stepNumber, onFocus, onJump, onClear }: {
   evidence: ResolvedEvidence[]
+  /** Whether any row carries a dot before a signal is picked (a critical one is present). */
+  anyMarked: boolean
   focused: ResolvedEvidence | undefined
   cursor: number
   stepNumber: (i: number) => number | undefined
@@ -894,7 +913,9 @@ function WaterfallEvidenceBar({ evidence, focused, cursor, stepNumber, onFocus, 
             </div>
           </div>
         )
-        : <div class="wf-ev-hint">Rows marked with a dot are evidence for a signal. Pick one to light up its steps.</div>}
+        : <div class="wf-ev-hint">{anyMarked
+          ? 'Dots mark the steps behind critical signals. Pick any signal to light up its steps.'
+          : 'Pick a signal to light up its steps.'}</div>}
     </div>
   )
 }
@@ -1094,11 +1115,10 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, conversation,
         </td>
 
         {/* Model */}
-        <td style="padding:4px 2px;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);max-width:100px;overflow:hidden;text-overflow:ellipsis" title={sess.model || undefined}>
+        <td style="padding:4px 2px;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);max-width:100px;overflow:hidden;text-overflow:ellipsis">
           {sess.model || '—'}
           {(sess.models?.length ?? 0) > 1 && (
             <span
-              title={`Multiple models used in this trace: ${sess.models!.join(', ')}`}
               style="margin-left:4px;padding:0 4px;border-radius:3px;background:var(--hover);color:var(--muted);font-size:var(--fs-xs);vertical-align:middle"
             >+{sess.models!.length - 1}</span>
           )}
