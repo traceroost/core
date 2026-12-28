@@ -1159,7 +1159,7 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, cols, columnC
 
         {/* Chevron */}
         <td style="padding:4px 2px 4px 4px;width:16px;color:var(--muted);font-size:var(--fs-xs);white-space:nowrap">
-          <button class="trace-expand" aria-label={expanded ? 'Collapse trace' : 'Expand trace'} aria-expanded={expanded} onClick={e => { e.stopPropagation(); toggle() }}><IconChevron direction={expanded ? 'down' : 'right'} size={10} /></button>
+          <button class="trace-expand" aria-label={expanded ? 'Collapse trace' : 'Expand trace'} aria-expanded={expanded} onClick={e => { e.stopPropagation(); toggle() }}><IconChevron direction={expanded ? 'down' : 'right'} size={14} /></button>
         </td>
 
         {/* Agent: its short name on a tag tinted in its colour (agentColors.ts). */}
@@ -1481,7 +1481,7 @@ export function Sessions() {
   const conversationInfo = buildConversationInfo(sessions)
   // Fixed widths for every column but Prompt, which takes the rest (and at least 240px).
   const widths: Array<number | null> = [
-    8, 18, 84, 216,
+    8, 24, 84, 216,
     ...(cols.has('model') ? [100] : []),
     ...(cols.has('language') ? [64] : []),
     ...(cols.has('changes') ? [80] : []),

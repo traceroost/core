@@ -337,7 +337,9 @@ button:disabled { cursor: default; opacity: .5; }
  * neutral tint as a tile so the row reads as one set. */
 .sig-cell { display: inline-flex; align-items: center; gap: 2px; }
 .sig-more { display: inline-flex; align-items: center; height: 18px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); padding: 0 3px; border-radius: 4px; background: var(--sig-neutral-bg); line-height: 18px; flex-shrink: 0; }
-.trace-expand { color: var(--muted); background: none; border: 0; font: inherit; cursor: pointer; padding: 3px; }
+.trace-expand { display: inline-flex; color: var(--muted); background: none; border: 0; border-radius: 3px; font: inherit; cursor: pointer; padding: 3px; }
+.trace-expand:hover, .trace-expand[aria-expanded="true"] { color: var(--fg); }
+.trace-expand:hover { background: var(--hover); }
 /* The Traces table's agent tag: the agent's short name in a pill tinted with its colour
  * (agentColors.ts). The name carries the meaning, so two agents whose colours look alike (Claude
  * and Cursor, or Codex and Cline for red-green colour blindness) still read apart; the text stays
