@@ -23,7 +23,7 @@ test('agent tags carry the agent name; the Started cell marks only the exception
   // Newest first: Copilot (OTel, typed by a person), Claude (log, sub-task), Codex (OTel, API call).
   await expect(rows.locator('.agent-tag')).toHaveText(['Copilot', 'Claude', 'Codex', 'OpenCode'])
   await expect(rows.nth(0).locator('.trace-marker, .trace-marker-icon')).toHaveCount(0)
-  await expect(rows.nth(1).locator('.trace-marker')).toHaveText('log')
+  await expect(rows.nth(1).locator('.trace-marker')).toHaveText('Log')
   await expect(rows.nth(1).getByRole('img', { name: /^Started by the agent/ })).toHaveCount(1)
   await expect(rows.nth(2).locator('.trace-marker')).toHaveCount(0)
   await expect(rows.nth(2).getByRole('img', { name: /^Started by the agent/ })).toHaveCount(1)

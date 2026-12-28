@@ -113,7 +113,7 @@ function LogMarker() {
       aria-label="Log file: built from conversation logs, with tokens, tool calls and messages but no timing or speed data"
       title={'<b>Log file</b>\nBuilt from conversation logs: tokens, tool calls, messages (no timing or speed data)'}
       data-tip-html
-    >log</span>
+    >Log</span>
   )
 }
 
@@ -1525,7 +1525,7 @@ export function Sessions() {
             </th>
             <th style="width:16px;padding:3px 2px 3px 4px" />
             {sortHeader('source', 'Agent')}
-            {sortHeader('start_time', 'Started', 'left', `<b>Started</b>\nWhen the trace began. Marks after the time flag what's unusual about a trace:\nlog = read from a log file, with no timing or speed data\nArrow = started by the agent (a sub-task or an API call), not typed by a person\nP = partial capture: the trace's record is incomplete\nRed count = errors in the trace (in the Turns column when that's showing)`)}
+            {sortHeader('start_time', 'Started', 'left', `<b>Started</b>\nWhen the trace began. Marks after the time flag what's unusual about a trace:\nLog = read from a log file, with no timing or speed data\nArrow = started by the agent (a sub-task or an API call), not typed by a person\nP = partial capture: the trace's record is incomplete\nRed count = errors in the trace (in the Turns column when that's showing)`)}
             {cols.has('model') && sortHeader('model', 'Model')}
             {cols.has('language') && sortHeader('language', 'Lang', 'left', '<b>Language</b>\nMost common code language among the files the agent read or changed (README/config/lockfiles excluded), abbreviated (TS, Py, C++…); hover a cell for the full name. "+1" means a second language was touched too; hover it for both. "—" means a trace stored before language tracking.')}
             {cols.has('changes') && sortHeader('lines', 'Changes', 'left', '<b>Changes</b>\nFiles the agent edited or wrote, and lines its own edit/write tool calls added (+) and removed (−). Agent-authored edits, not git commit stats. Lines show "+? −?" (unknown, not zero) when the agent\'s logs don\'t record edit contents.')}
