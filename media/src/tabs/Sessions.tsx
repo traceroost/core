@@ -8,7 +8,7 @@ import {
   evidenceSessionIds, evidenceSessionLabel, evidenceSessionPrompt,
   repoInfo, repoDisplayName, repoTooltipName,
   requestGitOutcomesFor, availableWorkspaces, hasAnyWorkspace, logIngestProgress,
-  shownTraceColumns, OPTIONAL_TRACE_COLUMNS, setTraceColumnShown, type OptionalTraceColumn,
+  shownTraceColumns, OPTIONAL_TRACE_COLUMNS, setTraceColumnShown, type OptionalTraceColumn, exportOpen,
 } from '../state'
 import { PageSizeSelect, SessionsPager } from './Settings'
 import {
@@ -1539,9 +1539,19 @@ export function Sessions() {
         </tbody>
       </table>
       </div>
+      {/* The table's one control row: Export, the count, columns and paging. The filter bar above
+          holds only filters. */}
       <div class="trace-pagination" ref={footerRef} style="padding:6px 8px;font-size:11px;color:var(--muted);border-top:1px solid var(--vscode-panel-border);display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:8px">
         {window.__VERSION__ && <span title="TraceRoost version">v{window.__VERSION__}</span>}
+        <button
+          class="tr-reset-btn"
+          title="Export the traces that match your filters, redacted or in full"
+          aria-expanded={exportOpen.value}
+          onClick={() => { exportOpen.value = true }}
+          style="border:1px solid var(--vscode-panel-border);background:transparent;color:var(--fg)"
+        >Export…</button>
         <span style="display:flex;align-items:center;gap:8px;margin-left:auto">
+            <span style="font-variant-numeric:tabular-nums">Showing {sessions.length === 0 ? 0 : page * pageSize + 1}–{Math.min((page + 1) * pageSize, sessions.length)} of {sessions.length}</span>
             <ColumnsMenu />
             <PageSizeSelect />
             <SessionsPager page={page} totalPages={totalPages} />

@@ -72,7 +72,7 @@ test('renders, searches, filters, and sorts traces without layout jitter or over
   // filter/repo/time-range interactions below legitimately shrink or grow that count, and that's
   // reflow, not jank. Everything else here sits above/beside the variable content and must stay
   // put regardless of how many rows are filtered in or out.
-  // .tr-trailing-controls (Clear Filters + paging, at the end of .time-range-bar) is excluded
+  // .tr-trailing-controls (Clear Filters and search status, at the end of .time-range-bar) is excluded
   // too: a "Refreshing" spinner mounts/unmounts right before it while the 24h/All time-range
   // buttons below are in flight, nudging it sideways on narrow (flex-wrap) viewports — expected
   // reflow from a real, momentary loading state, not jank.
@@ -218,7 +218,7 @@ test('renders, searches, filters, and sorts traces without layout jitter or over
   expect(geometry.max, `${geometry.max}px jitter`).toBeLessThanOrEqual(1)
 })
 
-test('Export opens from the Traces filter row; Import from Settings or a file dropped on the page', async (
+test('Export opens from the Traces table footer; Import from Settings or a file dropped on the page', async (
   { page },
   testInfo,
 ) => {

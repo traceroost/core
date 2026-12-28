@@ -53,6 +53,58 @@
 .icon-btn:hover { color: var(--fg); background: var(--hover); }
 .icon-btn.active { color: var(--accent); border-bottom-color: var(--accent); background: rgba(79, 195, 247, 0.07); }
 
+/* App.tsx's UpdateButton: a blue dot for a new version (good news, not an alert). */
+.update-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+  pointer-events: none;
+}
+
+/* App.tsx's MoreMenu: the action log, model rates and suggestion link, under the header's right
+   edge. */
+.header-more-menu {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  min-width: 240px;
+  padding: 4px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+}
+.header-more-menu > button,
+.header-more-menu > a {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.header-more-menu > button:hover,
+.header-more-menu > a:hover,
+.header-more-menu > button:focus-visible,
+.header-more-menu > a:focus-visible { background: var(--hover); }
+.header-more-menu svg { margin-top: 1px; flex-shrink: 0; color: var(--muted); }
+.header-more-note { display: block; color: var(--muted); font-size: var(--fs-xs); }
+
 /* Alert count badge on the bell button */
 .alert-badge {
   position: absolute;
