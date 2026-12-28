@@ -5,7 +5,7 @@ import {
   filteredSessions, sessionSummary, sessionTimelines, gitOutcomes, burnRateData, sessionSignals,
   focusedSessionId, vscode, ignoredInsightKeys,
   sessionSortKey, sessionSortDir, type SortKey, sessionsPage,
-  goToHelp,
+  goToHelp, openTrace,
   getSessionsPagination, rowsThatFit, setFitPageSize, sessionsPageSizeChoice, pageOfSession,
   evidenceSessionIds, evidenceSessionLabel, evidenceSessionPrompt,
   repoInfo, repoDisplayName, repoTooltipName,
@@ -17,7 +17,7 @@ import {
   getAgentColorVar, getAgentSourceLabel, getAgentTagLabel, formatMs, formatCompact, formatSessionTime,
   getConversationColor, formatTraceIdHash, esc, activateOnKey,
 } from '../utils'
-import { calcSessionCost, oneShotRate, avgEditsPerFile } from '../sessionMetrics'
+import { calcSessionCost, oneShotRate, avgEditsPerFile, costSplit } from '../sessionMetrics'
 import { fmtUsd } from './Cost'
 import { generateInsights, InsightCard, InsightIcon } from './Insights'
 import { buildDisplaySummary } from '../utils'
@@ -247,8 +247,8 @@ function NumberTile({ label, title, children, small = false }: { label: string; 
   )
 }
 
-/** The figures that decide whether a trace was worth it: cost, time, what changed, whether the
- *  change landed, and errors (only when there were any). */
+/** The figures that decide whether a trace was worth it: cost, time, what changed and whether
+ *  the change landed. Errors have their own list (ErrorList), with the messages. */
 function KeyNumbers({ sess, cost }: { sess: SessionSummaryCard; cost: ReturnType<typeof calcSessionCost> }) {
   const go = gitOutcomes.value[sess.sessionId]
   const meta = go ? OUTCOME_META[go.overall] : undefined
@@ -282,9 +282,6 @@ function KeyNumbers({ sess, cost }: { sess: SessionSummaryCard; cost: ReturnType
           <span style={`display:inline-flex;color:${meta.color}`}><OutcomeShape outcome={go.overall} /></span>
           <span style={`color:${meta.color}`}>{meta.label}</span>
         </NumberTile>
-      )}
-      {sess.errors > 0 && (
-        <NumberTile label="Errors"><span style="color:var(--error)">{sess.errors}</span></NumberTile>
       )}
     </div>
   )
@@ -328,7 +325,7 @@ function LookAtList({ insights, sess, timeline, stepNumber, onShowSteps }: {
 const moreNumbersOpen = signal(false)
 
 /** The figures for digging in: tokens, cache, context size, model, language and where the time went. */
-function MoreNumbers({ sess, timeline, cacheRate }: { sess: SessionSummaryCard; timeline: SessionSummaryCard['timeline']; cacheRate: number }) {
+function MoreNumbers({ sess, timeline, cacheRate, costUsd }: { sess: SessionSummaryCard; timeline: SessionSummaryCard['timeline']; cacheRate: number; costUsd: number }) {
   const open = moreNumbersOpen.value
   const models = sess.models && sess.models.length > 0 ? sess.models : sess.model ? [sess.model] : []
   // Needs the full timeline, so it appears once the trace's detail has loaded.
@@ -356,6 +353,22 @@ function MoreNumbers({ sess, timeline, cacheRate }: { sess: SessionSummaryCard; 
             {models.length > 0 && <NumberTile small label={models.length > 1 ? 'Models' : 'Model'} title={models.join(', ')}>{models.join(', ')}</NumberTile>}
             <NumberTile small label="Language" title={sessionLanguageTitle(sess)}>{sessionLanguageText(sess)}</NumberTile>
           </div>
+          {(() => {
+            const parts = costSplit(sess, costUsd)
+            if (parts.length === 0) return null
+            return (
+              <div data-testid="trace-cost-split" style="margin-bottom:10px">
+                <div style={OVERVIEW_LABEL} title={`Each part priced at ${sess.model}'s rates, scaled to add up to the estimated cost`}>Where the cost went</div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px">
+                  {parts.map(p => (
+                    <NumberTile small key={p.key} label={p.label}>
+                      {fmtUsd(p.usd)}<span style="font-size:11px;font-weight:500;color:var(--muted)">{Math.round(p.share * 100)}%</span>
+                    </NumberTile>
+                  ))}
+                </div>
+              </div>
+            )
+          })()}
           {timing && (
             <div style="margin-bottom:10px">
               <div style={OVERVIEW_LABEL}>Where the time went</div>
@@ -375,14 +388,126 @@ function MoreNumbers({ sess, timeline, cacheRate }: { sess: SessionSummaryCard; 
   )
 }
 
-function PromptBlock({ text }: { text: string }) {
+/** The agent's last written reply: what it says it did, or where it stopped. Needs the loaded
+ *  timeline; nothing for a trace whose agent records no reply text. */
+function lastReply(timeline: SessionSummaryCard['timeline']): string | undefined {
+  for (let i = timeline.length - 1; i >= 0; i--) {
+    const t = timeline[i].responseText?.trim()
+    if (timeline[i].type === 'llm' && t) return t
+  }
+  return undefined
+}
+
+const ERRORS_SHOWN = 3
+
+/** The trace's errors with their messages, each linking to its step in the waterfall. */
+function ErrorList({ sess, timeline, loaded, stepNumber, onShowStep }: {
+  sess: SessionSummaryCard
+  timeline: SessionSummaryCard['timeline']
+  loaded: boolean
+  stepNumber: (i: number) => number | undefined
+  onShowStep: (timelineIndex: number) => void
+}) {
+  const [all, setAll] = useState(false)
+  const found = timeline.flatMap((e, i) => e.isError ? [{ e, i }] : [])
+  const count = Math.max(sess.errors, found.length)
+  if (count === 0) return null
+  const shown = all ? found : found.slice(0, ERRORS_SHOWN)
+  return (
+    <div data-testid="trace-errors" style="margin-bottom:10px">
+      <div style={OVERVIEW_LABEL}>Errors ({count})</div>
+      {!loaded
+        ? <div style="font-size:11px;color:var(--muted)">Loading the messages…</div>
+        : found.length === 0
+          ? <div style="font-size:11px;color:var(--muted)">This agent's records don't say which steps failed.</div>
+          : (
+            <ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px">
+              {shown.map(({ e, i }) => {
+                const msg = (e.errorMessage ?? '').trim()
+                const n = stepNumber(i)
+                return (
+                  <li key={i} style="font-size:11px;line-height:1.5;padding:5px 8px;border-left:3px solid var(--error);background:var(--hover);border-radius:4px">
+                    <div style="display:flex;gap:8px;align-items:baseline">
+                      <span style="font-weight:600;color:var(--fg);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{e.label}</span>
+                      {n !== undefined && (
+                        <button type="button" class="link-btn" style="font-size:11px;flex-shrink:0" onClick={ev => { ev.stopPropagation(); onShowStep(i) }}>Step {n}</button>
+                      )}
+                    </div>
+                    {msg && <div style="color:var(--muted);white-space:pre-wrap;word-break:break-word">{msg.length > 240 ? msg.slice(0, 240).trimEnd() + '…' : msg}</div>}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+      {loaded && found.length > ERRORS_SHOWN && (
+        <button type="button" class="link-btn" style="font-size:11px;margin-top:4px" onClick={ev => { ev.stopPropagation(); setAll(v => !v) }}>
+          {all ? 'Show fewer' : `Show ${found.length - ERRORS_SHOWN} more`}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** Files the agent read or searched but didn't change: the context it pulled in. Under the changed
+ *  files on the Files tab; the first few, then the rest on request. */
+const FILES_READ_SHOWN = 8
+function FilesRead({ sess }: { sess: SessionSummaryCard }) {
+  const [all, setAll] = useState(false)
+  const changed = new Set(sess.filesChanged)
+  const read = [...new Set([...(sess.filesRead ?? []), ...(sess.filesSearched ?? [])])].filter(f => !changed.has(f))
+  if (read.length === 0) return null
+  const shown = all ? read : read.slice(0, FILES_READ_SHOWN)
+  const open = (f: string) => vscode?.postMessage({ type: 'openFile', filePath: f })
+  return (
+    <div data-testid="trace-files-read" style="margin-top:12px">
+      <div style={OVERVIEW_LABEL}>Read, not changed ({read.length})</div>
+      <div style="display:flex;flex-direction:column;gap:3px">
+        {shown.map(f => (
+          <div
+            key={f}
+            style={`display:flex;align-items:center;gap:8px;padding:3px 8px;border-radius:4px;font-size:11px${vscode ? ';cursor:pointer' : ''}`}
+            onClick={() => open(f)}
+            {...(vscode ? { role: 'button', tabIndex: 0, onKeyDown: activateOnKey(() => open(f)) } : {})}
+            title={vscode ? 'Click to open in editor' : f}
+          >
+            <span style={`font-family:monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;color:${vscode ? 'var(--accent)' : 'var(--muted)'}`}>{f}</span>
+          </div>
+        ))}
+      </div>
+      {read.length > FILES_READ_SHOWN && (
+        <button type="button" class="link-btn" style="font-size:11px;margin-top:4px" onClick={e => { e.stopPropagation(); setAll(v => !v) }}>
+          {all ? 'Show fewer' : `Show ${read.length - FILES_READ_SHOWN} more`}
+        </button>
+      )}
+    </div>
+  )
+}
+
+type ConversationInfo = { color: string; index: number; total: number; memberIds: string[]; firstPrompt: string }
+
+/** Where this trace sits in a conversation split across several traces, with the traces either side. */
+function ConversationNav({ conversation }: { conversation: ConversationInfo }) {
+  const prev = conversation.index > 1 ? conversation.memberIds[conversation.index - 2] : undefined
+  const next = conversation.index < conversation.total ? conversation.memberIds[conversation.index] : undefined
+  return (
+    <span data-testid="trace-conversation" style="display:flex;align-items:center;gap:6px;padding:3px 4px;margin-right:4px;font-size:var(--fs-xs);color:var(--muted);white-space:nowrap">
+      <span style={`width:8px;height:8px;border-radius:50%;background:${conversation.color};flex-shrink:0`} aria-hidden="true" />
+      <span style="text-transform:uppercase;letter-spacing:.3px">Conversation</span>
+      <span style="color:var(--fg)">part {conversation.index} of {conversation.total}</span>
+      {prev && <button type="button" class="link-btn" onClick={e => { e.stopPropagation(); openTrace(prev) }}>Previous prompt</button>}
+      {next && <button type="button" class="link-btn" onClick={e => { e.stopPropagation(); openTrace(next) }}>Next prompt</button>}
+    </span>
+  )
+}
+
+function PromptBlock({ text, label = 'Prompt' }: { text: string; label?: string }) {
   const [expanded, setExpanded] = useState(false)
   const PREVIEW_CHARS = 300
   const truncated = !expanded && text.length > PREVIEW_CHARS
   const display = truncated ? text.slice(0, PREVIEW_CHARS).trimEnd() + '…' : text
   return (
     <div style="margin-bottom:10px">
-      <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.4px;color:var(--muted);margin-bottom:4px">Prompt</div>
+      <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.4px;color:var(--muted);margin-bottom:4px">{label}</div>
       <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:4px;padding:7px 10px;font-size:11px;white-space:pre-wrap;word-break:break-word;line-height:1.5;color:var(--foreground);max-height:200px;overflow-y:auto">
         {display}
       </div>
@@ -391,7 +516,7 @@ function PromptBlock({ text }: { text: string }) {
           onClick={() => setExpanded(e => !e)}
           style="margin-top:4px;font-size:var(--fs-xs);color:var(--vscode-textLink-foreground,#4fc3f7);background:none;border:none;cursor:pointer;padding:0"
         >
-          {expanded ? 'Show less' : 'Show full prompt'}
+          {expanded ? 'Show less' : `Show full ${label === 'Prompt' ? 'prompt' : 'reply'}`}
         </button>
       )}
     </div>
@@ -520,7 +645,7 @@ function resolveEvidence(insights: Insight[], timeline: SessionSummaryCard['time
   return out.sort((a, b) => SEVERITY_RANK[a.ins.severity] - SEVERITY_RANK[b.ins.severity])
 }
 
-function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
+function SessionDetail({ sess, conversation }: { sess: SessionSummaryCard; conversation?: ConversationInfo }) {
   const [section, setSection] = useState<Section>('overview')
   // The signal being inspected in the waterfall (its insight title), and the row to bring into
   // view — `nonce` re-triggers the scroll when the same row is asked for twice.
@@ -576,6 +701,13 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
   const evidence = resolveEvidence(sessInsights, timeline, new Set(stepNoByIndex.keys()))
   const focused = focusKey ? evidence.find(e => e.key === focusKey) : undefined
   const unprompted = evidence.filter(e => marksUnprompted(e.ins))
+
+  // One step in the waterfall, with no signal picked: an error's own row.
+  function showStep(index: number) {
+    setSection('waterfall')
+    setFocusKey(null)
+    setScrollTarget({ index, nonce: Date.now() })
+  }
 
   function showSteps(ins: Insight, focusIndex?: number) {
     const ev = evidence.find(e => e.key === ins.title)
@@ -704,6 +836,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
             }
           </span>
         )}
+        {conversation && <ConversationNav conversation={conversation} />}
       </div>
       <div role="tablist" aria-label="Trace detail" style="display:flex;align-items:center;gap:0;padding:0 8px;border-bottom:1px solid var(--border);background:var(--vscode-editorWidget-background,var(--bg));overflow-x:auto">
         {navBtn('overview', 'Overview')}
@@ -778,7 +911,17 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
                 : <div style="margin-bottom:10px;font-size:11px;color:var(--muted)">Prompt not captured for this trace</div>
             }
 
+            {(() => {
+              const reply = lastReply(timeline)
+              return reply ? <PromptBlock text={reply} label="Agent's last reply" /> : null
+            })()}
+
             <KeyNumbers sess={sess} cost={cost} />
+
+            <ErrorList
+              sess={sess} timeline={timeline} loaded={timelines[sess.sessionId] !== undefined || timeline.length > 0 || !vscode}
+              stepNumber={stepNumber} onShowStep={showStep}
+            />
 
             {burnRate && burnRate.sessionId === sess.sessionId && (
               <div style="margin-bottom:10px;padding:6px 10px;border-radius:4px;border-left:3px solid #56D364;background:var(--hover);font-size:11px">
@@ -793,7 +936,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
               stepNumber={stepNumber} onShowSteps={showSteps}
             />
 
-            <MoreNumbers sess={sess} timeline={timeline} cacheRate={cacheRate} />
+            <MoreNumbers sess={sess} timeline={timeline} cacheRate={cacheRate} costUsd={!cost.modelUnknown ? cost.totalUsd : 0} />
 
           </div>
         )}
@@ -928,6 +1071,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
                 </div>
               )
             }
+            <FilesRead sess={sess} />
           </div>
         )}
 
@@ -1364,7 +1508,7 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, cols, columnC
       {expanded && (
         <tr ref={detailRef} style="border-bottom:1px solid var(--vscode-panel-border)">
           <td colspan={columnCount} style="padding:0">
-            <SessionDetail sess={sess} />
+            <SessionDetail sess={sess} conversation={conversation} />
           </td>
         </tr>
       )}
