@@ -11,6 +11,7 @@ import { calcEntryCost, fmtUsd, isPricedCallEntry } from '../sessionMetrics'
 import type { SessionSummaryCard, TimelineEntry, BackgroundSpanSummary } from '../types'
 import { scrollBehavior } from '../a11y'
 import { buildWaterfallAxis, formatGap, layoutRuler, type AxisGap, type WaterfallAxis } from '../waterfallAxis'
+import { IconChevron } from '../icons'
 
 export interface Step {
   entry: TimelineEntry
@@ -63,7 +64,7 @@ function BgSummaryBlock({ bgSpans }: { bgSpans: BackgroundSpanSummary[] }) {
   return (
     <div class="sw-bg-group">
       <div class="sw-bg-header" role="button" tabIndex={0} aria-expanded={open} onClick={() => setOpen(v => !v)} onKeyDown={activateOnKey(() => setOpen(v => !v))}>
-        <span class="sw-bg-chevron">{open ? '▼' : '▶'}</span>{' '}
+        <span class="sw-bg-chevron"><IconChevron direction={open ? 'down' : 'right'} size={10} /></span>{' '}
         <span>Background Overhead</span>
         <span class="sw-bg-summary">{bgSpans.length} calls · {totalTokens.toLocaleString()} tokens</span>
       </div>
@@ -390,7 +391,7 @@ export function StepRow({ step, idx, sessIdx, axis, sessionModel, tlIndex, mark 
               </span>
             )
             : <span class="wf-indent" />}
-          <span class="sw-chevron">{open ? '▼' : '▶'}</span>
+          <span class="sw-chevron"><IconChevron direction={open ? 'down' : 'right'} size={10} /></span>
           <span class="wf-type-badge" style={'background:' + barColor + ';color:#000'}>{badgeLabel}</span>
           <span style="display:inline-flex;flex-direction:column;min-width:0">
             <span class="wf-name">{rowLabel}</span>
@@ -480,7 +481,7 @@ function SessionBlock({ sess, sessIdx, sessNum, isFirst }: {
     <div id={`trace-session-${sess.sessionId}`} class="wf-trace-group" style={isFocused ? 'outline:2px solid var(--vscode-focusBorder,#007fd4);border-radius:4px;outline-offset:1px' : ''}>
       <div class="wf-trace-header" role="button" tabIndex={0} aria-expanded={!collapsed} onClick={toggle} onKeyDown={activateOnKey(toggle)}>
         <span>
-          <span class="wf-header-chevron">{collapsed ? '▶' : '▼'}</span>
+          <span class="wf-header-chevron"><IconChevron direction={collapsed ? 'right' : 'down'} size={10} /></span>
           <span dangerouslySetInnerHTML={{ __html: getAgentDotHtml(sess.source) }} />{' '}
           <span style="font-size:var(--fs-xs);color:var(--muted);margin-right:4px">#{sessNum}</span>
           <span style="font-size:var(--fs-xs);color:var(--muted)">{sessionTime}</span>{' '}
@@ -546,7 +547,7 @@ function DayGroup({ label, sessions, startNum, focusedId }: {
         onClick={() => setCollapsed(c => !c)}
         onKeyDown={activateOnKey(() => setCollapsed(c => !c))}
       >
-        <span style="font-size:var(--fs-xs);color:var(--muted)">{collapsed ? '▶' : '▼'}</span>
+        <span style="display:inline-flex;color:var(--muted)"><IconChevron direction={collapsed ? 'right' : 'down'} size={10} /></span>
         <span style="font-size:12px;font-weight:600;color:var(--foreground)">{label}</span>
         <span style="font-size:var(--fs-xs);color:var(--muted)">{sessions.length} trace{sessions.length !== 1 ? 's' : ''}</span>
       </div>

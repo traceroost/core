@@ -48,6 +48,7 @@ import { OrgButton, OrgPanel, OrgNoticeBanner, orgOpen, requestOrgStatus, handle
 import { planUsageSnapshot, type PlanUsageSnapshot } from './planUsage'
 import { suggestionUrl } from './suggest'
 import { AGENT_SETUP_DECLINED, AGENT_SETUP_DONT, AGENT_SETUP_EXPLANATION, AGENT_SETUP_NOT_NOW, AGENT_SETUP_QUESTION, AGENT_SETUP_YES } from './agentSetupText'
+import { IconChevron, IconClose, IconWarning } from './icons'
 
 /** The REPO filter's empty state, shown as its placeholder and first list entry. */
 const REPO_ALL = 'All'
@@ -110,7 +111,7 @@ function ConfigPanel() {
           style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px;padding:0 4px;line-height:1"
           title="Close (Esc)"
           aria-label="Close settings"
-        >×</button>
+        ><IconClose size={14} /></button>
       </div>
       {window.__STANDALONE__ === true && <ThemeToggle />}
       <SessionsPageSizeControl />
@@ -229,7 +230,7 @@ function ActionLogPanel() {
           style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px;padding:0 4px;line-height:1"
           title="Close (Esc)"
           aria-label="Close action log"
-        >×</button>
+        ><IconClose size={14} /></button>
       </div>
       {entries.length === 0
         ? <div style="padding:14px;font-size:11px;color:var(--muted)">Nothing has run yet since TraceRoost started.</div>
@@ -1064,7 +1065,7 @@ function CollectorConflictBanner() {
   if (dismissedKey === key) return null
   return (
     <div class="collector-conflict-banner" role="alert">
-      <span class="collector-conflict-banner-icon">⚠</span>
+      <span class="collector-conflict-banner-icon" aria-hidden="true"><IconWarning size={14} /></span>
       <div style="flex:1">
         {owner === 'standalone' ? (
           <>
@@ -1103,7 +1104,7 @@ function CollectorConflictBanner() {
         aria-label="Dismiss"
         onClick={() => setDismissedKey(key)}
         style="background:none;border:none;color:inherit;opacity:0.7;cursor:pointer;font-size:13px;line-height:1;padding:1px 2px;flex-shrink:0"
-      >✕</button>
+      ><IconClose size={12} /></button>
     </div>
   )
 }
@@ -1168,7 +1169,7 @@ function AgentRestartBanner() {
         title="Dismiss"
         onClick={dismiss}
         style="background:none;border:none;color:inherit;opacity:0.7;cursor:pointer;font-size:13px;line-height:1;padding:1px 2px;flex-shrink:0"
-      >✕</button>
+      ><IconClose size={12} /></button>
     </div>
   )
 }
@@ -1377,7 +1378,7 @@ function TimeRangeMenu({ range, onSelectPreset, onApplyCustom }: {
           instead. */}
       <summary ref={summaryRef} style={`list-style:none;cursor:pointer;font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--border);color:${range.preset !== 'all' ? 'var(--accent)' : 'var(--muted)'};display:inline-flex;align-items:center;gap:2px;width:96px;box-sizing:border-box`}>
         <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0">{timeRangeLabel(range)}</span>
-        <span style="flex-shrink:0">▾</span>
+        <span style="flex-shrink:0;display:inline-flex" aria-hidden="true"><IconChevron direction="down" size={10} /></span>
       </summary>
       {/* class="tr-time-popover" — this panel and its contents mount/unmount with open/close,
           which is expected, real UI motion (a user opened it), not jank; excluded from
@@ -1557,7 +1558,7 @@ function TimeRangePicker({ hideAgentFilter = false }: { hideAgentFilter?: boolea
           read as acting on the whole filter stack rather than looking scoped to just this row. */}
       <span class="tr-trailing-controls" style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);white-space:nowrap">
         <span role="status" class="range-status" title={searchError ?? undefined}>
-          {searchError ? `⚠ ${searchError}` : ''}
+          {searchError ? <><IconWarning size={11} /> {searchError}</> : ''}
         </span>
 
         {loading && (
@@ -1738,7 +1739,7 @@ function FiltersControl() {
         title="Prompt, Language, Repo, Outcome, Source and From filters"
       >
         <span>Filters{n > 0 ? ` (${n})` : ''}</span>
-        <span aria-hidden="true">▾</span>
+        <IconChevron direction="down" size={10} />
       </button>
       {/* Fixed-size slot, always present, so the spinner popping in/out while git outcomes resolve
           never shifts the chips next to it. */}
@@ -1753,7 +1754,7 @@ function FiltersControl() {
       {chips.map(c => (
         <span key={c.key} class="tr-filter-chip">
           <span class="tr-filter-chip-text" title={`${c.label}: ${c.value}`}>{c.label}: {c.value}</span>
-          <button type="button" aria-label={`Remove ${c.label} filter`} onClick={c.clear}>×</button>
+          <button type="button" aria-label={`Remove ${c.label} filter`} onClick={c.clear}><IconClose size={10} /></button>
         </span>
       ))}
       {open && <FiltersPopover anchor={btnRef} />}
@@ -1838,7 +1839,7 @@ function FiltersPopover({ anchor }: { anchor: { current: HTMLElement | null } })
             style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px;padding:0 4px;line-height:1"
             title="Close (Esc)"
             aria-label="Close filters"
-          >×</button>
+          ><IconClose size={14} /></button>
         </div>
         <div class="tr-filters-grid">
           {/* Prompt — substring match against the trace's captured prompt text, Trace ID or its

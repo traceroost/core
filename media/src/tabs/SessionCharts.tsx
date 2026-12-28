@@ -5,6 +5,7 @@ import type { SessionSummaryCard, GitOutcome, FileOutcome } from '../types'
 import { OUTCOME_META } from './Sessions'
 import { TREND_OUTCOMES, TREND_COLOR, niceMax, type TrendBin } from './outcomeTrend'
 import type { CodeChangeTrend } from './codeChanges'
+import { IconChevron, IconPause, IconPlay } from '../icons'
 
 export function TurnsLink() {
   return (
@@ -308,8 +309,8 @@ export function ContextGrowthChart({ sessions, timelines }: { sessions: SessionS
       {hasData && (
         <div style="display:flex;align-items:center;justify-content:space-between;margin-top:5px">
           <div style="display:flex;align-items:center;gap:6px">
-            <button style={btnStyle} onClick={togglePause} title={paused ? 'Play' : 'Pause'}>
-              {paused ? '▶' : '⏸'}
+            <button style={btnStyle} onClick={togglePause} title={paused ? 'Play' : 'Pause'} aria-label={paused ? 'Play' : 'Pause'}>
+              {paused ? <IconPlay size={11} /> : <IconPause size={11} />}
             </button>
             {([0.5, 1, 2] as const).map(s => (
               <button
@@ -319,8 +320,8 @@ export function ContextGrowthChart({ sessions, timelines }: { sessions: SessionS
                 title={`${s}× speed`}
               >{s === 0.5 ? '½×' : `${s}×`}</button>
             ))}
-            <button style={btnStyle} onClick={stepPrev} title="Previous trace">◀</button>
-            <button style={btnStyle} onClick={stepNext} title="Next trace">▶</button>
+            <button style={btnStyle} onClick={stepPrev} title="Previous trace" aria-label="Previous trace"><IconChevron direction="left" size={11} /></button>
+            <button style={btnStyle} onClick={stepNext} title="Next trace" aria-label="Next trace"><IconChevron direction="right" size={11} /></button>
           </div>
           <span style="font-size:var(--fs-xs);color:var(--muted)">most recent {seriesCount} of {sessions.length} trace{sessions.length !== 1 ? 's' : ''}</span>
         </div>

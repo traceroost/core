@@ -15,6 +15,7 @@ import {
   type Chart1View, type LimitHit, type LimitProvider, type LimitSeries, type PlanMeter, type PlanStatus, type PlanUsageSnapshot,
   type SeriesPoint, type WindowRollup,
 } from '../planUsage'
+import { IconError } from '../icons'
 
 const DAY = 86_400_000
 const W = 600
@@ -554,7 +555,7 @@ export function LimitUsedCell({ sessionId }: { sessionId: string }) {
   ].filter(Boolean).join('\n')
   return (
     <span title={tip} style="white-space:nowrap">
-      {hits.length > 0 && <span style={`color:${CRITICAL};margin-right:4px`} aria-label="Limit hit">⛔</span>}
+      {hits.length > 0 && <span style={`display:inline-flex;vertical-align:middle;color:${CRITICAL};margin-right:4px`} role="img" aria-label="Limit hit"><IconError size={11} /></span>}
       {label}
     </span>
   )
@@ -580,7 +581,7 @@ export function PlanLimitDetail({ sessionId }: { sessionId: string }) {
       {u?.approximate && <span style="color:var(--muted)">estimated from occasional readings</span>}
       {hits.map((h, i) => (
         <div key={i} style={`color:${CRITICAL}`}>
-          ⛔ {PROVIDER_LABEL[h.provider]} {WINDOW_LABEL[h.windowKind].toLowerCase()} limit hit {clock(h.hitAt)}
+          <IconError size={11} /> {PROVIDER_LABEL[h.provider]} {WINDOW_LABEL[h.windowKind].toLowerCase()} limit hit {clock(h.hitAt)}
           {h.resetsAt ? ` · reset ${clock(h.resetsAt)}` : ''}
         </div>
       ))}
@@ -601,7 +602,7 @@ export function LimitHitBanner({ sessionId }: { sessionId: string }) {
   return (
     <div role="status" style={`margin:8px;padding:8px 10px;border:1px solid ${CRITICAL};border-radius:4px;font-size:11px;line-height:1.6`}>
       <div style={`font-weight:600;color:${CRITICAL}`}>
-        ⛔ {blockedMin !== undefined ? `Blocked ${blockedMin} min by` : 'Hit'} the {PROVIDER_LABEL[h.provider]} {WINDOW_LABEL[h.windowKind].toLowerCase()} limit
+        <IconError size={12} /> {blockedMin !== undefined ? `Blocked ${blockedMin} min by` : 'Hit'} the {PROVIDER_LABEL[h.provider]} {WINDOW_LABEL[h.windowKind].toLowerCase()} limit
       </div>
       <div style="color:var(--muted)">
         Hit at {clock(h.hitAt)}{h.resetsAt ? ` · reset at ${clock(h.resetsAt)}` : ''}

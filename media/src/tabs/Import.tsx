@@ -3,6 +3,7 @@ import { vscode, importOpen, importDroppedFile } from '../state'
 import { useDialog } from '../a11y'
 import { getAgentColorVar, getAgentSourceLabel } from '../utils'
 import { CloudNote } from './CloudNote'
+import { IconClose } from '../icons'
 
 type Phase = 'idle' | 'preview' | 'importing' | 'done'
 
@@ -66,7 +67,7 @@ export function ImportDialog() {
           style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px;padding:0 4px;line-height:1"
           title="Close (Esc)"
           aria-label="Close import"
-        >×</button>
+        ><IconClose size={14} /></button>
       </div>
       <Import />
     </div>

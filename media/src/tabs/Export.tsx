@@ -9,6 +9,7 @@ import {
 import { useDialog } from '../a11y'
 import { CloudNote } from './CloudNote'
 import type { SessionSummaryCard } from '../types'
+import { IconClose } from '../icons'
 
 type ExportFormat = 'json' | 'csv' | 'markdown'
 const FORMAT_OPTIONS: Array<{ value: ExportFormat; label: string }> = [
@@ -176,7 +177,7 @@ export function ExportDialog() {
           style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px;padding:0 4px;line-height:1"
           title="Close (Esc)"
           aria-label="Close export"
-        >×</button>
+        ><IconClose size={14} /></button>
       </div>
 
       <div id="export-content">

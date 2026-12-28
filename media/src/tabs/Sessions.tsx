@@ -40,6 +40,7 @@ import { isNonCodeCategory, languageAbbreviation, languageLabel } from '../langu
 import { planUsage, showLimitColumn } from '../planUsage'
 import { LimitUsedCell, LimitHitBanner, PlanLimitDetail } from './PlanLimits'
 import { scrollBehavior } from '../a11y'
+import { IconChevron } from '../icons'
 
 // ── Session detail panel (shown in expanded row) ──────────────────────────────
 
@@ -188,7 +189,7 @@ function SignalsCell({ signals }: { signals: LoopSignal[] }) {
       .filter(Boolean)
       .join('\n\n')
     + (e.triggers.length > 0 ? `\n\n<b>In this trace:</b> ${e.triggers.map(esc).join('\n')}` : '')
-  // Up to MAX_SIGNAL_ICONS, drawn as small SignalBadge tiles so they fit the Signals column;
+  // Up to MAX_SIGNAL_ICONS, drawn as 18px SignalBadge tiles, large enough to tell apart;
   // anything past the cap becomes a "+N" badge (same tile height/radius) whose tooltip lists the
   // rest. Severity isn't colour alone: a critical tile is solid with the glyph knocked out, a
   // warning tile is a soft tint — same tile, different fill weight.
@@ -203,7 +204,7 @@ function SignalsCell({ signals }: { signals: LoopSignal[] }) {
             key={type}
             type={type}
             severity={e.severity}
-            size="sm"
+            size="md"
             role="img"
             tabIndex={0}
             aria-label={`${label} (${e.severity}). ${plain(formulaFor(e))}`}
@@ -1158,7 +1159,7 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, cols, columnC
 
         {/* Chevron */}
         <td style="padding:4px 2px 4px 4px;width:16px;color:var(--muted);font-size:var(--fs-xs);white-space:nowrap">
-          <button class="trace-expand" aria-label={expanded ? 'Collapse trace' : 'Expand trace'} aria-expanded={expanded} onClick={e => { e.stopPropagation(); toggle() }}>{expanded ? '▼' : '▶'}</button>
+          <button class="trace-expand" aria-label={expanded ? 'Collapse trace' : 'Expand trace'} aria-expanded={expanded} onClick={e => { e.stopPropagation(); toggle() }}><IconChevron direction={expanded ? 'down' : 'right'} size={10} /></button>
         </td>
 
         {/* Agent: its short name on a tag tinted in its colour (agentColors.ts). */}
