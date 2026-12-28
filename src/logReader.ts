@@ -1016,6 +1016,8 @@ export class LogReader {
         cacheReadTokens: msgCacheRead || undefined,
         cacheCreateTokens: msgCacheCreate || undefined,
         cacheCreate1hTokens: msgCacheCreate1h || undefined,
+        // Anthropic's request id, the same one an OTEL llm_request span carries (mergeCardsByKey).
+        requestId: typeof entry['requestId'] === 'string' && entry['requestId'] ? entry['requestId'] : undefined,
         durationMs: 0,
         isError: false,
         timestamp: ts ?? '',
