@@ -310,9 +310,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # `package` smoke-tests the arm64 app on macOS 15. This launches the built apps everywhere else
-  # GitHub hosts macOS: the x64 app on real Intel hardware (never Rosetta, which would not show an
-  # Intel-only failure), and both on macOS 26. The apps come out of the DMGs `package` uploaded —
+  # `package` smoke-tests the arm64 app on macOS 26 (its runner, for Xcode 26). This launches the
+  # built apps everywhere else GitHub hosts macOS: the arm64 app on macOS 15, and the x64 app on
+  # real Intel hardware (never Rosetta, which would not show an Intel-only failure) on macOS 15 and
+  # 26. The arm64 leg runs on macos-15, not macos-26: `package` already covers macOS 26 on Apple
+  # silicon, and macos-26's Apple silicon pool is small enough that GitHub often cancels a job
+  # there with "not acquired by Runner" before it starts. The apps come out of the DMGs `package` uploaded —
   # exactly what a release attaches — copied out of the image first, as an install would. A
   # failing leg fails this workflow, so a release does not attach macOS files that do not start on
   # one of these. The versions tested here are the ones desktop/README.md lists as tested.
@@ -323,7 +326,7 @@ jobs:
       matrix:
         include:
           - { runner: macos-15-intel, arch: x64, dir: mac }
-          - { runner: macos-26, arch: arm64, dir: mac-arm64 }
+          - { runner: macos-15, arch: arm64, dir: mac-arm64 }
           - { runner: macos-26-intel, arch: x64, dir: mac }
     runs-on: ${{ matrix.runner }}
     name: smoke (${{ matrix.runner }}, ${{ matrix.arch }})
