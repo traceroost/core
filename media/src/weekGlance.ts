@@ -80,7 +80,12 @@ export function weekGlance(
  * before ($35.70). 64% of it on claude-sonnet-4-5."
  */
 export function weekGlanceText(g: WeekGlance, fmt: (usd: number) => string): string {
-  const head = `${fmt(g.cost)} over the last ${GLANCE_DAYS} days across ${g.traces} trace${g.traces === 1 ? '' : 's'}`
+  return `${fmt(g.cost)}${weekGlanceDetail(g, fmt)}`
+}
+
+/** Everything after the week's cost, so the strip can show the cost itself as its headline. */
+export function weekGlanceDetail(g: WeekGlance, fmt: (usd: number) => string): string {
+  const head = ` over the last ${GLANCE_DAYS} days across ${g.traces} trace${g.traces === 1 ? '' : 's'}`
   const vs = g.change && g.previousCost !== null
     ? g.change === 'about the same'
       ? `, about the same as the ${GLANCE_DAYS} days before (${fmt(g.previousCost)})`

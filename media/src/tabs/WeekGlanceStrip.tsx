@@ -5,7 +5,7 @@
  * away until the next week starts (Monday, UTC).
  */
 import { useState } from 'preact/hooks'
-import { weekGlance, weekGlanceText } from '../weekGlance'
+import { weekGlance, weekGlanceDetail } from '../weekGlance'
 import { fmtUsd } from '../sessionMetrics'
 import { goToAnalytics, lifetimeStats, sessionSummary } from '../state'
 
@@ -33,8 +33,9 @@ export function WeekGlanceStrip() {
   const glance = weekGlance(sessions, everything, now)
   if (!glance) return null
   return (
-    <div data-week-glance role="status" style="margin:0 0 8px 0;padding:7px 10px;border-radius:4px;border-left:3px solid var(--accent);background:var(--hover);font-size:11px;color:var(--muted);line-height:1.5">
-      <span style="color:var(--fg);font-weight:600">Your agents this week:</span> {weekGlanceText(glance, fmtUsd)}{' '}
+    <div data-week-glance role="status" style="margin:0 0 8px 0;padding:7px 10px;border-radius:4px;border-left:3px solid var(--accent);background:var(--hover);font-size:var(--fs-sm);color:var(--fg);line-height:1.5">
+      {/* The week's cost is the headline: the largest number on the screen, in the normal text colour. */}
+      Your agents this week: <strong class="week-glance-cost">{fmtUsd(glance.cost)}</strong>{weekGlanceDetail(glance, fmtUsd)}{' '}
       <button type="button" class="link-btn" onClick={() => goToAnalytics('cost')}>See where it went</button>
       {' · '}
       <button type="button" class="link-btn" onClick={() => {

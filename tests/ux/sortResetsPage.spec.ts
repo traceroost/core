@@ -21,13 +21,13 @@ test('sorting returns the table to page 1', async ({ page }) => {
   await expect(pageInput).toHaveValue('3')
 
   // A new column, then the same column again (direction flip): both go back to page 1.
-  const turns = page.locator('#sessions-content thead th', { hasText: 'Turns' })
-  await turns.click()
+  const cost = page.locator('#sessions-content thead th', { hasText: 'Est Cost' })
+  await cost.click()
   await expect(pageInput).toHaveValue('1')
   await page.getByRole('button', { name: 'Next ›' }).first().click()
   await expect(pageInput).toHaveValue('2')
-  await turns.click()
-  await expect(turns).toHaveAttribute('aria-sort', 'ascending')
+  await cost.click()
+  await expect(cost).toHaveAttribute('aria-sort', 'ascending')
   await expect(pageInput).toHaveValue('1')
 
   expect(errors, 'browser errors').toEqual([])

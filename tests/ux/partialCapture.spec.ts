@@ -40,7 +40,7 @@ test('a partially captured trace is marked in the Traces table and explained in 
   await page.locator('#sessions-content table').first().screenshot({ path: `test-results/ux/partial-capture-table-${info.project.name}.png` })
 
   // The column's header names the badges, so P is explained where it appears.
-  const header = page.getByRole('button', { name: /Agent \/ Start \/ Indicators/ })
+  const header = page.getByRole('button', { name: /^Started/ })
   await header.hover()
   const tip = page.locator('.metric-tooltip')
   await expect(tip).toContainText('P = partial capture')

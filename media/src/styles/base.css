@@ -337,6 +337,18 @@ button:disabled { cursor: default; opacity: .5; }
  * (agentColors.ts). The name carries the meaning, so two agents whose colours look alike (Claude
  * and Cursor, or Codex and Cline for red-green colour blindness) still read apart; the text stays
  * the foreground colour so a pale agent colour never drops below readable contrast. */
+/* Sessions.tsx's Started cell: the time, then only the markers that set a trace apart. */
+.trace-started { display: inline-flex; align-items: center; gap: 4px; }
+.trace-marker { display: inline-block; padding: 0 4px; border-radius: 3px; border: 1px solid var(--border); color: var(--muted); font-size: var(--fs-xs); line-height: 13px; cursor: default; }
+.trace-marker-icon { display: inline-flex; color: var(--muted); cursor: default; }
+/* The Traces footer's Columns menu (Sessions.tsx's ColumnsMenu). It opens upward, since the
+ * footer sits at the bottom of the panel. */
+.tr-columns-menu { position: relative; }
+.tr-columns-menu > summary { list-style: none; cursor: pointer; padding: 1px 8px; border: 1px solid var(--border); border-radius: 3px; color: var(--fg); font-size: var(--fs-xs); white-space: nowrap; }
+.tr-columns-menu > summary::-webkit-details-marker { display: none; }
+.tr-columns-popover { position: absolute; bottom: calc(100% + 4px); right: 0; z-index: 20; display: grid; gap: 6px; min-width: 140px; padding: 8px 10px; background: var(--card-bg); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
+.tr-columns-option { display: flex; align-items: center; gap: 6px; color: var(--fg); font-size: var(--fs-xs); cursor: pointer; white-space: nowrap; }
+.week-glance-cost { font-size: 16px; font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
 .agent-tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; border-radius: 999px; border: 1px solid var(--agent-tag-color, var(--muted)); background: color-mix(in srgb, var(--agent-tag-color, var(--muted)) 18%, transparent); color: var(--fg); font-size: var(--fs-xs); line-height: 16px; white-space: nowrap; vertical-align: middle; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; }

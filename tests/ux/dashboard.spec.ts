@@ -119,9 +119,9 @@ test('renders, searches, filters, and sorts traces without layout jitter or over
   })
 
   // Existing accessible surfaces, so this also reproduces failures on the original code.
-  await page.locator('#sessions-content th').filter({ hasText: 'Tokens' }).getByRole('button').click()
+  await page.locator('#sessions-content th').filter({ hasText: 'Est Cost' }).getByRole('button').click()
   await page.waitForTimeout(100)
-  await page.locator('#sessions-content th').filter({ hasText: 'Tokens' }).getByRole('button').click()
+  await page.locator('#sessions-content th').filter({ hasText: 'Est Cost' }).getByRole('button').click()
   await page.waitForTimeout(100)
   await expect(page.locator('th[aria-sort=ascending]')).toHaveCount(1)
 
