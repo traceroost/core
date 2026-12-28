@@ -1316,6 +1316,16 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, cols, columnC
 function ColumnsMenu() {
   const ref = useRef<HTMLDetailsElement>(null)
   const cols = shownTraceColumns.value
+  // The footer scrolls sideways on a narrow panel, which would clip a popover positioned inside
+  // it, so the popover is placed against the window, just above the summary.
+  const [place, setPlace] = useState<{ bottom: number; right: number } | null>(null)
+  function onToggle() {
+    const el = ref.current
+    const summary = el?.querySelector('summary')
+    if (!el?.open || !summary) return setPlace(null)
+    const r = summary.getBoundingClientRect()
+    setPlace({ bottom: window.innerHeight - r.top + 4, right: Math.max(4, window.innerWidth - r.right) })
+  }
   useEffect(() => {
     function onPointer(e: MouseEvent) {
       const el = ref.current
@@ -1335,9 +1345,14 @@ function ColumnsMenu() {
     }
   }, [])
   return (
-    <details ref={ref} class="tr-columns-menu">
+    <details ref={ref} class="tr-columns-menu" onToggle={onToggle}>
       <summary title="Show more columns. Every trace's Overview has all of them.">Columns{cols.size > 0 ? ` (+${cols.size})` : ''}</summary>
-      <div class="tr-columns-popover" role="group" aria-label="More columns">
+      <div
+        class="tr-columns-popover"
+        role="group"
+        aria-label="More columns"
+        style={place ? `bottom:${place.bottom}px;right:${place.right}px` : undefined}
+      >
         {OPTIONAL_TRACE_COLUMNS.map(c => (
           <label key={c.id} class="tr-columns-option">
             <input
@@ -1354,6 +1369,9 @@ function ColumnsMenu() {
 }
 
 // ── Main Sessions component ───────────────────────────────────────────────────
+
+/** The Traces table's narrowest width, so an opened trace's waterfall keeps room for its labels. */
+const TABLE_MIN_WIDTH = 900
 
 /** Space kept under the pager so it doesn't sit flush against the window's bottom edge. */
 const FIT_BOTTOM_GAP = 4
@@ -1462,7 +1480,7 @@ export function Sessions() {
   const conversationInfo = buildConversationInfo(sessions)
   // Fixed widths for every column but Prompt, which takes the rest (and at least 240px).
   const widths: Array<number | null> = [
-    8, 18, 84, 176,
+    8, 18, 84, 216,
     ...(cols.has('model') ? [100] : []),
     ...(cols.has('language') ? [64] : []),
     ...(cols.has('changes') ? [80] : []),
@@ -1477,10 +1495,12 @@ export function Sessions() {
     ...(showLimit ? [72] : []),
   ]
   const columnCount = widths.length
-  const minWidth = widths.reduce<number>((sum, w) => sum + (w ?? 240), 0)
+  // An opened trace's detail spans the whole table, and its waterfall needs room to label each
+  // idle stretch, so a narrow panel scrolls sideways at TABLE_MIN_WIDTH rather than squeezing it.
+  const minWidth = Math.max(TABLE_MIN_WIDTH, widths.reduce<number>((sum, w) => sum + (w ?? 240), 0))
 
   // Fetches git outcomes for just the current page (bounded by pagination already, same cap/
-  // stagger the Outcome filter uses — see requestGitOutcomesFor) so the one-letter outcome badge
+  // stagger the Outcome filter uses — see requestGitOutcomesFor) so the outcome shape
   // next to each repo name has data without computing it for every off-screen session.
   useEffect(() => { if (showOutcome) requestGitOutcomesFor(pageSessions) }, [showOutcome, pageSessions])
 

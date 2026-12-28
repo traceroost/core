@@ -21,7 +21,7 @@ test('git-outcome badge tooltip shows the reason as text, not markup', async ({ 
     }, '*')
   }, { sessions, reason })
 
-  const badge = page.locator('#sessions-content tbody tr').first().locator('span[data-tip-html]', { hasText: /^C$/ })
+  const badge = page.locator('#sessions-content tbody tr').first().getByRole('img', { name: /^Committed\./ })
   await badge.waitFor()
   await badge.dispatchEvent('mouseover')
   const tip = page.locator('.metric-tooltip')
