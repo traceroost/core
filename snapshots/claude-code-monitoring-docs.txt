@@ -335,8 +335,8 @@ Each retry attempt is also recorded as a `gen_ai.request.attempt` span event wit
 | - | - | - |
 | `tool_name` | Tool name | |
 | `tool_name_safe` | Form of `tool_name` that carries no user-chosen names. Built-in tool names pass verbatim. MCP tool names appear as `mcp_other`, except tool names matching a few fixed shapes, such as `playwright` tools named `browser_*`, which pass verbatim. Requires Claude Code v2.1.268 or later | |
-| `bash_command_class` | For the Bash tool: category of the command's first program from a fixed list, such as `vcs` or `package_manager`. `other` for a program outside the list, `unparsed` when the line can't be parsed. Requires Claude Code v2.1.268 or later | |
-| `bash_argv0` | For the Bash tool: the command's first program when it's on the same fixed list, such as `git` or `npm`. `other` for any program outside the list. Requires Claude Code v2.1.268 or later | |
+| `bash_command_class` | For the Bash tool: category from a fixed list, such as `vcs` or `package_manager`, for the command's first program after wrappers such as `sudo`. `other` for a program outside the list, `unparsed` when the line can't be parsed. Requires Claude Code v2.1.268 or later | |
+| `bash_argv0` | For the Bash tool: the command's first program, such as `git`, after wrappers such as `sudo`. `other` for a program outside the `bash_command_class` list. Requires Claude Code v2.1.268 or later | |
 | `duration_ms` | Wall-clock duration including permission wait and execution | |
 | `agent_id` | Identifier of the subagent or teammate that ran the tool. Absent on the main session | |
 | `parent_agent_id` | Identifier of the agent that spawned this one. Absent for the main session and for agents spawned directly from it | |
@@ -464,12 +464,7 @@ The script must output valid JSON with string key-value pairs representing HTTP 
 echo "{\"Authorization\": \"Bearer $(get-token.sh)\", \"X-API-Key\": \"$(get-api-key.sh)\"}"
 ```
 
-If the helper fails or prints output that doesn't meet these requirements, exports fail and your telemetry backend receives nothing from the session until the helper works again. Claude Code reports the failure in:
-
-* A warning notification in interactive sessions, [`otelHeadersHelper failed; telemetry is not being exported`](https://code.claude.com/docs/en/errors#otelheadershelper-failed), shown once per session when the helper first fails
-* `/status` output
-* The debug log, when running with [`--debug`](https://code.claude.com/docs/en/cli-reference#cli-flags) or after running `/debug` in the session
-* stderr, in non-interactive sessions started with `-p`
+If the helper fails or prints output that doesn't meet these requirements, your telemetry backend receives nothing from the session until the helper works again. To find and fix the cause, see the [`otelHeadersHelper failed` warning](https://code.claude.com/docs/en/errors#otelheadershelper-failed).
 
 #### Refresh behavior
 
@@ -477,40 +472,53 @@ The headers helper script runs at startup and periodically thereafter to support
 
 ### Multi-team organization support
 
-Organizations with multiple teams or departments can add custom attributes to distinguish between different groups using the `OTEL_RESOURCE_ATTRIBUTES` environment variable:
+To tell teams or departments apart in your telemetry, add custom attributes with the `OTEL_RESOURCE_ATTRIBUTES` environment variable:
 
 ```bash theme={null}
 # Add custom attributes for team identification
 export OTEL_RESOURCE_ATTRIBUTES="department=engineering,team.id=platform,cost_center=eng-123"
 ```
 
-Claude Code attaches these values as attributes on every metric datapoint and event record, in addition to sending them in the OTLP resource block. When a custom key matches a [standard attribute](#standard-attributes) that Claude Code sets, such as `user.id` or `session.id`, datapoints and events keep the built-in value. A custom value can replace the `client.platform` attribute and the `vcs.*` [repository attributes](#repository-attributes).
+By default, Claude Code sends these attributes in the OTLP resource block and on metric datapoints and events. High-cardinality values on datapoints increase storage cost in your metrics backend. To send custom attributes in the resource block only, set [`OTEL_METRICS_INCLUDE_RESOURCE_ATTRIBUTES=false`](#metrics-cardinality-control).
 
-Each custom key becomes a label on every metric series, so high-cardinality values increase storage cost in your metrics backend. To send custom attributes in the resource block only and omit them from datapoint labels, set `OTEL_METRICS_INCLUDE_RESOURCE_ATTRIBUTES=false`. See [Metrics cardinality control](#metrics-cardinality-control).
+When a custom key matches a [standard attribute](#standard-attributes) that Claude Code sets, such as `user.id`, Claude Code keeps the built-in value in datapoints and events. However, you can replace `client.platform` and the [repository attributes](#repository-attributes) with a custom value.
 
-> [!WARNING]
->
-> The `OTEL_RESOURCE_ATTRIBUTES` environment variable uses comma-separated key=value pairs with strict formatting requirements:
->
-> * **No spaces allowed**: values can't contain spaces. For example, `user.organizationName=My Company` is invalid
-> * **Format**: must be comma-separated key=value pairs: `key1=value1,key2=value2`
-> * **Allowed characters**: only US-ASCII characters excluding control characters, whitespace, double quotes, commas, semicolons, and backslashes
-> * **Special characters**: characters outside the allowed range must be percent-encoded, and an `=` inside a value must be written as `%3D`
->
-> For a value that would need a space, use underscores or camelCase instead. The following examples set `org.name` with each form:
->
-> ```bash theme={null}
-> export OTEL_RESOURCE_ATTRIBUTES="org.name=Johns_Organization"
-> export OTEL_RESOURCE_ATTRIBUTES="org.name=JohnsOrganization"
-> ```
->
-> You can percent-encode any character, not only the excluded ones. This example encodes both the space and the apostrophe:
->
-> ```bash theme={null}
-> export OTEL_RESOURCE_ATTRIBUTES="org.name=John%27s%20Organization"
-> ```
->
-> Wrapping values in quotes doesn't escape spaces.
+#### Format custom attributes
+
+Write `OTEL_RESOURCE_ATTRIBUTES` as comma-separated key=value pairs that follow these rules:
+
+* **Allowed characters**: only US-ASCII characters excluding control characters, whitespace, double quotes, commas, semicolons, and backslashes
+* **Special characters**: in a value, percent-encode characters outside the allowed range and write `=` as `%3D`
+
+To include a space in a value, write it as `%20`:
+
+```bash theme={null}
+export OTEL_RESOURCE_ATTRIBUTES="org.name=Example%20Organization"
+```
+
+### Set custom attributes in Desktop local sessions
+
+To label telemetry from local [Code tab](https://code.claude.com/docs/en/desktop.md) sessions, set custom attributes, a service name, or both in the `env` block of a Claude Code [MDM policy or managed settings file](https://code.claude.com/docs/en/managed-settings.md#choose-a-delivery-mechanism).
+
+For example, to set a department and a service name:
+
+```json managed-settings.json theme={null}
+{
+  "env": {
+    "OTEL_RESOURCE_ATTRIBUTES": "department=engineering",
+    "OTEL_SERVICE_NAME": "engineering-claude-code"
+  }
+}
+```
+
+Local sessions use these two variables from that `env` block when both of these are true:
+
+* The policy or file doesn't set the [`policyHelper`](https://code.claude.com/docs/en/settings-reference#policyhelper) key
+* Developers use Claude Desktop v4.20458.0 or later with a Claude account
+
+To see which values apply when you use more than one managed source, read [how they combine](https://code.claude.com/docs/en/managed-settings.md#how-claude-code-combines-managed-sources).
+
+If no managed source sets either variable, Claude Code [ignores them](https://code.claude.com/docs/en/settings-reference.md#how-env-values-interact-with-your-shell) in user, project, or local settings files, because Desktop sets both itself in local Code tab sessions.
 
 ### Attribute telemetry to Desktop SSH sessions
 
@@ -643,7 +651,7 @@ To attribute telemetry in more detail, use these options:
 * **Identify Claude Tag sessions**: set `OTEL_METRICS_INCLUDE_ENTRYPOINT=true`, as described under [Metrics cardinality control](#metrics-cardinality-control). Metrics and events then carry `app.entrypoint`, whose value is `claude-in-slack` for Claude Tag sessions.
 * **Add custom attributes**: set [`OTEL_RESOURCE_ATTRIBUTES`](#multi-team-organization-support) in the same place you set the other `OTEL_*` variables for those sessions. If you `export` it in the environment's [setup script](https://code.claude.com/docs/en/cloud-environments.md#setup-scripts) instead, the value doesn't reach Claude Code: the setup script is a separate Bash script that runs before Claude Code launches, and variables it exports end with it.
 
-In Claude Tag channel sessions, Claude works as your organization's [shared identity](https://code.claude.com/docs/en/cloud-environments.md#set-the-environment-a-claude-tag-channel-uses) rather than as any member, so don't rely on the `user.*` attributes to identify who tagged Claude.
+In Claude Tag channel sessions, Claude works as your organization's [shared identity](https://claude.com/docs/claude-tag/concepts/agent-identity), so the `user.*` attributes might not identify who tagged Claude.
 
 ## Available metrics and events
 
@@ -1347,7 +1355,7 @@ Logged once per enabled plugin at session start. Use this event to inventory whi
 * `skill_path_count`: number of skill directories the plugin declares
 * `command_path_count`: number of command directories the plugin declares
 * `agent_path_count`: number of agent directories the plugin declares
-* `safe_mode`: `"true"` when the session was started with [`--safe-mode`](https://code.claude.com/docs/en/cli-reference), `"false"` otherwise. In safe mode, this event also fires for plugins that don't load. Requires Claude Code v2.1.169 or later
+* `safe_mode`: `"true"` when the session was started with [`--safe-mode`](https://code.claude.com/docs/en/cli-reference#cli-flags), `"false"` otherwise. In safe mode, this event also fires for plugins that don't load. Requires Claude Code v2.1.169 or later
 
 #### Skill activated event
 
@@ -1419,7 +1427,7 @@ Logged once per configured hook at session start. Use this event to inventory wh
 * `hook_event`: hook event type, such as `"PreToolUse"` or `"PostToolUse"`
 * `hook_type`: hook implementation type: `"command"`, `"prompt"`, `"mcp_tool"`, `"http"`, or `"agent"`
 * `hook_source`: where the hook is defined: `"userSettings"`, `"projectSettings"`, `"localSettings"`, `"flagSettings"`, `"policySettings"`, or `"pluginHook"`
-* `safe_mode`: `"true"` when the session was started with [`--safe-mode`](https://code.claude.com/docs/en/cli-reference), `"false"` otherwise. Requires Claude Code v2.1.169 or later
+* `safe_mode`: `"true"` when the session was started with [`--safe-mode`](https://code.claude.com/docs/en/cli-reference#cli-flags), `"false"` otherwise. Requires Claude Code v2.1.169 or later
 * `hook_matcher` (when `OTEL_LOG_TOOL_DETAILS=1`): the matcher string from the hook configuration, when one is set
 * `plugin.name` (when `hook_source` is `"pluginHook"`): name of the contributing plugin. For plugins outside the official marketplace and built-in bundle the value is `"third-party"` unless `OTEL_LOG_TOOL_DETAILS=1`
 * `plugin_id_hash` (when `hook_source` is `"pluginHook"`): deterministic hash of the plugin name and marketplace, sent only to your configured exporter. Lets you count distinct contributing plugins without recording their names. Claude Code computes it as described under the [plugin loaded event](#plugin-loaded-event)
@@ -1441,7 +1449,7 @@ Logged when one or more hooks begin executing for a hook event.
 * `num_hooks`: Number of matching hook commands
 * `managed_only`: `"true"` when only managed-policy hooks are permitted
 * `hook_source`: `"policySettings"` or `"merged"`
-* `safe_mode`: `"true"` when the session was started with [`--safe-mode`](https://code.claude.com/docs/en/cli-reference), `"false"` otherwise. Requires Claude Code v2.1.169 or later
+* `safe_mode`: `"true"` when the session was started with [`--safe-mode`](https://code.claude.com/docs/en/cli-reference#cli-flags), `"false"` otherwise. Requires Claude Code v2.1.169 or later
 * `hook_definitions`: JSON-serialized hook configuration. Included only when both detailed beta tracing and `OTEL_LOG_TOOL_DETAILS=1` are enabled
 
 #### Hook execution complete event
@@ -1471,7 +1479,7 @@ Logged when all hooks for a hook event have finished.
 * `num_outputs_persisted`: Number of hook outputs over the [10,000-character cap](https://code.claude.com/docs/en/hooks.md#json-output) that Claude Code saved to a file. Requires Claude Code v2.1.280 or later
 * `managed_only`: `"true"` when only managed-policy hooks are permitted
 * `hook_source`: `"policySettings"` or `"merged"`
-* `safe_mode`: `"true"` when the session was started with [`--safe-mode`](https://code.claude.com/docs/en/cli-reference), `"false"` otherwise. Requires Claude Code v2.1.169 or later
+* `safe_mode`: `"true"` when the session was started with [`--safe-mode`](https://code.claude.com/docs/en/cli-reference#cli-flags), `"false"` otherwise. Requires Claude Code v2.1.169 or later
 * `hook_definitions`: JSON-serialized hook configuration. Included only when both detailed beta tracing and `OTEL_LOG_TOOL_DETAILS=1` are enabled
 
 #### Hook plugin metrics event
@@ -1620,7 +1628,12 @@ In an interactive session in a folder you haven't [trusted](https://code.claude.
   * `"gateway_rejected"`: a [Claude apps gateway](https://code.claude.com/docs/en/claude-apps-gateway) answered the managed settings load with HTTP 403
   * `"version_below_minimum"`: this version of Claude Code is below [`requiredMinimumVersion`](https://code.claude.com/docs/en/settings-reference#requiredminimumversion) or above [`requiredMaximumVersion`](https://code.claude.com/docs/en/settings-reference#requiredmaximumversion)
   * `"_OTHER"`: a cause that has no dedicated value, such as a gateway settings load that failed for another reason
-* `managed_settings.sources`: every managed source that delivers at least one [policy key](https://code.claude.com/docs/en/managed-settings.md#how-claude-code-combines-managed-sources), highest priority first, including sources whose keys don't take effect under `first-wins`. Values are `"remote"`, `"plist"` or `"hklm"` for the MDM or OS-level policy, `"file"` for managed settings files and drop-ins, `"parent"` when an [embedding host](https://code.claude.com/docs/en/managed-settings.md#let-an-embedding-host-add-policy) supplies settings, and `"hkcu"` for the [Windows HKCU registry value](https://code.claude.com/docs/en/managed-settings.md#where-each-mechanism-stores-the-policy) when Claude Code [reads it](https://code.claude.com/docs/en/managed-settings.md#how-claude-code-combines-managed-sources). A source that carries only control keys, or that Claude Code couldn't read, isn't listed. Emitted as an array of strings, empty when no managed source delivers a policy key
+* `managed_settings.sources`: every managed source that delivers at least one [policy key](https://code.claude.com/docs/en/managed-settings.md#how-claude-code-combines-managed-sources), highest priority first, including sources whose keys don't take effect under `first-wins`. A source that carries only control keys, or that Claude Code couldn't read, isn't listed. Emitted as an array of strings, empty when no managed source delivers a policy key. The values are:
+  * `"remote"`: server-managed or gateway-delivered settings
+  * `"plist"` or `"hklm"`: the MDM or OS-level policy
+  * `"file"`: managed settings files and drop-ins
+  * `"parent"`: settings an [embedding host](https://code.claude.com/docs/en/managed-settings.md#let-an-embedding-host-add-policy) supplies
+  * `"hkcu"`: the [Windows HKCU registry value](https://code.claude.com/docs/en/managed-settings.md#where-each-mechanism-stores-the-policy), when Claude Code [selects it](https://code.claude.com/docs/en/managed-settings.md#how-claude-code-combines-managed-sources)
 * `managed_settings.source_behavior`: the [`managedSourcesBehavior`](https://code.claude.com/docs/en/settings-reference#managedsourcesbehavior) value Claude Code read, `"first-wins"` or `"merge"`. `"first-wins"` when no source sets the key
 * `managed_settings.helper.state`: state of the policy helper that the selected MDM or file source configures:
   * `"ok"`: the helper's output serves as the managed settings
@@ -1744,7 +1757,7 @@ OpenTelemetry events are the audit data source for Claude Code activity. Every e
 
 The [standard attributes](#standard-attributes) on each event include the authenticated user's identity: `user.email`, `user.account_uuid`, `user.account_id`, and `organization.id` when signed in with a Claude account or, in a [cloud session](https://code.claude.com/docs/en/claude-code-on-the-web.md), when the session's own credentials carry them, plus `user.id` and the per-session `session.id`. `user.id` is an installation-scoped identifier, except in sessions signed in to a [Claude apps gateway](https://code.claude.com/docs/en/claude-apps-gateway) through `/login`, where it is the IdP subject from the gateway-issued token.
 
-In a session a developer starts, MCP tool calls, Bash commands, and file edits are therefore attributed to that developer. Claude Code doesn't act under a separate service account there; the identity recorded on each event is the developer's own Claude account, or the developer's IdP identity on a [Claude apps gateway](https://code.claude.com/docs/en/claude-apps-gateway) session. In Claude Tag channel sessions, Claude works as your organization's [shared identity](https://code.claude.com/docs/en/cloud-environments.md#set-the-environment-a-claude-tag-channel-uses) instead.
+In a session a developer starts, MCP tool calls, Bash commands, and file edits are therefore attributed to that developer. Claude Code doesn't act under a separate service account there. In Claude Tag channel sessions, Claude works as your organization's [shared identity](https://claude.com/docs/claude-tag/concepts/agent-identity) instead.
 
 #### Add user identity to API key and cloud provider sessions
 
@@ -1867,37 +1880,12 @@ Point `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` at your SIEM's OTLP receiver, or at an 
 
 To confirm events arrive, submit a prompt in a session running under this configuration and check your SIEM for the `claude_code.user_prompt` event. If nothing arrives, start Claude Code with `claude --debug-file <path>` and check that log for `[3P telemetry]` export errors.
 
-## Backend considerations
-
-Your choice of metrics, logs, and traces backends determines the types of analyses you can perform:
-
-### Backends for metrics
-
-* **Time series databases**: Rate calculations, aggregated metrics
-* **Columnar stores**: Complex queries, unique user analysis
-* **Full-featured observability platforms**: Advanced querying, visualization, alerting
-
-### Backends for events and logs
-
-* **Log aggregation systems**: Full-text search, log analysis
-* **Columnar stores**: Structured event analysis
-* **Full-featured observability platforms**: Correlation between metrics and events
-
-### Backends for traces
-
-Choose a backend that supports distributed trace storage and span correlation:
-
-* **Distributed tracing systems**: Span visualization, request waterfalls, latency analysis
-* **Full-featured observability platforms**: Trace search and correlation with metrics and logs
-
-For organizations requiring Daily/Weekly/Monthly Active User (DAU/WAU/MAU) metrics, consider backends that support efficient unique value queries.
-
 ## Service information
 
-All metrics and events are exported with the following resource attributes:
+Claude Code exports metrics and events with these resource attributes:
 
-* `service.name`: `claude-code` for terminal sessions, `claude-code-desktop` for local sessions started from the Code tab in the [Claude Desktop app](https://code.claude.com/docs/en/desktop.md)
-* `service.version`: Current Claude Code version, or the Desktop app version for local Code tab sessions
+* `service.name`: `claude-code` by default for terminal sessions. Local, SSH, and WSL sessions from the Code tab in the [Claude Desktop app](https://code.claude.com/docs/en/desktop.md) report `claude-code-desktop` by default.
+* `service.version`: Claude Code version. Local Code tab sessions report the Desktop app version by default.
 * `os.type`: Operating system type (for example, `linux`, `darwin`, `windows`)
 * `os.version`: Operating system version string
 * `host.arch`: Host architecture (for example, `amd64`, `arm64`)
@@ -1905,7 +1893,7 @@ All metrics and events are exported with the following resource attributes:
 * `wsl.version`: WSL version number (only present when running on Windows Subsystem for Linux)
 * Meter Name: `com.anthropic.claude_code`
 
-If your collector pipelines or dashboards filter on `service.name = claude-code`, add `claude-code-desktop` to the filter to also capture telemetry from local Code tab sessions.
+If your collector pipelines or dashboards filter on `service.name = claude-code`, add `claude-code-desktop` to the filter to also capture telemetry from Code tab sessions.
 
 ## ROI measurement resources
 

@@ -4,30 +4,30 @@
     "claude-code-monitoring-docs": {
       "kind": "page",
       "status": 200,
-      "sha": "32fe683030de715ea837c06a118074c01b62e2a2deaf7a6c982342c1644d8651",
-      "checkedAt": "2026-12-21T16:04:31.069Z"
+      "sha": "fcd075e0caa7f5576d828bc6a0bfcda6815ec6480920a2c8b6296f917c7363c1",
+      "checkedAt": "2026-12-28T17:10:44.057Z"
     },
     "claude-code-changelog": {
       "kind": "page",
       "status": 200,
-      "sha": "2fb514e685d9da9ebae618d176f7e1d59a1a2b8137bcb74c049aaaee6ba61898",
-      "checkedAt": "2026-12-21T16:04:31.204Z"
+      "sha": "00a61715f598241e4e32ea1b94b009293bd3ee8191e288eb23948758a844f271",
+      "checkedAt": "2026-12-28T17:10:44.203Z"
     },
     "codex-otel-crate": {
       "kind": "repo",
-      "checkedAt": "2026-12-21T16:04:32.321Z",
-      "lastCommit": "942b33d1cd45c7ebd06d529388b29282f7bab450",
-      "lastCommitAt": "2026-12-20T09:16:38Z"
+      "checkedAt": "2026-12-28T17:10:45.159Z",
+      "lastCommit": "6d81c1ff938eb52a6984cbe0e7f5de7938a2c6c2",
+      "lastCommitAt": "2026-12-24T15:18:55Z"
     },
     "codex-otel-readme": {
       "kind": "page",
       "status": 200,
-      "sha": "24b36c1303c55c6cd6ca0e9934b026b79440190ac2cfe9abab429d14b5fa6b2c",
-      "checkedAt": "2026-12-21T16:04:32.422Z"
+      "sha": "74ecf415b8abc6b4082fd1613e8f0f52b90c2b52fb6bd27dc1eb1819dc10e2e1",
+      "checkedAt": "2026-12-28T17:10:45.257Z"
     },
     "copilot-chat-otel": {
       "kind": "repo",
-      "checkedAt": "2026-12-21T16:04:33.233Z",
+      "checkedAt": "2026-12-28T17:10:45.847Z",
       "lastCommit": "ae752d97feced36a92695b2997ad9f69c00afad6",
       "lastCommitAt": "2026-03-31T04:59:30Z"
     },
@@ -35,11 +35,11 @@
       "kind": "page",
       "status": 200,
       "sha": "0a50d1692425283c19292efba1c17e26d1edb069c4bac5576475c218394b95fa",
-      "checkedAt": "2026-12-21T16:04:33.315Z"
+      "checkedAt": "2026-12-28T17:10:46.134Z"
     },
     "opencode-observability": {
       "kind": "repo",
-      "checkedAt": "2026-12-21T16:04:33.849Z",
+      "checkedAt": "2026-12-28T17:10:46.887Z",
       "lastCommit": "988d525ba635a79cecee33dd1021dcaf2f25b170",
       "lastCommitAt": "2026-12-02T03:03:02Z"
     }
@@ -101,6 +101,12 @@
     },
     {
       "at": "2026-12-21T16:04:33.870Z",
+      "changed": true,
+      "noteworthy": 4,
+      "errors": 0
+    },
+    {
+      "at": "2026-12-28T17:10:47.016Z",
       "changed": true,
       "noteworthy": 4,
       "errors": 0
