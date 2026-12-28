@@ -266,3 +266,28 @@ export function getActiveComputeMs(session: SessionSummaryCard): number {
     .filter(e => e.type === 'llm' || e.type === 'tool')
     .reduce((sum, entry) => sum + Math.max(entry.durationMs ?? 0, 0), 0)
 }
+
+export interface CostSplitPart { key: 'input' | 'cacheRead' | 'cacheWrite' | 'output'; label: string; usd: number; share: number }
+
+/**
+ * Where a trace's cost went: new (uncached) input, cache reads, cache writes and output. Each
+ * part is priced at the session model's flat rates, then the four are scaled so they add up to
+ * `totalUsd` (calcSessionCost's figure, which prices call by call), so the split always sums to
+ * the cost shown. Empty when the model has no rates or there is nothing to split.
+ */
+export function costSplit(sess: Pick<SessionSummaryCard, 'model' | 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheCreateTokens'>, totalUsd: number): CostSplitPart[] {
+  const rates = lookupRates(sess.model || '')
+  if (!rates || !(totalUsd > 0)) return []
+  const cacheRead = Math.max(0, sess.cacheReadTokens)
+  const cacheWrite = Math.max(0, sess.cacheCreateTokens ?? 0)
+  const input = Math.max(0, sess.inputTokens - cacheRead - cacheWrite)
+  const raw = [
+    { key: 'input' as const,      label: 'New input',    usd: input / 1e6 * rates.inputPerMTok },
+    { key: 'cacheRead' as const,  label: 'Cache reads',  usd: cacheRead / 1e6 * rates.cacheReadPerMTok },
+    { key: 'cacheWrite' as const, label: 'Cache writes', usd: cacheWrite / 1e6 * rates.cacheWritePerMTok },
+    { key: 'output' as const,     label: 'Output',       usd: Math.max(0, sess.outputTokens) / 1e6 * rates.outputPerMTok },
+  ]
+  const sum = raw.reduce((n, p) => n + p.usd, 0)
+  if (!(sum > 0)) return []
+  return raw.map(p => ({ ...p, usd: p.usd / sum * totalUsd, share: p.usd / sum }))
+}
