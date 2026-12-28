@@ -251,9 +251,13 @@ export async function activate(context: vscode.ExtensionContext) {
       if (!writer || !repository || traceIds.length === 0) return
       const sessions = summarizeTraces(store!.getSpans(), traceIds)
       let wrote = false
-      for (const traceId of traceIds) {
-        const card = sessions.find(s => s.traceId === traceId)
-        if (card && persistLiveCard(card)) wrote = true
+      // One card per trace: the requested traces' own, plus any turn a Claude background call in
+      // them was folded into (claudeBackgroundCalls.ts), which is saved again with that call.
+      const seen = new Set<string>()
+      for (const card of sessions) {
+        if (seen.has(card.traceId)) continue
+        seen.add(card.traceId)
+        if (persistLiveCard(card)) wrote = true
       }
       if (!wrote) return
       // After drain, save DB to disk and write the cross-window signal. Coalesced: agents export

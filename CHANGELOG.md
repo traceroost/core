@@ -28,6 +28,7 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 ### Fixed
 
 - **Claude Code traces received over OpenTelemetry no longer count their cache twice.** Since Claude Code 2.1.3xx its telemetry also sends the standard `gen_ai.usage.input_tokens`, which already includes the tokens read from and written to the prompt cache, and TraceRoost added the cache on top. Each such trace showed about twice its real input, and the extra was priced at the full input rate instead of the cache rate, so its cost read many times too high (locally and in TraceRoost Cloud). Traces already stored keep the old numbers until their logs or spans are read again
+- **No more "[prompt redacted]" rows for Claude Code's prompt suggestions.** After each turn Claude Code makes a small model call to suggest your next prompt, outside any turn. Received over OpenTelemetry, each one showed as a trace of its own with no prompt, labelled "[prompt redacted]", and was never stored. It is now part of the turn it follows: a BG step in that turn's waterfall, with its tokens and cost in the turn's totals, stored and sent to TraceRoost Cloud with it. Each one re-reads the conversation from the prompt cache, so on a long session it is real spend
 
 
 ## [1.4.0] (2026-12-11)

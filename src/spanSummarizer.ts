@@ -9,6 +9,7 @@
  */
 
 import { Span } from './types'
+import { backgroundOnlyTraceIds, foldClaudeBackgroundCalls, isClaudeBackgroundCall, toBackgroundCall } from './claudeBackgroundCalls'
 import type { SessionSummaryCard } from './summarizers/summarizerTypes'
 import { detectLoopSignals } from './loopDetector'
 import { computeOneShotStats } from './oneShotRate'
@@ -50,9 +51,22 @@ function isPerTraceClaudeSpan(s: Span): boolean {
  */
 export function summarizeTraces(spans: Span[], traceIds: Iterable<string>): SessionSummaryCard[] {
   const wanted = new Set(traceIds)
-  const subset = spans.filter(s => wanted.has(s.traceId))
-  return summarizeSpans(subset.every(isPerTraceClaudeSpan) ? subset : spans).sessions
-    .filter(s => wanted.has(s.traceId))
+  let subset = spans.filter(s => wanted.has(s.traceId))
+  if (!subset.every(isPerTraceClaudeSpan)) {
+    return summarizeSpans(spans).sessions.filter(s => wanted.has(s.traceId))
+  }
+  // A Claude background call (claudeBackgroundCalls.ts) belongs to a turn in another trace. When a
+  // requested trace's Claude session has any, the whole session is summarized: a call's trace then
+  // finds the turn it folds into (returned too, so it is saved again with the call), and a turn's
+  // trace keeps the calls already folded into it instead of being saved without them.
+  const sessionOf = (s: Span) => getAttrStr(s, 'session.id')
+  const sessions = new Set(subset.map(sessionOf).filter(Boolean))
+  if (sessions.size > 0 && spans.some(s => isClaudeBackgroundCall(s) && sessions.has(sessionOf(s)))) {
+    const sessionTraces = new Set(spans.filter(s => isPerTraceClaudeSpan(s) && sessions.has(sessionOf(s))).map(s => s.traceId))
+    subset = spans.filter(s => wanted.has(s.traceId) || sessionTraces.has(s.traceId))
+  }
+  return summarizeSpans(subset).sessions
+    .filter(s => wanted.has(s.traceId) || (s.absorbedTraceIds ?? []).some(t => wanted.has(t)))
 }
 
 export function summarizeSpans(spans: Span[]) {
@@ -101,9 +115,12 @@ export function summarizeSpans(spans: Span[]) {
 
   // Synthesize root interaction spans for Claude traces that have llm_request/tool spans
   // but no claude_code.interaction span (e.g., in-progress sessions or late-arriving root spans).
+  // A trace of Claude background calls only (a prompt suggestion) has no turn of its own: its calls
+  // are folded into the turn they follow below, not given a synthesized root.
+  const backgroundOnly = backgroundOnlyTraceIds(spansByTraceId)
   const existingInteractionTraceIds = new Set(claudeInteractionSpans.map(s => s.traceId).filter(Boolean))
   for (const [traceId, traceSpans] of Object.entries(spansByTraceId)) {
-    if (existingInteractionTraceIds.has(traceId)) { continue }
+    if (existingInteractionTraceIds.has(traceId) || backgroundOnly.has(traceId)) { continue }
     const hasClaudeSpans = traceSpans.some(s => s.name === 'claude_code.llm_request' || s.name === 'claude_code.tool')
     if (!hasClaudeSpans) { continue }
     const sorted = traceSpans.slice().sort((a, b) => (a.startTime ?? '0') < (b.startTime ?? '0') ? -1 : 1)
@@ -169,6 +186,12 @@ export function summarizeSpans(spans: Span[]) {
   ].sort((a, b) => timestampToMs(a.startTime) - timestampToMs(b.startTime))
 
   const sessions = allSorted
+  // Claude background calls join the turn they follow (claudeBackgroundCalls.ts); one with no turn
+  // in the window is listed with the other background spans.
+  const unplacedBackground = foldClaudeBackgroundCalls(
+    sessions,
+    spans.filter(s => backgroundOnly.has(s.traceId) && isClaudeBackgroundCall(s)).map(toBackgroundCall),
+  )
   // Canonical trace keys (src/traceIdentity.ts): the same key the turn's log card gets.
   const promptLengths = new Map<string, number>()
   for (const s of claudeInteractionSpans) {
@@ -183,7 +206,7 @@ export function summarizeSpans(spans: Span[]) {
 
   // Background/orphan spans — associate with sessions by traceId
   const bgByTraceId: Record<string, Array<{ name: string; model: string; purpose: string; inputTokens: number; outputTokens: number }>> = {}
-  const backgroundSpans = orphanSpans.filter(s => !s.name.startsWith('codex.')).map(s => {
+  const backgroundSpans = orphanSpans.filter(s => !s.name.startsWith('codex.') && !isClaudeBackgroundCall(s)).map(s => {
     const agentName = getAttrStr(s, 'gen_ai.agent.name')
     const model = getAttrStr(s, 'gen_ai.request.model')
     const inTok = getAttrInt(s, 'gen_ai.usage.input_tokens')
@@ -267,7 +290,14 @@ export function summarizeSpans(spans: Span[]) {
 
   return {
     sessions,
-    backgroundSpans: [...backgroundSpans, ...sessionOwnedBackgroundSpans],
+    backgroundSpans: [
+      ...backgroundSpans,
+      ...sessionOwnedBackgroundSpans,
+      ...unplacedBackground.map(c => ({
+        name: 'claude_code.llm_request', model: c.entry.model ?? '', purpose: c.entry.label,
+        inputTokens: c.entry.inputTokens ?? 0, outputTokens: c.entry.outputTokens ?? 0,
+      })),
+    ],
     efficiency: {
       totalInputTokens: sessionTotalInput,
       totalOutputTokens: sessionTotalOutput,
