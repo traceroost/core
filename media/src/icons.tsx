@@ -8,7 +8,7 @@ import type { JSX } from 'preact/jsx-runtime'
  * inherit their colour from the text around them and are hidden from screen readers; the control
  * that holds one carries its name (aria-label) or visible text.
  *
- * TraceRoost Cloud draws the same paths (src/components/ui-icons.tsx there).
+ * Several paths are adapted from Lucide (lucide.dev, ISC license), like the signal icons'.
  */
 
 type IconProps = { size?: number; style?: string; class?: string }
