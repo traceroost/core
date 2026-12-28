@@ -28,6 +28,8 @@
     "desktop/src/handshake.test.ts",
     "desktop/src/installLocation.ts",
     "desktop/src/installLocation.test.ts",
+    "desktop/src/loginOffer.ts",
+    "desktop/src/loginOffer.test.ts",
     "desktop/src/logs.ts",
     "desktop/src/logs.test.ts",
     "desktop/src/mode.ts",
