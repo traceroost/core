@@ -2,7 +2,7 @@ import { Span } from '../types'
 import { SessionSummaryCard, TimelineEntry, EditDetail } from './summarizerTypes'
 import {
   getAttrStr, getAttrInt, nanoToMs, CLAUDE_WRITE_TOOLS, FULL_WRITE_TOOLS,
-  extractResponseText, extractTokenCounts, normalizeUserRequest, getGenAiModel,
+  extractResponseText, claudeTokenCounts, normalizeUserRequest, getGenAiModel,
   commonPathPrefix, findProjectRoot, rankModelsByWeight, isAbsoluteFilePath, fileBaseName,
 } from './helpers'
 
@@ -53,7 +53,7 @@ export function buildClaudeSessions(
 
       if (child.name === 'claude_code.llm_request') {
         totalLlmCalls++
-        const { input: inTok, output: outTok, cacheRead, cacheCreate } = extractTokenCounts(child)
+        const { input: inTok, output: outTok, cacheRead, cacheCreate } = claudeTokenCounts(child)
         const ttft = getAttrInt(child, 'ttft_ms')
         const childModel = getGenAiModel(child)
         if (childModel) {

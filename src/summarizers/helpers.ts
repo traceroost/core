@@ -367,6 +367,25 @@ export function extractTokenCounts(span: Span): { input: number; output: number;
 }
 
 /**
+ * A Claude Code `claude_code.llm_request` span's token counts, with `input` the uncached part (the
+ * shape every Claude timeline entry stores: entry input = uncached + cache read + cache write).
+ * Claude Code's own `input_tokens` is the uncached part. Since 2.1.3xx it also sends the GenAI
+ * semconv `gen_ai.usage.input_tokens`, which includes the cache reads and writes
+ * (2.1.340: 506 + 253,821 read + 667 written = 254,994). extractTokenCounts reads the semconv
+ * count first, so every Claude OTel call counted its cache twice, and the cost billed that extra
+ * at the full input rate. Claude's own count wins when it is there; a span with only the semconv
+ * count has its cache taken back out (only an input smaller than its own cache can't include it).
+ */
+export function claudeTokenCounts(span: Span): { input: number; output: number; cacheRead: number; cacheCreate: number } {
+  const t = extractTokenCounts(span)
+  if (span.attributes?.some(a => a.key === 'input_tokens')) {
+    return { ...t, input: getAttrInt(span, 'input_tokens') }
+  }
+  const cache = t.cacheRead + t.cacheCreate
+  return { ...t, input: t.input >= cache ? t.input - cache : t.input }
+}
+
+/**
  * Produces a consistent user-request label across all agents.
  * - Non-redacted text  → extractUserRequest(text)
  * - Redacted + length  → "[N chars]" (optionally with a caller-supplied note)

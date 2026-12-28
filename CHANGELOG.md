@@ -25,6 +25,11 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 - **Three experimental signals are off by default.** Chronic Tool Unreliability and Context Flooding Risk never reached their thresholds across the 236 real sessions they were checked against, and Model Tier Mismatch is an untuned cost tip, so they no longer show unless you turn them on: the new `traceRoost.experimentalSignals` setting in VS Code, or `TRACEROOST_EXPERIMENTAL_SIGNALS=1` for npx, Homebrew, the desktop app and Docker. With them off, ten signals show by default. While they're off they aren't stored or sent to TraceRoost Cloud, so turning them on applies to traces detected after that
 - **Correction prompts moved onto their alerts.** The Alerts panel's Automation tab is gone. Context Compaction, Loop Breaker, Error Cascade Stop and Turn Limit Wrap-up are now a **Send a correction prompt** option on the alert that watches the same thing (context window, identical tool repeat, error spike, turns), in the Configure tab, with the same thresholds, prompts and prompts file as before. Your saved automation settings carry over, and Enable All, Disable All and Reset to Defaults cover them too
 
+### Fixed
+
+- **Claude Code traces received over OpenTelemetry no longer count their cache twice.** Since Claude Code 2.1.3xx its telemetry also sends the standard `gen_ai.usage.input_tokens`, which already includes the tokens read from and written to the prompt cache, and TraceRoost added the cache on top. Each such trace showed about twice its real input, and the extra was priced at the full input rate instead of the cache rate, so its cost read many times too high (locally and in TraceRoost Cloud). Traces already stored keep the old numbers until their logs or spans are read again
+
+
 ## [1.4.0] (2026-12-11)
 
 ### Added
