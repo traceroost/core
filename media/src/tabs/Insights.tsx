@@ -5,7 +5,7 @@ import { buildDisplaySummary, getAgentSourceLabel, getSessionGlobalNumber, forma
 import type { Insight, InsightFilter, SessionSummaryCard, SignalStep, TimelineEntry } from '../types'
 import { LOOP_SIGNAL_ICON_TYPE, SIGNAL_ICON, SignalBadge } from '../signalIcons'
 import { formulaFor } from '../signalFormulas'
-import { capSteps, evidenceStep, evidenceClipboardLines, InsightEvidence } from '../signalEvidence'
+import { capSteps, evidenceStep, evidenceClipboardLines, hasEvidence, InsightEvidence } from '../signalEvidence'
 import { IconInfo, IconWarning } from '../icons'
 
 type EffSummary = ReturnType<typeof buildDisplaySummary>['efficiency']
@@ -426,13 +426,16 @@ export function InsightIcon({ ins, size = 'md' }: { ins: Insight; size?: 'sm' | 
   return ins.severity === 'warning' ? <IconWarning size={size === 'sm' ? 10 : 12} /> : <IconInfo size={size === 'sm' ? 10 : 12} />
 }
 
-export function InsightCard({ ins, isIgnored, sessions, timeline, stepNumber, onShowSteps }: {
+export function InsightCard({ ins, isIgnored, sessions, timeline, stepNumber, onShowSteps, compact = false }: {
   ins: Insight; isIgnored: boolean; sessions: SessionSummaryCard[]
   /** Set when the card sits inside an expanded trace: the loaded timeline, its waterfall step
    *  numbers, and a way to jump there — each listed step then links into the waterfall. */
   timeline?: TimelineEntry[]
   stepNumber?: (timelineIndex: number) => number | undefined
   onShowSteps?: (ins: Insight, focusIndex?: number) => void
+  /** The expanded trace's version: the title and the action, with a link to the steps in the
+   *  waterfall. What to tell the agent, the examples and why it fired open on "Details". */
+  compact?: boolean
 }) {
   // A session-wide insight (no sessionIdx) still belongs to the one session when the card sits
   // inside an expanded trace, so its evidence can be priced against that session's model.
@@ -441,6 +444,7 @@ export function InsightCard({ ins, isIgnored, sessions, timeline, stepNumber, on
   const insightTitle = titleTraceMatch ? titleTraceMatch[1] : ins.title
   const sessionTimestamp = session ? formatSessionTime(session) : ''
   const [copied, setCopied] = useState(false)
+  const [open, setOpen] = useState(false)
 
   function buildClipboardPrompt(): string {
     const lines: string[] = [
@@ -492,7 +496,7 @@ export function InsightCard({ ins, isIgnored, sessions, timeline, stepNumber, on
   }
 
   return (
-    <div class={clsx('insight-card', 'insight-' + ins.severity)} style={isIgnored ? 'opacity:0.55' : ''}>
+    <div class={clsx('insight-card', 'insight-' + ins.severity, compact && 'compact')} style={isIgnored ? 'opacity:0.55' : ''}>
       {/* Header: icon + title + ignore button */}
       <div class="insight-header" style="align-items:flex-start;margin-bottom:4px">
         <span class="insight-icon" style="margin-top:1px"><InsightIcon ins={ins} /></span>
@@ -510,7 +514,7 @@ export function InsightCard({ ins, isIgnored, sessions, timeline, stepNumber, on
         )}
       </div>
       {/* Action */}
-      <div class="insight-action" style="margin-bottom:8px">
+      <div class="insight-action" style={compact ? 'margin-bottom:4px' : 'margin-bottom:8px'}>
         <span class="insight-action-label">
           Action
           {ins.helpId && HELP_WHY[ins.helpId] && (
@@ -519,14 +523,38 @@ export function InsightCard({ ins, isIgnored, sessions, timeline, stepNumber, on
         </span>{' '}
         <span style="white-space:pre-wrap">{ins.action}</span>
       </div>
-      {ins.agentPrompt && (
-        <div class="insight-action" style="margin-bottom:8px">
-          <span class="insight-action-label" title="Copy puts this on the clipboard, with the trace's evidence under it">Tell the agent:</span>{' '}
-          <span style="white-space:pre-wrap;font-style:italic">{ins.agentPrompt}</span>
-        </div>
-      )}
-      {ins.detail && <div class="insight-detail" style="white-space:pre-wrap">{ins.detail}</div>}
-      <InsightEvidence ins={ins} timeline={timeline} model={session?.model} stepNumber={stepNumber} onShowSteps={onShowSteps} />
+      {compact && (() => {
+        const loaded = !!timeline && timeline.length > 0
+        const total = ins.stepsTotal ?? ins.steps?.length ?? 0
+        const canShowSteps = !!onShowSteps && loaded && hasEvidence(ins)
+        const hasMore = !!ins.agentPrompt || !!ins.detail || !!ins.trigger || (ins.steps?.length ?? 0) > 0 || !!ins.range || ins.category === 'loop'
+        if (!canShowSteps && !hasMore) return null
+        return (
+          <div class="insight-compact-links">
+            {canShowSteps && (
+              <button type="button" class="link-btn" onClick={e => { e.stopPropagation(); onShowSteps!(ins) }}>
+                Show {total > 0 ? total + ' step' + (total === 1 ? '' : 's') : 'steps'} in waterfall
+              </button>
+            )}
+            {hasMore && (
+              <button type="button" class="link-btn" aria-expanded={open} onClick={e => { e.stopPropagation(); setOpen(o => !o) }}>
+                {open ? 'Hide details' : 'Details'}
+              </button>
+            )}
+          </div>
+        )
+      })()}
+      {(!compact || open) && <>
+        {ins.agentPrompt && (
+          <div class="insight-action" style="margin-bottom:8px">
+            <span class="insight-action-label" title="Copy puts this on the clipboard, with the trace's evidence under it">Tell the agent:</span>{' '}
+            <span style="white-space:pre-wrap;font-style:italic">{ins.agentPrompt}</span>
+          </div>
+        )}
+        {ins.detail && <div class="insight-detail" style="white-space:pre-wrap">{ins.detail}</div>}
+        {/* In the compact card the waterfall link sits above, so the evidence doesn't repeat it. */}
+        <InsightEvidence ins={ins} timeline={timeline} model={session?.model} stepNumber={stepNumber} onShowSteps={compact ? undefined : onShowSteps} />
+      </>}
     </div>
   )
 }

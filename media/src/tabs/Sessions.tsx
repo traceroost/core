@@ -1,4 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks'
+import { signal } from '@preact/signals'
+import type { ComponentChildren } from 'preact'
 import {
   filteredSessions, sessionSummary, sessionTimelines, gitOutcomes, burnRateData, sessionSignals,
   focusedSessionId, vscode, ignoredInsightKeys,
@@ -226,40 +228,148 @@ function SignalsCell({ signals }: { signals: LoopSignal[] }) {
   )
 }
 
-// The expanded trace's Overview spells out what the Signals column's icons only say on hover:
-// each distinct signal type, its severity, what fired it and what to do — as plain text.
-function SignalList({ signals }: { signals: LoopSignal[] }) {
-  if (!signals || signals.length === 0) return null
-  const byType = new Map<LoopSignalType, { patternName: string; severity: 'warning' | 'critical'; count: number }>()
-  for (const s of signals) {
-    const e = byType.get(s.type) ?? { patternName: s.patternName, severity: 'warning' as const, count: 0 }
-    if (s.severity === 'critical') e.severity = 'critical'
-    e.count += 1
-    byType.set(s.type, e)
+// ── The expanded trace's Overview ───────────────────────────────────────────────────────────
+// Built around three questions: what did the agent change and did it land, what did it cost, and
+// is there anything to do differently next time. Everything else (tokens, cache, timing, language)
+// sits behind "More numbers". Each figure appears once: turns, tool calls and changed files are
+// the counts on their own tabs, and a loop signal is one card under "What to look at", not a
+// list entry and a card.
+
+const OVERVIEW_LABEL = 'font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.4px;color:var(--muted);margin-bottom:6px'
+
+function NumberTile({ label, title, children, small = false }: { label: string; title?: string; children: ComponentChildren; small?: boolean }) {
+  return (
+    <div class="overview-tile" title={title} style={`background:var(--card-bg);border:1px solid var(--border);border-radius:4px;padding:${small ? '4px 8px' : '5px 8px'}`}>
+      <div style="font-size:var(--fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.3px">{label}</div>
+      <div style={`font-size:${small ? '12px' : '14px'};font-weight:600;color:var(--fg);display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis`}>{children}</div>
+    </div>
+  )
+}
+
+/** The figures that decide whether a trace was worth it: cost, time, what changed, whether the
+ *  change landed, and errors (only when there were any). */
+function KeyNumbers({ sess, cost }: { sess: SessionSummaryCard; cost: ReturnType<typeof calcSessionCost> }) {
+  const go = gitOutcomes.value[sess.sessionId]
+  const meta = go ? OUTCOME_META[go.overall] : undefined
+  const unpricedWhy = cost.modelUnknown
+    ? `Couldn't be priced: ${sess.model ? `no rates for ${sess.model} in the pricing table` : "the model wasn't recorded"}`
+    : 'No cost: this trace recorded no billable tokens'
+  const files = sess.filesChangedCount
+  return (
+    <div data-testid="trace-key-numbers" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px;margin-bottom:12px">
+      <NumberTile label="Est. cost" title={!cost.modelUnknown && cost.totalUsd > 0 ? undefined : unpricedWhy}>
+        {!cost.modelUnknown && cost.totalUsd > 0 ? fmtUsd(cost.totalUsd) : <span style="color:var(--muted)">—</span>}
+      </NumberTile>
+      <NumberTile label="Duration">{formatMs(sess.durationMs)}</NumberTile>
+      {files !== undefined && (
+        <NumberTile label="Changes" title={sessionChangesTitle(sess)}>
+          {files === 0
+            ? <span style="color:var(--muted)">None</span>
+            : <>
+                {files} file{files === 1 ? '' : 's'}
+                {sess.linesAdded !== undefined && sess.linesRemoved !== undefined && (
+                  <span style="font-size:11px;font-weight:500">
+                    <span style={`color:${CHANGE_COLOR.added}`}>+{formatCompact(sess.linesAdded)}</span>{' '}
+                    <span style={`color:${CHANGE_COLOR.removed}`}>−{formatCompact(sess.linesRemoved)}</span>
+                  </span>
+                )}
+              </>}
+        </NumberTile>
+      )}
+      {go && meta && (
+        <NumberTile label="Outcome" title={`${meta.description}\n${go.reason}`}>
+          <span style={`display:inline-flex;color:${meta.color}`}><OutcomeShape outcome={go.overall} /></span>
+          <span style={`color:${meta.color}`}>{meta.label}</span>
+        </NumberTile>
+      )}
+      {sess.errors > 0 && (
+        <NumberTile label="Errors"><span style="color:var(--error)">{sess.errors}</span></NumberTile>
+      )}
+    </div>
+  )
+}
+
+const LOOK_AT_SHOWN = 3
+
+/** Loop signals and efficiency suggestions as one list, worst first: what to do differently. */
+function LookAtList({ insights, sess, timeline, stepNumber, onShowSteps }: {
+  insights: Insight[]
+  sess: SessionSummaryCard
+  timeline: SessionSummaryCard['timeline']
+  stepNumber: (i: number) => number | undefined
+  onShowSteps: (ins: Insight, focusIndex?: number) => void
+}) {
+  const [all, setAll] = useState(false)
+  if (insights.length === 0) {
+    if (sess.turns === 0) return null
+    return <div style="margin-bottom:10px;font-size:11px;color:var(--muted)">Nothing to look at: no signals or suggestions for this trace.</div>
   }
-  const rows = [...byType.entries()].sort((a, b) => (a[1].severity === b[1].severity ? b[1].count - a[1].count : a[1].severity === 'critical' ? -1 : 1))
+  const shown = all ? insights : insights.slice(0, LOOK_AT_SHOWN)
   return (
     <div style="margin-bottom:10px">
-      <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.4px;color:var(--muted);margin-bottom:6px">Signals</div>
-      <ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px">
-        {rows.map(([type, e]) => {
-          const f = catalogFormula(type)
-          return (
-            <li key={type} style="display:flex;gap:8px;align-items:flex-start;font-size:11px;line-height:1.5">
-              <SignalBadge type={type} severity={e.severity} aria-hidden="true" />
-              <div>
-                <div>
-                  <strong>{e.patternName}</strong>
-                  {e.count > 1 && <span style="color:var(--muted)"> ×{e.count}</span>}
-                  <span style="color:var(--muted)"> · {e.severity === 'critical' ? 'Critical' : 'Warning'}</span>
+      <div style={OVERVIEW_LABEL}>What to look at ({insights.length})</div>
+      {shown.map(ins => (
+        <InsightCard
+          key={ins.title} ins={ins} isIgnored={false} sessions={[sess]} compact
+          timeline={timeline} stepNumber={stepNumber} onShowSteps={onShowSteps}
+        />
+      ))}
+      {insights.length > LOOK_AT_SHOWN && (
+        <button type="button" class="link-btn" style="font-size:11px" onClick={e => { e.stopPropagation(); setAll(v => !v) }}>
+          {all ? 'Show fewer' : `Show ${insights.length - LOOK_AT_SHOWN} more`}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** Stays open from one trace to the next once someone opens it. */
+const moreNumbersOpen = signal(false)
+
+/** The figures for digging in: tokens, cache, context size, model, language and where the time went. */
+function MoreNumbers({ sess, timeline, cacheRate }: { sess: SessionSummaryCard; timeline: SessionSummaryCard['timeline']; cacheRate: number }) {
+  const open = moreNumbersOpen.value
+  const models = sess.models && sess.models.length > 0 ? sess.models : sess.model ? [sess.model] : []
+  // Needs the full timeline, so it appears once the trace's detail has loaded.
+  const timing = open ? computeBreakdown(timeline, sess.durationMs) : undefined
+  const slow = timing ? slowestSteps(timeline) : []
+  return (
+    <div>
+      <button
+        type="button"
+        class="link-btn"
+        aria-expanded={open}
+        style="font-size:11px;text-decoration:none;display:inline-flex;align-items:center;gap:4px"
+        onClick={e => { e.stopPropagation(); moreNumbersOpen.value = !open }}
+      >
+        <IconChevron direction={open ? 'down' : 'right'} size={10} />
+        {open ? 'Fewer numbers' : 'More numbers'}
+      </button>
+      {open && (
+        <div style="margin-top:8px">
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px;margin-bottom:10px">
+            <NumberTile small label="Input tokens" title={sess.turns > 1 ? 'Added up across turns: cache reads count once per turn. Peak context is the most sent in one turn.' : undefined}>{formatCompact(sess.inputTokens)}</NumberTile>
+            <NumberTile small label="Output tokens">{formatCompact(sess.outputTokens)}</NumberTile>
+            <NumberTile small label="Cache hit">{cacheRate}%</NumberTile>
+            {!!sess.peakContextPerTurn && <NumberTile small label="Peak context">{formatCompact(sess.peakContextPerTurn)}</NumberTile>}
+            {models.length > 0 && <NumberTile small label={models.length > 1 ? 'Models' : 'Model'} title={models.join(', ')}>{models.join(', ')}</NumberTile>}
+            <NumberTile small label="Language" title={sessionLanguageTitle(sess)}>{sessionLanguageText(sess)}</NumberTile>
+          </div>
+          {timing && (
+            <div style="margin-bottom:10px">
+              <div style={OVERVIEW_LABEL}>Where the time went</div>
+              <TimeSplit timing={timing} />
+              {slow.length > 0 && (
+                <div style="font-size:11px;color:var(--muted);margin-top:6px">
+                  Longest: {slow.map((st, i) => (
+                    <span key={st.name}>{i > 0 && ', '}{st.name} <span style="color:var(--fg);font-weight:600">{formatMs(st.ms)}</span></span>
+                  ))}
                 </div>
-                {f && <div style="color:var(--muted)">{f.short}</div>}
-                {f && <div><strong>What to do:</strong> {f.tip}</div>}
-              </div>
-            </li>
-          )
-        })}
-      </ul>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -666,48 +776,8 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
                 ? <div style="margin-bottom:10px;font-size:11px;color:var(--muted);font-style:italic">Waiting for first turn…</div>
                 : <div style="margin-bottom:10px;font-size:11px;color:var(--muted)">Prompt not captured for this trace</div>
             }
-            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:6px;margin-bottom:10px">
-              {[
-                { k: 'Turns',      v: String(sess.totalLlmCalls) },
-                { k: 'Language',   v: sessionLanguageText(sess) },
-                ...(sess.filesChangedCount !== undefined ? [{ k: 'Files changed', v: String(sess.filesChangedCount) }] : []),
-                ...(sess.linesAdded !== undefined && sess.linesRemoved !== undefined ? [{ k: 'Lines +/−', v: `+${formatCompact(sess.linesAdded)} / −${formatCompact(sess.linesRemoved)}` }] : []),
-                ...((sess.models?.length ?? 0) > 1 ? [{ k: 'Models', v: sess.models!.join(', ') }] : []),
-                { k: 'Tool calls', v: String(sess.totalToolCalls) },
-                { k: 'Input tokens', v: formatCompact(sess.inputTokens) },
-                { k: 'Output tokens', v: formatCompact(sess.outputTokens) },
-                { k: 'Cache hit',  v: cacheRate + '%' },
-                ...(sess.peakContextPerTurn ? [{ k: 'Peak ctx/turn', v: formatCompact(sess.peakContextPerTurn) }] : []),
-                { k: 'Duration',   v: formatMs(sess.durationMs) },
-                ...(sess.errors > 0 ? [{ k: 'Errors', v: String(sess.errors) }] : []),
-                ...(!cost.modelUnknown && cost.totalUsd > 0 ? [{ k: 'Est. cost', v: fmtUsd(cost.totalUsd) }] : []),
-              ].map(({ k, v }) => (
-                <div key={k} style="background:var(--card-bg);border:1px solid var(--border);border-radius:4px;padding:5px 8px">
-                  <div style="font-size:var(--fs-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.3px">{k}</div>
-                  <div style="font-size:14px;font-weight:600;color:var(--accent)">{v}</div>
-                </div>
-              ))}
-            </div>
 
-            {(() => {
-              // Needs the full timeline, so it appears once the trace's detail has loaded.
-              const timing = computeBreakdown(timeline, sess.durationMs)
-              if (!timing) return null
-              const slow = slowestSteps(timeline)
-              return (
-                <div style="margin-bottom:10px">
-                  <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.4px;color:var(--muted);margin-bottom:6px">Where the time went</div>
-                  <TimeSplit timing={timing} />
-                  {slow.length > 0 && (
-                    <div style="font-size:11px;color:var(--muted);margin-top:6px">
-                      Longest: {slow.map((s, i) => (
-                        <span key={s.name}>{i > 0 && ', '}{s.name} <span style="color:var(--fg);font-weight:600">{formatMs(s.ms)}</span></span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )
-            })()}
+            <KeyNumbers sess={sess} cost={cost} />
 
             {burnRate && burnRate.sessionId === sess.sessionId && (
               <div style="margin-bottom:10px;padding:6px 10px;border-radius:4px;border-left:3px solid #56D364;background:var(--hover);font-size:11px">
@@ -717,19 +787,12 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
               </div>
             )}
 
-            <SignalList signals={sess.loopSignals} />
+            <LookAtList
+              insights={sessInsights} sess={sess} timeline={timeline}
+              stepNumber={stepNumber} onShowSteps={showSteps}
+            />
 
-            {sessInsights.length > 0 && (
-              <div>
-                <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.4px;color:var(--muted);margin-bottom:6px">Insights</div>
-                {sessInsights.slice(0, 4).map(ins => (
-                  <InsightCard
-                    key={ins.title} ins={ins} isIgnored={false} sessions={[sess]}
-                    timeline={timeline} stepNumber={stepNumber} onShowSteps={showSteps}
-                  />
-                ))}
-              </div>
-            )}
+            <MoreNumbers sess={sess} timeline={timeline} cacheRate={cacheRate} />
 
           </div>
         )}

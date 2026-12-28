@@ -142,3 +142,7 @@
   .insight-evidence-step .ev-step-main { flex-wrap: wrap; row-gap: 0; }
   .insight-evidence-step .ev-detail { white-space: normal; word-break: break-word; }
 }
+
+/* An insight inside an expanded trace: title, action, then these links on one line. */
+.insight-card.compact { padding: 10px 12px; margin-bottom: 8px; }
+.insight-compact-links { display: flex; gap: 14px; font-size: 11px; margin-top: 2px; }

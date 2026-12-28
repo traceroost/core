@@ -106,7 +106,7 @@ test('signal icons share one tile across the dashboard, differing only by severi
   expect(await glyphContrast(page, '.sig-cell .sig-badge.warning')).toBeGreaterThanOrEqual(3)
   await page.locator('#sessions-content table').screenshot({ path: testInfo.outputPath('traces-signals.png') })
 
-  // Expanded trace: the Overview's Signals list and its Insights cards use md tiles.
+  // Expanded trace: the Overview's "What to look at" cards use md tiles.
   await page.getByRole('button', { name: 'Expand trace', exact: true }).first().click()
   const expanded = page.locator('#sessions-content tbody')
   await expect(expanded.locator('.sig-badge.md.critical').first()).toBeVisible()
