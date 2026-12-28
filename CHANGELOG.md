@@ -34,6 +34,10 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 - **No more "[prompt redacted]" rows for Claude Code's prompt suggestions.** After each turn Claude Code makes a small model call to suggest your next prompt, outside any turn. Received over OpenTelemetry, each one showed as a trace of its own with no prompt, labelled "[prompt redacted]", and was never stored. It is now part of the turn it follows: a BG step in that turn's waterfall, with its tokens and cost in the turn's totals, stored and sent to TraceRoost Cloud with it. Each one re-reads the conversation from the prompt cache, so on a long session it is real spend
 
 
+### Fixed
+
+- **A Claude Code turn no longer counts twice in the dashboard while its OTel record is incomplete.** A turn still running, or one whose ending never arrived (Claude Code closed mid-turn, or a turn started by a background task), was listed both from its transcript and as a "[prompt redacted]" OTel row, so its tokens and cost were added twice. The two copies are now matched by the API request ids they share, and the transcript copy is shown. Only the standalone server and desktop app were affected; the VS Code extension and Cloud never counted these rows.
+
 ## [1.4.0] (2026-12-11)
 
 ### Added

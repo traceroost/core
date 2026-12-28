@@ -24,10 +24,11 @@ export function conversationKey(card: SessionSummaryCard): string | null {
  * Never mutates the input cards.
  */
 export function mergeCardsByKey(otelCards: SessionSummaryCard[], logCards: Iterable<SessionSummaryCard>): SessionSummaryCard[] {
+  const logs = [...logCards]
   const byKey = new Map<string, SessionSummaryCard>()
-  for (const c of otelCards) byKey.set(c.sessionId, c)
+  for (const c of withoutTranscribedStandIns(otelCards, logs)) byKey.set(c.sessionId, c)
   const merged: SessionSummaryCard[] = []
-  for (const log of logCards) {
+  for (const log of logs) {
     const otel = byKey.get(log.sessionId)
     if (!otel) { merged.push(log); continue }
     const winner = sourceRankOf(log) > sourceRankOf(otel) ? log : otel
@@ -42,4 +43,24 @@ export function mergeCardsByKey(otelCards: SessionSummaryCard[], logCards: Itera
     byKey.set(log.sessionId, Object.keys(extra).length > 0 ? { ...winner, ...extra } : winner)
   }
   return [...byKey.values(), ...merged]
+}
+
+/** A Claude OTEL turn whose root span hasn't arrived (still running, or never sent: Claude Code
+ *  exited, or a background-task turn) is listed under a stand-in `synth-` key, so it can never
+ *  share a key with its transcript copy and both were counted: the turn's tokens and cost twice.
+ *  Its model calls carry Anthropic's request id, which the transcript records on the same calls,
+ *  so a stand-in with any request id in a transcript turn of the same Claude session is that turn:
+ *  it is dropped and the transcript copy listed. */
+function withoutTranscribedStandIns(otelCards: SessionSummaryCard[], logCards: SessionSummaryCard[]): SessionSummaryCard[] {
+  const standIns = otelCards.filter(c => c.sessionId.startsWith('synth-') && c.source === 'claude_code' && c.claudeSessionId)
+  if (standIns.length === 0) return otelCards
+  const sessions = new Set(standIns.map(c => c.claudeSessionId))
+  const transcribed = new Set<string>()
+  for (const log of logCards) {
+    if (log.source !== 'claude_code' || !sessions.has(log.claudeSessionId)) continue
+    for (const e of log.timeline ?? []) if (e.requestId) transcribed.add(e.requestId)
+  }
+  if (transcribed.size === 0) return otelCards
+  const drop = new Set(standIns.filter(c => (c.timeline ?? []).some(e => e.requestId && transcribed.has(e.requestId))))
+  return drop.size === 0 ? otelCards : otelCards.filter(c => !drop.has(c))
 }

@@ -110,6 +110,8 @@ suite('LogReader — Claude Code, one trace per turn', () => {
     assert.ok(results.every(r => r.card.conversationId === SID && r.card.claudeSessionId === SID))
     assert.ok(results.every(r => r.card.sourceRank === 2 && !r.card.derived))
     assert.strictEqual(results[0].card.startTime, '2026-05-01T10:00:00.000Z')
+    // Each call keeps Anthropic's request id: how a stand-in OTEL turn finds this copy (mergeCardsByKey).
+    assert.deepStrictEqual(results.map(r => r.card.timeline.filter(e => e.type === 'llm').map(e => e.requestId)), [['req_msg_1'], ['req_msg_2']])
   })
 
   test('a resumed copy of the transcript upserts onto the original turns — same keys', () => {

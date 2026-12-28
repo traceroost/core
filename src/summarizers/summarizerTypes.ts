@@ -112,7 +112,8 @@ export interface TimelineEntry {
   /** Of cacheCreateTokens, the writes with a 1-hour TTL. */
   cacheCreate1hTokens?: number
   /** The call's API request id (Claude OTEL `request_id`), which its transcript record carries as
-   *  `requestId`: how claudeCacheTtl.ts finds the call's cache TTL split. Not stored. */
+   *  `requestId`: how claudeCacheTtl.ts finds the call's cache TTL split, and how mergeCardsByKey
+   *  matches a stand-in OTEL turn to its transcript copy. Not stored. */
   requestId?: string
   ttft?: number
   durationMs: number

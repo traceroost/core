@@ -50,6 +50,38 @@ suite('claudeConversation — merging a turn\'s OTEL and log cards by key', () =
   })
 })
 
+suite('claudeConversation — a stand-in OTEL turn and its transcript copy', () => {
+  const call = (requestId: string | undefined, input = 1000) =>
+    ({ type: 'llm', spanId: `s-${requestId}`, label: 'Response', inputTokens: input, outputTokens: 10, durationMs: 0, isError: false, timestamp: '2026-01-01T00:02:00.000Z', requestId })
+  const standIn = (o: Partial<SessionSummaryCard> = {}) =>
+    card({ sessionId: 'synth-a94576bf6b49', traceId: 'a94576bf6b49', dataSource: 'otel', claudeSessionId: 'conv-uuid', userRequest: '[prompt redacted]', timeline: [call('req_1'), call('req_2')] as SessionSummaryCard['timeline'], ...o })
+
+  test('a stand-in sharing a request id with a transcript turn of its session is dropped: the turn counts once', () => {
+    const transcript = log({ timeline: [call('req_1'), call('req_2'), call('req_3')] as SessionSummaryCard['timeline'] })
+    const merged = mergeCardsByKey([standIn()], [transcript])
+    assert.deepStrictEqual(merged.map(c => c.sessionId), [KEY])
+    assert.strictEqual(merged[0].dataSource, 'log')
+  })
+
+  test('a stand-in with no transcript copy yet stays listed', () => {
+    const other = log({ timeline: [call('req_9')] as SessionSummaryCard['timeline'] })
+    assert.strictEqual(mergeCardsByKey([standIn()], [other]).length, 2)
+  })
+
+  test('a match in another Claude session, or a call without a request id, is never a match', () => {
+    const elsewhere = log({ claudeSessionId: 'other-conv', timeline: [call('req_1')] as SessionSummaryCard['timeline'] })
+    assert.strictEqual(mergeCardsByKey([standIn()], [elsewhere]).length, 2)
+    const noIds = log({ timeline: [call(undefined)] as SessionSummaryCard['timeline'] })
+    assert.strictEqual(mergeCardsByKey([standIn({ timeline: [call(undefined)] as SessionSummaryCard['timeline'] })], [noIds]).length, 2)
+  })
+
+  test('only stand-ins are matched this way: a keyed OTEL turn is merged by its key alone', () => {
+    const keyed = otel({ sessionId: traceKey('claude', 'prompt-0002'), timeline: [call('req_1')] as SessionSummaryCard['timeline'] })
+    const transcript = log({ timeline: [call('req_1')] as SessionSummaryCard['timeline'] })
+    assert.strictEqual(mergeCardsByKey([keyed], [transcript]).length, 2)
+  })
+})
+
 suite('traceIdentity — manifest hooks over in-memory cards', () => {
   test('traceKeysInWindow: wire keys of settled traces started in the window; localHorizonOf: the oldest', () => {
     const cards = [
