@@ -46,19 +46,18 @@ import { IconChevron } from '../icons'
 
 type Section = 'overview' | 'waterfall' | 'files' | 'flow' | 'tools'
 
-// Each letter is the first letter of its own label (Merged/Committed/Uncommitted), not the
-// internal FileOutcome key — 'abandoned' displays as "Uncommitted" so it gets 'U', not 'A'.
-// 'merged' vs 'committed' is a real, verified distinction (see gitOutcome.ts's trunk-branch
-// check), not just wording — so they get their own letters rather than sharing one. 'ambiguous'
+// 'abandoned' displays as "Uncommitted". 'merged' vs 'committed' is a real, verified distinction
+// (see gitOutcome.ts's trunk-branch check), not just wording, so each has its own shape
+// (OutcomeShape below: a check, a filled dot, a half-filled circle). 'ambiguous'
 // has no entry at all — there's nothing meaningful to show for it (a deleted/moved file, or
 // classification not applicable), so every consumer below renders blank rather than a "?" badge.
 // `description` matches App.tsx's OUTCOME_FILTER_OPTIONS titles exactly (kept in sync by hand,
 // same as that map's own comment already notes) — the badge tooltip states the value first (bold
 // heading), then what it means, then (where available) the specific per-session reason.
-export const OUTCOME_META: Partial<Record<FileOutcome, { icon: string; letter: string; color: string; label: string; description: string }>> = {
-  merged:    { icon: '✓', letter: 'M', color: 'var(--tr-merged-text)', label: 'Merged',    description: "Changed files are committed and match the tip of this repo's trunk branch (main/master), per git history." },
-  committed: { icon: '●', letter: 'C', color: 'var(--tr-committed-text)', label: 'Committed', description: "Changed files are committed, but haven't reached the trunk branch yet (e.g. still on a feature branch), or no trunk branch could be resolved locally." },
-  abandoned: { icon: '◑', letter: 'U', color: 'var(--tr-uncommitted-text)', label: 'Uncommitted', description: "Changed files haven't been committed yet (not necessarily abandoned, may still be in progress)." },
+export const OUTCOME_META: Partial<Record<FileOutcome, { color: string; label: string; description: string }>> = {
+  merged:    { color: 'var(--tr-merged-text)', label: 'Merged',    description: "Changed files are committed and match the tip of this repo's trunk branch (main/master), per git history." },
+  committed: { color: 'var(--tr-committed-text)', label: 'Committed', description: "Changed files are committed, but haven't reached the trunk branch yet (e.g. still on a feature branch), or no trunk branch could be resolved locally." },
+  abandoned: { color: 'var(--tr-uncommitted-text)', label: 'Uncommitted', description: "Changed files haven't been committed yet (not necessarily abandoned, may still be in progress)." },
 }
 
 // The session's overall git outcome as a drawn shape, not a letter: a check for merged, a filled
@@ -836,7 +835,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
                       data-tip-html
                       style={`display:flex;align-items:center;gap:6px;padding:5px 8px;margin-bottom:2px;font-size:11px;color:${OUTCOME_META[gitOutcome.overall]!.color};cursor:help`}
                     >
-                      <span>{OUTCOME_META[gitOutcome.overall]!.icon}</span>
+                      <OutcomeShape outcome={gitOutcome.overall} />
                       <span>{gitOutcome.reason}</span>
                     </div>
                   )}
@@ -854,7 +853,7 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
                         <span style="color:var(--vscode-charts-green,#81c784);font-size:var(--fs-xs);flex-shrink:0">M</span>
                         <span style={`font-family:monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1${vscode ? ';color:var(--accent)' : ''}`}>{f}</span>
                         {meta && (
-                          <span style={`color:${meta.color};font-size:var(--fs-xs);flex-shrink:0`} title={`<b>${meta.label}</b>\n${meta.description}`} data-tip-html>{meta.icon} {meta.label}</span>
+                          <span style={`display:inline-flex;align-items:center;gap:4px;color:${meta.color};font-size:var(--fs-xs);flex-shrink:0`} title={`<b>${meta.label}</b>\n${meta.description}`} data-tip-html><OutcomeShape outcome={fileOutcome!} /> {meta.label}</span>
                         )}
                       </div>
                     )
