@@ -390,7 +390,10 @@ function SessionDetail({ sess }: { sess: SessionSummaryCard }) {
   const summary = buildDisplaySummary([sessForInsights])
   const sessInsights = generateInsights(summary, [sessForInsights]).filter(i => !ignored.has(i.title))
 
-  const visible = timeline.flatMap((entry, i) => entry.type !== 'background' ? [{ entry, i }] : [])
+  // A background entry is drawn only when it is a model call with tokens (a Claude prompt
+  // suggestion folded into the turn, a BG row); Copilot's untyped child spans stay out.
+  const visible = timeline.flatMap((entry, i) =>
+    entry.type !== 'background' || (entry.inputTokens ?? 0) + (entry.outputTokens ?? 0) > 0 ? [{ entry, i }] : [])
   const visibleEntries = visible.map(v => v.entry)
   const stepNoByIndex = new Map(visible.map((v, n) => [v.i, n + 1]))
   const stepNumber = (i: number) => stepNoByIndex.get(i)

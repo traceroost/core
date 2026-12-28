@@ -20,6 +20,9 @@ export interface SessionSummaryCard {
    *  transcript line) when known — how an OTEL interaction finds its transcript turn
    *  (claudeTurnJoin.ts). */
   claudeSessionId?: string
+  /** Claude OTEL only, never stored: the traces of the background calls (a prompt suggestion, say)
+   *  folded into this turn (claudeBackgroundCalls.ts), so a live pass for one of them re-saves it. */
+  absorbedTraceIds?: string[]
   /** Codex's own turn id, when this OTEL trace's spans name exactly one (otelTraceKeys.ts). */
   codexTurnId?: string
   // ── Stable trace identity (see src/traceIdentity.ts) ──
