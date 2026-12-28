@@ -20,6 +20,8 @@ export interface DesktopPrefs {
   appImageLauncher?: 'added' | 'declined'
   /** macOS: the user ticked "Don't ask again" on the offer to move the app to Applications. */
   moveToApplications?: 'declined'
+  /** The one-time "Keep collecting after a restart?" question (loginOffer.ts), and the answer. */
+  launchAtLoginOffer?: 'enabled' | 'declined'
   /** The dashboard window's last size and position, so it reopens where the user left it. */
   window?: SavedWindowState
 }
@@ -34,6 +36,7 @@ export function parsePrefs(text: string | undefined): DesktopPrefs {
     if (raw.closeWithoutTray === 'quit' || raw.closeWithoutTray === 'minimize') prefs.closeWithoutTray = raw.closeWithoutTray
     if (raw.appImageLauncher === 'added' || raw.appImageLauncher === 'declined') prefs.appImageLauncher = raw.appImageLauncher
     if (raw.moveToApplications === 'declined') prefs.moveToApplications = raw.moveToApplications
+    if (raw.launchAtLoginOffer === 'enabled' || raw.launchAtLoginOffer === 'declined') prefs.launchAtLoginOffer = raw.launchAtLoginOffer
     const window = parseSavedWindowState(raw.window)
     if (window) prefs.window = window
     return prefs

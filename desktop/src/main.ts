@@ -47,7 +47,8 @@ import { sandboxRefusal } from './sandbox'
 import { decideWhenDirIsFree, isEnabled as isUnitEnabled, readUnitState } from './systemdUnit'
 import { detectTrayHost, type TrayHost } from './trayHost'
 import { isQuitRequest, windowsLoginItem } from './windows'
-import { bundleOf, pidsRunningBundle, shouldOfferMove } from './installLocation'
+import { bundleOf, launchLocation, pidsRunningBundle, shouldOfferMove } from './installLocation'
+import { LOGIN_OFFER, shouldOfferLaunchAtLogin } from './loginOffer'
 import * as fs from 'fs'
 import type { BrowserWindow, MenuItemConstructorOptions } from 'electron'
 
@@ -614,7 +615,8 @@ app.whenReady().then(async () => {
 
   // Asked only once collection is under way, and without blocking it: the question is about a
   // menu entry, and must not stand between a first launch and recording anything.
-  if (isLinux) void offerAppImageLauncher()
+  if (isLinux) void offerAppImageLauncher().then(() => offerLaunchAtLogin())
+  else void offerLaunchAtLogin()
 }).catch(err => {
   log.write(`[desktop] startup failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}`)
 })
@@ -650,6 +652,35 @@ function confirmAttach(): boolean {
   setMode({ mode: 'attach', identity })
   openWindowFor(identity.uiPort)
   return true
+}
+
+/** Once, after this app's own collector is running: "Keep collecting after a restart?" See
+ *  loginOffer.ts. The answer is remembered either way; the menu's checkbox changes it later. */
+async function offerLaunchAtLogin(): Promise<void> {
+  const offer = shouldOfferLaunchAtLogin({
+    answered: prefs.read().launchAtLoginOffer,
+    launchAtLoginOn: launchAtLoginEnabled(),
+    launchedAtLogin,
+    isPackaged: app.isPackaged,
+    ownsRunningCollector: shellMode.mode === 'own' && collectorState().status === 'running',
+    runningFromDiskImage: process.platform === 'darwin' && launchLocation(bundlePath) !== 'elsewhere',
+  })
+  if (!offer) return
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    buttons: [...LOGIN_OFFER.buttons],
+    defaultId: 0,
+    cancelId: 1,
+    message: LOGIN_OFFER.message,
+    detail: LOGIN_OFFER.detail,
+  })
+  if (response === 0) {
+    prefs.update({ launchAtLoginOffer: 'enabled' })
+    if (!launchAtLoginEnabled()) await toggleLaunchAtLogin()
+  } else {
+    prefs.update({ launchAtLoginOffer: 'declined' })
+    log.write('[desktop] the user chose not to turn on Launch at Login when asked')
+  }
 }
 
 async function toggleLaunchAtLogin(): Promise<void> {
