@@ -7,6 +7,35 @@ import {
   applyPatchHeaderPath,
 } from './helpers'
 
+/** Set on the invoke_agent span spanSummarizer.ts synthesizes for a Copilot session whose real
+ *  root span hasn't closed yet. */
+export const SYNTHESIZED_IN_PROGRESS_ATTR = 'traceroost.synthesized_in_progress'
+
+/** The action of each chat span in `children` (sorted by start time), keyed by its index, read
+ *  from the spans after it: `called <tools>` when execute_tool spans follow before the next chat
+ *  span, `text response` when none do. An errored chat span gets no entry, nor does a trailing
+ *  one when the session is still in progress. */
+export function inferChatActions(children: Span[], inProgress: boolean): Map<number, string> {
+  const actions = new Map<number, string>()
+  for (let i = 0; i < children.length; i++) {
+    const chat = children[i]
+    if (!chat.name.startsWith('chat') || chat.status?.code === 2) { continue }
+    const tools: string[] = []
+    let next = i + 1
+    for (; next < children.length && !children[next].name.startsWith('chat'); next++) {
+      if (children[next].name.startsWith('execute_tool')) {
+        tools.push(getAttrStr(children[next], 'gen_ai.tool.name') || 'tool')
+      }
+    }
+    if (tools.length > 0) {
+      actions.set(i, `called ${tools.join(', ')}`)
+    } else if (next < children.length || !inProgress) {
+      actions.set(i, 'text response')
+    }
+  }
+  return actions
+}
+
 export function buildCopilotSessions(
   invokeAgentSpans: Span[],
   childrenOf: Record<string, Span[]>,
@@ -68,7 +97,16 @@ export function buildCopilotSessions(
     const modelTokens = new Map<string, number>()
     if (model) { modelTokens.set(model, totalInput + outputTokens) }
 
-    const timeline: TimelineEntry[] = children.map(child => {
+    // Copilot sends a chat span's reply (gen_ai.output.messages) only when the user has turned on
+    // github.copilot.chat.otel.captureContent, which is off by default, and its finish_reasons is
+    // always ["stop"], even for a turn that asked for tools. Without the reply, read the action off
+    // the span order instead: the execute_tool spans that run before the next chat span are the
+    // tools this call asked for, and a call with none after it gave the answer. The last call of a
+    // synthesized in-progress session is left unknown, since its tools may not have arrived yet.
+    const inProgress = getAttrStr(agent, SYNTHESIZED_IN_PROGRESS_ATTR) === 'true'
+    const inferredActions = inferChatActions(children, inProgress)
+
+    const timeline: TimelineEntry[] = children.map((child, childIndex) => {
       const childStart = nanoToMs(child.startTime)
       const childEnd = nanoToMs(child.endTime)
       const childDur = childEnd - childStart
@@ -152,7 +190,7 @@ export function buildCopilotSessions(
         const ttft = getAttrInt(child, 'copilot_chat.time_to_first_token')
         const thinking = getAttrStr(child, 'copilot_chat.reasoning_content')
         const outputMsgs = getAttrStr(child, 'gen_ai.output.messages')
-        const action = detectOutputAction(outputMsgs)
+        const action = outputMsgs ? detectOutputAction(outputMsgs) : (inferredActions.get(childIndex) ?? 'unknown')
         const responseText = extractResponseText(outputMsgs)
 
         if (action === 'text response') {
@@ -223,7 +261,9 @@ export function buildCopilotSessions(
       totalToolCalls,
       totalLlmCalls,
       errors,
-      outcome: lastOutcome,
+      // A synthesized session hasn't ended, so how it ended isn't known yet; the automations read
+      // 'unknown' as still running.
+      outcome: inProgress ? 'unknown' as const : lastOutcome,
       timeline,
       backgroundSpans: [],
       loopSignals: [],
