@@ -214,7 +214,7 @@ jobs:
       # The staged-tree integration suite, on this runner's own Electron — including the flushed
       # stop over the owner channel.
       - name: Staged collector integration tests
-        run: pnpm run compile-tests:desktop && npx mocha --grep "staged collector" --color
+        run: pnpm run compile-tests:desktop && pnpm exec mocha --grep "staged collector" --color
 
       - name: Smoke test the packaged app
         working-directory: desktop

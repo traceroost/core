@@ -191,6 +191,19 @@ try {
   const ingest = await post(`http://127.0.0.1:${OTLP_PORT}/v1/traces`, oneSpanTrace(traceId))
   check(ingest.status === 200, `OTLP span accepted (status ${ingest.status})`)
 
+  // ── The one-time "Keep collecting after a restart?" question (loginOffer.ts) ──
+  // A fresh HOME has never answered it, so a packaged app that owns its collector asks it once its
+  // window is on screen. Quit only after the app has said whether it asked: the quit below must
+  // then work with the question still open, as it must for a user who quits or signs out instead.
+  // Not a check of its own: on Linux an AppImage asks about its launcher entry first and waits for
+  // that answer, so this question may never come up in the time given.
+  let offerLog
+  for (const deadline = Date.now() + 40_000; Date.now() < deadline && exit === undefined; await delay(200)) {
+    const text = readText(logPath) ?? ''
+    if (/asking whether to keep collecting|not asking about Launch at Login/.test(text)) { offerLog = text; break }
+  }
+  console.log(`smoke: keep-collecting question ${offerLog === undefined ? 'not reached' : /asking whether to keep collecting/.test(offerLog) ? 'open' : 'not asked'} when quitting`)
+
   // ── Quit: SIGTERM (POSIX) or `--quit` (Windows) → app.quit() → collector flushed, lock released ──
   const collectorPid = held.pid
   const how = quitWithArg ? '`traceroost-desktop --quit`' : 'SIGTERM'
@@ -209,6 +222,7 @@ try {
   check(released === true, 'data dir lock released')
   check(!pidAlive(collectorPid), `collector (pid ${collectorPid}) is gone`)
   const finalLog = readText(logPath) ?? ''
+  for (const line of finalLog.split('\n').filter(l => /Launch at Login|keep collecting|received SIGTERM|window/.test(l))) console.log(`smoke: log: ${line.trim()}`)
   check(/quitting: stopping and flushing the collector first/.test(finalLog), 'quit went through the owned-collector flush path')
   check(!/killing it/.test(finalLog), 'the collector did not need to be force-killed')
   check(/asking the collector \(pid \d+\) to shut down \(owner channel\)/.test(finalLog), 'the stop request went over the owner channel')
