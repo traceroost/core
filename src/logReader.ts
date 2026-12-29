@@ -62,7 +62,8 @@ import type { SessionSummaryCard, TimelineEntry, EditDetail } from './summarizer
 import { VSCODE_FAMILY_IDE_NAMES } from './vscodeFamilyIdes'
 import { rankModelsByWeight, isTaskNotificationOnly, summarizeTaskNotification, applyPatchHeaderPath, applyPatchInShellCommand } from './summarizers/helpers'
 import { claudeOneHourCacheWrites } from './claudeCacheTtl'
-import { stripDateSuffix } from './pricing'
+import { stripDateSuffix, lookupRates } from './pricing'
+import { codexCalls, codexCompactionCalls, codexFastLines, codexFork, codexOwnStart, type CodexCall, type CodexCompactionCall, type CodexUsage } from './codexUsage'
 import { CodexLimitCollector, claudeLimitHit, dedupeHits, CLAUDE_SYNTHETIC_MODEL, type LimitReading, type LimitHit, type PlanStatus } from './planUsage/limitReadings'
 import { deriveSessionLanguage } from './language'
 import { computeEditStats } from './editStats'
@@ -437,6 +438,9 @@ function vscodeFamilyWorkspaceStorageRoots(): string[] {
  *  rollout will never give an id to (see LogReader._parseCodexFile). */
 export const CODEX_TURN_ID_SETTLE_MS = 2_000
 
+/** The thread id that ends a Codex rollout's file name (rollout-<time>-<uuid>.jsonl). */
+const CODEX_ROLLOUT_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i
+
 export interface FileState {
   bytesRead: number
   mtimeMs: number
@@ -545,6 +549,9 @@ export class LogReader {
   private lineCacheBytes = 0
   // Root-level agent-*.jsonl → the parent session its lines name (see _claudeAgentFileSessionId).
   private readonly agentFileSessionIds = new Map<string, { mtimeMs: number; size: number; sessionId: string }>()
+  /** Each Codex rollout's path by its thread id (the uuid ending its file name), from the last scan:
+   *  where a forked or spawned rollout's parent is (codexUsage.ts). */
+  private codexRolloutPaths = new Map<string, string>()
   // filePath → turn key → fingerprint of the last card emitted for it — see _onlyChanged.
   private readonly emittedTurns = new Map<string, Map<string, string>>()
   // filePath → the trace keys its last complete read produced, and the keys no file produces any
@@ -1218,10 +1225,9 @@ export class LogReader {
 
   private _scanCodex(): LogSessionResult[] {
     const results: LogSessionResult[] = []
-    for (const sessionsDir of codexSessionsDirs()) {
-      this._collectJsonlFiles(sessionsDir).forEach(filePath => {
-        results.push(...this._processFileMulti(filePath, () => this._parseCodexFile(filePath)))
-      })
+    const files = this._indexCodexRollouts()
+    for (const filePath of files) {
+      results.push(...this._processFileMulti(filePath, () => this._parseCodexFile(filePath)))
     }
     return results
   }
@@ -1251,6 +1257,20 @@ export class LogReader {
     const conversationId = rolloutId || baseSessionId
     const results: LogSessionResult[] = []
     let runningTotalTokenUsage: Record<string, number> | undefined
+    // A fork or spawned subagent opens with a copy of its parent's history, whose cumulative usage
+    // its token_count totals carry on from (codexUsage.ts). Turns wholly inside the copy are the
+    // parent's; the child's own usage is counted from the total the copy ended at.
+    const fork = codexFork(parsed)
+    const ownStart = codexOwnStart(parsed, fork, () => fork ? this._codexParentCalls(fork.parentId) : undefined)
+    for (let i = 0; i < ownStart; i++) {
+      const payload = (parsed[i] as Record<string, unknown> | undefined)?.['payload'] as Record<string, unknown> | undefined
+      if ((parsed[i] as Record<string, unknown> | undefined)?.['type'] !== 'event_msg' || payload?.['type'] !== 'token_count') continue
+      const total = tokenUsage((payload['info'] as Record<string, unknown> | undefined)?.['total_token_usage'])
+      if (total) runningTotalTokenUsage = total
+    }
+    const calls = codexCalls(parsed).filter(c => c.index >= ownStart)
+    const compactions = codexCompactionCalls(parsed).filter(c => c.index >= ownStart)
+    const fast = codexFastLines(parsed)
     // Codex logs a turn's user_message before the task_started / turn_context line that carries
     // its turn_id. A rollout read in between has one turn with no id yet — a derived key the next
     // read replaces with traceKey('codex', turn_id). While the file is still fresh (written within
@@ -1260,9 +1280,12 @@ export class LogReader {
     const fresh = Date.now() - this.lastReadMtimeMs < CODEX_TURN_ID_SETTLE_MS
     let held = false
     for (const turn of codexTurnRanges(parsed)) {
+      if (turn.end <= ownStart) continue
       if (!turn.turnId && fresh) { held = true; continue }
       const key = turn.turnId ? traceKey('codex', turn.turnId) : derivedTraceKey('codex', conversationId, turn.openingTs)
-      const segment = this._parseCodexSegment(lines.slice(turn.start, turn.end), key, runningTotalTokenUsage, fileWorkspace)
+      const inTurn = <T extends { index: number }>(list: T[]) => list.filter(c => c.index >= turn.start && c.index < turn.end)
+      const segment = this._parseCodexSegment(lines.slice(turn.start, turn.end), key, runningTotalTokenUsage, fileWorkspace,
+        { start: turn.start, ownStart, calls: inTurn(calls), compactions: inTurn(compactions), fast })
       if (segment.cumulativeUsage) runningTotalTokenUsage = segment.cumulativeUsage
       if (!segment.result) continue
       const card = segment.result.card
@@ -1277,11 +1300,35 @@ export class LogReader {
     return results
   }
 
+  /** Lists every Codex rollout and records each one's path by its thread id. */
+  private _indexCodexRollouts(): string[] {
+    const files = codexSessionsDirs().flatMap(dir => this._collectJsonlFiles(dir))
+    this.codexRolloutPaths = new Map()
+    for (const filePath of files) {
+      const id = CODEX_ROLLOUT_ID.exec(path.basename(filePath))?.[1]
+      if (id) this.codexRolloutPaths.set(id.toLowerCase(), filePath)
+    }
+    return files
+  }
+
+  /** The model calls a Codex rollout records, by its thread id: a fork's parent (codexUsage.ts). */
+  private _codexParentCalls(parentId: string): CodexUsage[] | undefined {
+    const id = parentId.toLowerCase()
+    if (!this.codexRolloutPaths.has(id)) this._indexCodexRollouts()
+    const file = this.codexRolloutPaths.get(id)
+    if (!file) return undefined
+    try {
+      return codexCalls(fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(parseLogLine)).map(c => c.usage)
+    } catch { return undefined }
+  }
+
   private _parseCodexSegment(
     lines: string[],
     sessionId: string,
     baselineUsage: Record<string, number> | undefined,
     fileWorkspace = '',
+    own: { start: number; ownStart: number; calls: CodexCall[]; compactions: CodexCompactionCall[]; fast: boolean[] } =
+      { start: 0, ownStart: 0, calls: [], compactions: [], fast: [] },
   ): { result: LogSessionResult | null; cumulativeUsage: Record<string, number> | undefined } {
     let workspace = ''
 
@@ -1304,10 +1351,30 @@ export class LogReader {
     const toolCounts: Record<string, number> = {}
     const filesChanged = new Set<string>()
     const limits = new CodexLimitCollector(sessionId)
+    // One timeline entry per model call (codexUsage.ts), so each is priced on its own: at Fast mode
+    // rates when it ran in Fast mode, at the long-context rates when its own prompt was long.
+    const callAt = new Map(own.calls.map(c => [c.index, c] as const))
+    const compactionAt = new Map(own.compactions.map(c => [c.index, c] as const))
+    const timeline: TimelineEntry[] = []
+    let callCount = 0, compactionInput = 0, compactionCacheRead = 0, compactionCacheWrite = 0, compactionOutput = 0
+    const callEntry = (usage: CodexUsage, index: number, ts: string | undefined, label: string): TimelineEntry => {
+      const fastKey = `${model}-fast`
+      return {
+        type: 'llm', spanId: `codex-${sessionId}-${index}`, label,
+        model: (own.fast[index] && model && lookupRates(fastKey) ? fastKey : model) || undefined,
+        inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
+        cacheReadTokens: usage.cached_input_tokens || undefined,
+        cacheCreateTokens: usage.cache_write_input_tokens || undefined,
+        durationMs: 0, isError: false, timestamp: ts ?? '',
+      }
+    }
 
-    for (const line of lines) {
+    for (const [i, line] of lines.entries()) {
       let entry: Record<string, unknown>
       try { entry = JSON.parse(line) as Record<string, unknown> } catch { continue }
+      const index = own.start + i
+      // A line of the parent history a fork or subagent copied: the parent's usage, not this turn's.
+      const copied = index < own.ownStart
 
       const ts = entry['timestamp'] as string | undefined
       // turn_aborted is logged when the user comes back, not when the turn stopped — it would
@@ -1337,9 +1404,11 @@ export class LogReader {
           const msg = codexPromptText(entry)?.trim()
           if (msg) userRequest = _extractCodexUserText(msg)
         }
-        if (payload?.['type'] === 'token_count') {
+        if (payload?.['type'] === 'token_count' && !copied) {
           const info = payload['info'] as Record<string, unknown> | undefined
           if (info?.['model']) model = String(info['model'])
+          const call = callAt.get(index)
+          if (call) timeline.push(callEntry(call.usage, index, ts, `Call ${++callCount}`))
           const total = tokenUsage(info?.['total_token_usage'])
           const last  = tokenUsage(info?.['last_token_usage'])
           if (total) lastTotalUsage = total
@@ -1350,6 +1419,16 @@ export class LogReader {
           }
           limits.add(payload, ts)
         }
+      }
+
+      const compaction = compactionAt.get(index)
+      if (compaction) {
+        const u = compaction.usage
+        compactionInput += Math.max(0, u.input_tokens - u.cached_input_tokens - u.cache_write_input_tokens)
+        compactionCacheRead += u.cached_input_tokens
+        compactionCacheWrite += u.cache_write_input_tokens
+        compactionOutput += u.output_tokens
+        timeline.push(callEntry(u, index, ts, 'Compaction'))
       }
 
       // The model's tool calls: function_call (JSON arguments), custom_tool_call (freeform input,
@@ -1396,6 +1475,11 @@ export class LogReader {
       totalInput       = Math.max(0, curInputRaw - baseInputRaw)
       totalOutput    = Math.max(0, curOutput - baseOutput)
     }
+    // A remote compaction's usage is in no token_count total.
+    totalInput += compactionInput
+    totalCacheRead += compactionCacheRead
+    totalCacheCreate += compactionCacheWrite
+    totalOutput += compactionOutput
 
     const limitReadings = limits.readingsOut()
     const limitHits = limits.hitsOut()
@@ -1407,7 +1491,7 @@ export class LogReader {
         ...(limitHits.length > 0 ? { limitHits } : {}),
         ...(planStatus ? { planStatus } : {}),
         card: {
-          ..._buildCard(sessionId, 'codex', model || 'codex', firstTimestamp, lastTimestamp, { totalInput, totalOutput, totalCacheRead, totalCacheCreate, peakContextPerTurn: 0, turns, totalToolCalls, toolCounts, filesRead: new Set(), filesChanged, filesWritten: new Set(), filesSearched: new Set(), userRequest: userRequest.slice(0, 500), timeline: [], initiator: 'user' }, workspace),
+          ..._buildCard(sessionId, 'codex', model || 'codex', firstTimestamp, lastTimestamp, { totalInput, totalOutput, totalCacheRead, totalCacheCreate, peakContextPerTurn: 0, turns, totalToolCalls, toolCounts, filesRead: new Set(), filesChanged, filesWritten: new Set(), filesSearched: new Set(), userRequest: userRequest.slice(0, 500), timeline, initiator: 'user' }, workspace),
           sourceRank: lastTotalUsage ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL,
           ...captureGapsField(codexTurnGaps(lines)),
         },
