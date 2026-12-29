@@ -15,7 +15,7 @@ import { detectLoopSignals } from './loopDetector'
 import { computeOneShotStats } from './oneShotRate'
 import { deriveSessionLanguage } from './language'
 import { computeEditStats } from './editStats'
-import { buildCopilotSessions } from './summarizers/copilot'
+import { buildCopilotSessions, SYNTHESIZED_IN_PROGRESS_ATTR } from './summarizers/copilot'
 import { buildClaudeSessions } from './summarizers/claude'
 import { buildCodexSessions } from './summarizers/codex'
 import { getAttrStr, getAttrInt, isCodexLlmSpanName, timestampToMs } from './summarizers/helpers'
@@ -170,6 +170,7 @@ export function summarizeSpans(spans: Span[]) {
       endTime: sorted[sorted.length - 1].endTime,
       attributes: [
         { key: 'copilot_chat.user_request', value: { stringValue: '[trace in progress]' } },
+        { key: SYNTHESIZED_IN_PROGRESS_ATTR, value: { stringValue: 'true' } },
         { key: 'gen_ai.usage.input_tokens', value: { intValue: totalInput } },
         { key: 'gen_ai.usage.output_tokens', value: { intValue: totalOutput } },
         { key: 'gen_ai.usage.cache_read.input_tokens', value: { intValue: totalCacheRead } },
