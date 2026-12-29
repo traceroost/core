@@ -1,4 +1,4 @@
-import { claudeUsageRows } from './claudeUsageLines'
+import { claudeUsageRows, claudeMainThreadUsage, claudeBilledModel, claudeAdvisorCalls } from './claudeUsageLines'
 /**
  * Reads local session logs for Claude Code, Codex, Copilot CLI, Copilot Chat (VS Code sidebar),
  * and Cursor CLI, and synthesises SessionSummaryCard records.
@@ -62,7 +62,8 @@ import type { SessionSummaryCard, TimelineEntry, EditDetail } from './summarizer
 import { VSCODE_FAMILY_IDE_NAMES } from './vscodeFamilyIdes'
 import { rankModelsByWeight, isTaskNotificationOnly, summarizeTaskNotification, applyPatchHeaderPath, applyPatchInShellCommand } from './summarizers/helpers'
 import { claudeOneHourCacheWrites } from './claudeCacheTtl'
-import { stripDateSuffix } from './pricing'
+import { stripDateSuffix, lookupRates } from './pricing'
+import { codexCalls, codexCompactionCalls, codexFastLines, codexFork, codexOwnStart, type CodexCall, type CodexCompactionCall, type CodexUsage } from './codexUsage'
 import { CodexLimitCollector, claudeLimitHit, dedupeHits, CLAUDE_SYNTHETIC_MODEL, type LimitReading, type LimitHit, type PlanStatus } from './planUsage/limitReadings'
 import { deriveSessionLanguage } from './language'
 import { computeEditStats } from './editStats'
@@ -72,8 +73,8 @@ import { traceKey, derivedTraceKey, sourceRankOf, SOURCE_RANK_FULL_TRANSCRIPT, S
 import { observeAntigravity, observeOpenCodeDb, observeRecords, type FileObservation } from './adapters/classify'
 import { decodeExecutor, decodeGeneration, executorModelFor, resolveModel, type AntigravityExecutor, type AntigravityUsage } from './adapters/antigravity/proto'
 import { ANTIGRAVITY_STEP_USER_INPUT } from './adapters/antigravity/known'
-import { parseGeminiSession, geminiWorkspace } from './agentLogs/geminiCli'
-import { parseClineTask, clineModels } from './agentLogs/cline'
+import { parseGeminiSession, geminiSessionFromJsonl, geminiWorkspace } from './agentLogs/geminiCli'
+import { parseClineTask, parseClineSession, clineModels } from './agentLogs/cline'
 import type { ParsedTurn } from './agentLogs/turn'
 import { readOpenCodeDb, type OpenCodeCall, type OpenCodeMessage, type OpenCodeSession } from './openCodeDb'
 
@@ -238,7 +239,7 @@ function geminiTmpDirs(): string[] {
   return [path.join(homeDir(), '.gemini', 'tmp')].filter(isDir)
 }
 
-/** Every `<tmp>/<project hash>/chats/session-*.json`. */
+/** Every `<tmp>/<project hash>/chats/session-*.json` and `.jsonl`, and every subagent session under `chats/<parent id>/`. */
 function collectGeminiSessionFiles(): string[] {
   const out: string[] = []
   for (const tmp of geminiTmpDirs()) {
@@ -248,7 +249,18 @@ function collectGeminiSessionFiles(): string[] {
       const chats = path.join(tmp, p, 'chats')
       let names: string[]
       try { names = fs.readdirSync(chats) } catch { continue }
-      for (const n of names) if (n.startsWith('session-') && n.endsWith('.json')) out.push(path.join(chats, n))
+      for (const n of names) {
+        const full = path.join(chats, n)
+        // A session written as JSON and later resumed is copied whole into a .jsonl beside it, which
+        // carries on from there: the .jsonl is the session.
+        if (n.startsWith('session-') && (n.endsWith('.jsonl') || (n.endsWith('.json') && !names.includes(`${n}l`)))) out.push(full)
+        // A subagent's session: chats/<parent session id>/<session id>.jsonl.
+        else if (!n.includes('.')) {
+          let sub: string[]
+          try { sub = fs.readdirSync(full) } catch { continue }
+          for (const f of sub) if (f.endsWith('.jsonl')) out.push(path.join(full, f))
+        }
+      }
     }
   }
   return out
@@ -273,6 +285,22 @@ function collectClineTaskFiles(): string[] {
       const f = path.join(dir, id, 'ui_messages.json')
       if (fs.existsSync(f)) out.push(f)
     }
+  }
+  return out
+}
+
+/** Every Cline CLI session transcript, `~/.cline/data/sessions/<session id>/*.messages.json`,
+ *  except a session also kept as an extension task in `skipIds` (src/agentLogs/cline.ts). */
+function collectClineSessionFiles(skipIds: ReadonlySet<string>): string[] {
+  const root = path.join(homeDir(), '.cline', 'data', 'sessions')
+  const out: string[] = []
+  let ids: string[]
+  try { ids = fs.readdirSync(root) } catch { return out }
+  for (const id of ids) {
+    if (skipIds.has(id)) continue
+    let names: string[]
+    try { names = fs.readdirSync(path.join(root, id)) } catch { continue }
+    for (const n of names) if (n.endsWith('.messages.json')) out.push(path.join(root, id, n))
   }
   return out
 }
@@ -453,6 +481,9 @@ function vscodeFamilyWorkspaceStorageRoots(): string[] {
  *  rollout will never give an id to (see LogReader._parseCodexFile). */
 export const CODEX_TURN_ID_SETTLE_MS = 2_000
 
+/** The thread id that ends a Codex rollout's file name (rollout-<time>-<uuid>.jsonl). */
+const CODEX_ROLLOUT_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i
+
 export interface FileState {
   bytesRead: number
   mtimeMs: number
@@ -561,6 +592,9 @@ export class LogReader {
   private lineCacheBytes = 0
   // Root-level agent-*.jsonl → the parent session its lines name (see _claudeAgentFileSessionId).
   private readonly agentFileSessionIds = new Map<string, { mtimeMs: number; size: number; sessionId: string }>()
+  /** Each Codex rollout's path by its thread id (the uuid ending its file name), from the last scan:
+   *  where a forked or spawned rollout's parent is (codexUsage.ts). */
+  private codexRolloutPaths = new Map<string, string>()
   // filePath → turn key → fingerprint of the last card emitted for it — see _onlyChanged.
   private readonly emittedTurns = new Map<string, Map<string, string>>()
   // filePath → the trace keys its last complete read produced, and the keys no file produces any
@@ -758,7 +792,9 @@ export class LogReader {
     for (const filePath of collectGeminiSessionFiles()) {
       try { entries.push({ filePath, mtimeMs: fs.statSync(filePath).mtimeMs, agentKey: 'gemini' }) } catch { /* skip */ }
     }
-    for (const filePath of collectClineTaskFiles()) {
+    const clineTasks = collectClineTaskFiles()
+    const clineTaskIds = new Set(clineTasks.map(f => path.basename(path.dirname(f))))
+    for (const filePath of [...clineTasks, ...collectClineSessionFiles(clineTaskIds)]) {
       try { entries.push({ filePath, mtimeMs: fs.statSync(filePath).mtimeMs, agentKey: 'cline' }) } catch { /* skip */ }
     }
 
@@ -798,7 +834,7 @@ export class LogReader {
         return c ? this._processAntigravity(c) : []
       }
       case 'gemini':              return this._processFileMulti(filePath, () => this._parseGeminiFile(filePath))
-      case 'cline':               return this._processFileMulti(filePath, () => this._parseClineFile(filePath))
+      case 'cline':               return this._processFileMulti(filePath, () => filePath.endsWith('.messages.json') ? this._parseClineSessionFile(filePath) : this._parseClineFile(filePath))
       default:                    return []
     }
   }
@@ -816,6 +852,7 @@ export class LogReader {
       ...antigravityCliRoots(),
       ...geminiTmpDirs(),
       ...clineTaskDirs(),
+      ...[path.join(homeDir(), '.cline', 'data', 'sessions')].filter(isDir),
     ]
   }
 
@@ -872,6 +909,7 @@ export class LogReader {
     // the whole file so every turn knows what was listed by then (claudeSkills.ts).
     const listing = listingTimeline(parsed)
     const writesStopReason = claudeWritesStopReason(parsed)
+    const mainThread = claudeMainThreadUsage(parsed)
 
     const results: LogSessionResult[] = []
     for (let t = 0; t < turns.length; t++) {
@@ -881,7 +919,7 @@ export class LogReader {
       const result = this._parseClaudeTurn(
         turn.indices.map(i => lines[i]), turn.indices.map(i => parsed[i]), key,
         (parsed[turn.opening] as Record<string, unknown>)['timestamp'] as string | undefined, subagents,
-        writesStopReason,
+        writesStopReason, mainThread,
       )
       if (!result) continue
       const card = result.card
@@ -907,6 +945,7 @@ export class LogReader {
     openingTimestamp: string | undefined,
     subagents: ClaudeSubagent[] = [],
     writesStopReason = false,
+    mainThread?: ReadonlySet<string>,
   ): LogSessionResult | null {
     let workspace = ''
     let claudeSessionId = ''
@@ -1026,7 +1065,8 @@ export class LogReader {
         type: hasToolCall ? 'tool' : 'llm',
         spanId: spanIdFor('a', entry),
         label: subagent ? `Subagent: ${label}` : label,
-        model: lineModel || undefined,
+        // A fast-mode call is billed at its model's fast rate (claudeBilledModel), call by call.
+        model: (msgTotalInput || msgOutput ? claudeBilledModel(lineModel, rawUsage) : lineModel) || undefined,
         inputTokens: msgTotalInput || undefined,
         outputTokens: msgOutput || undefined,
         cacheReadTokens: msgCacheRead || undefined,
@@ -1041,9 +1081,38 @@ export class LogReader {
         editDetails: msgEditDetails.length > 0 ? msgEditDetails : undefined,
       })
       idx++
+      // An advisor the response consulted is a model call of its own, at the advisor's model, on
+      // top of the response's own usage (claudeAdvisorCalls).
+      if (usage && billable && !synthetic) {
+        for (const adv of claudeAdvisorCalls(rawUsage)) {
+          const advInput = adv.input + adv.cacheRead + adv.cacheCreate
+          totalInput += adv.input
+          totalCacheRead += adv.cacheRead
+          totalCacheCreate += adv.cacheCreate
+          totalCacheCreate1h += adv.cacheCreate1h
+          totalOutput += adv.output
+          turns++
+          modelTokens.set(adv.model, (modelTokens.get(adv.model) ?? 0) + advInput + adv.output)
+          timeline.push({
+            type: 'llm',
+            spanId: `${spanIdFor('a', entry)}-advisor-${idx}`,
+            label: subagent ? 'Subagent: Advisor' : 'Advisor',
+            model: adv.model,
+            inputTokens: advInput || undefined,
+            outputTokens: adv.output || undefined,
+            cacheReadTokens: adv.cacheRead || undefined,
+            cacheCreateTokens: adv.cacheCreate || undefined,
+            cacheCreate1hTokens: adv.cacheCreate1h || undefined,
+            durationMs: 0,
+            isError: false,
+            timestamp: ts ?? '',
+          })
+          idx++
+        }
+      }
     }
 
-    const usageLines = claudeUsageRows(parsed)
+    const usageLines = claudeUsageRows(parsed, mainThread ?? claudeMainThreadUsage(parsed))
     for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
       if (parsed[lineIndex] === undefined) continue
       const entry = parsed[lineIndex] as Record<string, unknown>
@@ -1234,10 +1303,9 @@ export class LogReader {
 
   private _scanCodex(): LogSessionResult[] {
     const results: LogSessionResult[] = []
-    for (const sessionsDir of codexSessionsDirs()) {
-      this._collectJsonlFiles(sessionsDir).forEach(filePath => {
-        results.push(...this._processFileMulti(filePath, () => this._parseCodexFile(filePath)))
-      })
+    const files = this._indexCodexRollouts()
+    for (const filePath of files) {
+      results.push(...this._processFileMulti(filePath, () => this._parseCodexFile(filePath)))
     }
     return results
   }
@@ -1267,6 +1335,20 @@ export class LogReader {
     const conversationId = rolloutId || baseSessionId
     const results: LogSessionResult[] = []
     let runningTotalTokenUsage: Record<string, number> | undefined
+    // A fork or spawned subagent opens with a copy of its parent's history, whose cumulative usage
+    // its token_count totals carry on from (codexUsage.ts). Turns wholly inside the copy are the
+    // parent's; the child's own usage is counted from the total the copy ended at.
+    const fork = codexFork(parsed)
+    const ownStart = codexOwnStart(parsed, fork, () => fork ? this._codexParentCalls(fork.parentId) : undefined)
+    for (let i = 0; i < ownStart; i++) {
+      const payload = (parsed[i] as Record<string, unknown> | undefined)?.['payload'] as Record<string, unknown> | undefined
+      if ((parsed[i] as Record<string, unknown> | undefined)?.['type'] !== 'event_msg' || payload?.['type'] !== 'token_count') continue
+      const total = tokenUsage((payload['info'] as Record<string, unknown> | undefined)?.['total_token_usage'])
+      if (total) runningTotalTokenUsage = total
+    }
+    const calls = codexCalls(parsed).filter(c => c.index >= ownStart)
+    const compactions = codexCompactionCalls(parsed).filter(c => c.index >= ownStart)
+    const fast = codexFastLines(parsed)
     // Codex logs a turn's user_message before the task_started / turn_context line that carries
     // its turn_id. A rollout read in between has one turn with no id yet — a derived key the next
     // read replaces with traceKey('codex', turn_id). While the file is still fresh (written within
@@ -1276,9 +1358,12 @@ export class LogReader {
     const fresh = Date.now() - this.lastReadMtimeMs < CODEX_TURN_ID_SETTLE_MS
     let held = false
     for (const turn of codexTurnRanges(parsed)) {
+      if (turn.end <= ownStart) continue
       if (!turn.turnId && fresh) { held = true; continue }
       const key = turn.turnId ? traceKey('codex', turn.turnId) : derivedTraceKey('codex', conversationId, turn.openingTs)
-      const segment = this._parseCodexSegment(lines.slice(turn.start, turn.end), key, runningTotalTokenUsage, fileWorkspace)
+      const inTurn = <T extends { index: number }>(list: T[]) => list.filter(c => c.index >= turn.start && c.index < turn.end)
+      const segment = this._parseCodexSegment(lines.slice(turn.start, turn.end), key, runningTotalTokenUsage, fileWorkspace,
+        { start: turn.start, ownStart, calls: inTurn(calls), compactions: inTurn(compactions), fast })
       if (segment.cumulativeUsage) runningTotalTokenUsage = segment.cumulativeUsage
       if (!segment.result) continue
       const card = segment.result.card
@@ -1293,11 +1378,35 @@ export class LogReader {
     return results
   }
 
+  /** Lists every Codex rollout and records each one's path by its thread id. */
+  private _indexCodexRollouts(): string[] {
+    const files = codexSessionsDirs().flatMap(dir => this._collectJsonlFiles(dir))
+    this.codexRolloutPaths = new Map()
+    for (const filePath of files) {
+      const id = CODEX_ROLLOUT_ID.exec(path.basename(filePath))?.[1]
+      if (id) this.codexRolloutPaths.set(id.toLowerCase(), filePath)
+    }
+    return files
+  }
+
+  /** The model calls a Codex rollout records, by its thread id: a fork's parent (codexUsage.ts). */
+  private _codexParentCalls(parentId: string): CodexUsage[] | undefined {
+    const id = parentId.toLowerCase()
+    if (!this.codexRolloutPaths.has(id)) this._indexCodexRollouts()
+    const file = this.codexRolloutPaths.get(id)
+    if (!file) return undefined
+    try {
+      return codexCalls(fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(parseLogLine)).map(c => c.usage)
+    } catch { return undefined }
+  }
+
   private _parseCodexSegment(
     lines: string[],
     sessionId: string,
     baselineUsage: Record<string, number> | undefined,
     fileWorkspace = '',
+    own: { start: number; ownStart: number; calls: CodexCall[]; compactions: CodexCompactionCall[]; fast: boolean[] } =
+      { start: 0, ownStart: 0, calls: [], compactions: [], fast: [] },
   ): { result: LogSessionResult | null; cumulativeUsage: Record<string, number> | undefined } {
     let workspace = ''
 
@@ -1320,10 +1429,30 @@ export class LogReader {
     const toolCounts: Record<string, number> = {}
     const filesChanged = new Set<string>()
     const limits = new CodexLimitCollector(sessionId)
+    // One timeline entry per model call (codexUsage.ts), so each is priced on its own: at Fast mode
+    // rates when it ran in Fast mode, at the long-context rates when its own prompt was long.
+    const callAt = new Map(own.calls.map(c => [c.index, c] as const))
+    const compactionAt = new Map(own.compactions.map(c => [c.index, c] as const))
+    const timeline: TimelineEntry[] = []
+    let callCount = 0, compactionInput = 0, compactionCacheRead = 0, compactionCacheWrite = 0, compactionOutput = 0
+    const callEntry = (usage: CodexUsage, index: number, ts: string | undefined, label: string): TimelineEntry => {
+      const fastKey = `${model}-fast`
+      return {
+        type: 'llm', spanId: `codex-${sessionId}-${index}`, label,
+        model: (own.fast[index] && model && lookupRates(fastKey) ? fastKey : model) || undefined,
+        inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
+        cacheReadTokens: usage.cached_input_tokens || undefined,
+        cacheCreateTokens: usage.cache_write_input_tokens || undefined,
+        durationMs: 0, isError: false, timestamp: ts ?? '',
+      }
+    }
 
-    for (const line of lines) {
+    for (const [i, line] of lines.entries()) {
       let entry: Record<string, unknown>
       try { entry = JSON.parse(line) as Record<string, unknown> } catch { continue }
+      const index = own.start + i
+      // A line of the parent history a fork or subagent copied: the parent's usage, not this turn's.
+      const copied = index < own.ownStart
 
       const ts = entry['timestamp'] as string | undefined
       // turn_aborted is logged when the user comes back, not when the turn stopped — it would
@@ -1353,9 +1482,11 @@ export class LogReader {
           const msg = codexPromptText(entry)?.trim()
           if (msg) userRequest = _extractCodexUserText(msg)
         }
-        if (payload?.['type'] === 'token_count') {
+        if (payload?.['type'] === 'token_count' && !copied) {
           const info = payload['info'] as Record<string, unknown> | undefined
           if (info?.['model']) model = String(info['model'])
+          const call = callAt.get(index)
+          if (call) timeline.push(callEntry(call.usage, index, ts, `Call ${++callCount}`))
           const total = tokenUsage(info?.['total_token_usage'])
           const last  = tokenUsage(info?.['last_token_usage'])
           if (total) lastTotalUsage = total
@@ -1366,6 +1497,16 @@ export class LogReader {
           }
           limits.add(payload, ts)
         }
+      }
+
+      const compaction = compactionAt.get(index)
+      if (compaction) {
+        const u = compaction.usage
+        compactionInput += Math.max(0, u.input_tokens - u.cached_input_tokens - u.cache_write_input_tokens)
+        compactionCacheRead += u.cached_input_tokens
+        compactionCacheWrite += u.cache_write_input_tokens
+        compactionOutput += u.output_tokens
+        timeline.push(callEntry(u, index, ts, 'Compaction'))
       }
 
       // The model's tool calls: function_call (JSON arguments), custom_tool_call (freeform input,
@@ -1412,6 +1553,11 @@ export class LogReader {
       totalInput       = Math.max(0, curInputRaw - baseInputRaw)
       totalOutput    = Math.max(0, curOutput - baseOutput)
     }
+    // A remote compaction's usage is in no token_count total.
+    totalInput += compactionInput
+    totalCacheRead += compactionCacheRead
+    totalCacheCreate += compactionCacheWrite
+    totalOutput += compactionOutput
 
     const limitReadings = limits.readingsOut()
     const limitHits = limits.hitsOut()
@@ -1423,7 +1569,7 @@ export class LogReader {
         ...(limitHits.length > 0 ? { limitHits } : {}),
         ...(planStatus ? { planStatus } : {}),
         card: {
-          ..._buildCard(sessionId, 'codex', model || 'codex', firstTimestamp, lastTimestamp, { totalInput, totalOutput, totalCacheRead, totalCacheCreate, peakContextPerTurn: 0, turns, totalToolCalls, toolCounts, filesRead: new Set(), filesChanged, filesWritten: new Set(), filesSearched: new Set(), userRequest: userRequest.slice(0, 500), timeline: [], initiator: 'user' }, workspace),
+          ..._buildCard(sessionId, 'codex', model || 'codex', firstTimestamp, lastTimestamp, { totalInput, totalOutput, totalCacheRead, totalCacheCreate, peakContextPerTurn: 0, turns, totalToolCalls, toolCounts, filesRead: new Set(), filesChanged, filesWritten: new Set(), filesSearched: new Set(), userRequest: userRequest.slice(0, 500), timeline, initiator: 'user' }, workspace),
           sourceRank: lastTotalUsage ? SOURCE_RANK_FULL_TRANSCRIPT : SOURCE_RANK_PARTIAL,
           ...captureGapsField(codexTurnGaps(lines)),
         },
@@ -1489,6 +1635,9 @@ export class LogReader {
       toolCounts: Record<string, number>; filesChanged: Set<string>
       /** From session.usage_record (1.0.107+). */
       usage: { input: number; output: number; cacheRead: number; cacheCreate: number; calls: number }
+      /** One timeline entry per usage record, so each call is priced at its own model's rates (Auto
+       *  mode can pick a different model for each). */
+      callEntries: TimelineEntry[]
       /** What the session.shutdown rollups add over the previous one, for a shutdown written
        *  during this turn (see copilotShutdownDelta). */
       shutdown: { input: number; output: number; cacheRead: number; cacheCreate: number; seen: boolean }
@@ -1498,7 +1647,7 @@ export class LogReader {
     const turns: Turn[] = []
     const newTurn = (opening: string): Turn => ({
       opening, first: '', last: '', model: '', userRequest: '', totalOutput: 0, turns: 0, totalToolCalls: 0, toolCounts: {}, filesChanged: new Set(),
-      usage: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, calls: 0 },
+      usage: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, calls: 0 }, callEntries: [],
       shutdown: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, seen: false },
       capture: new CaptureTracker(),
     })
@@ -1510,6 +1659,7 @@ export class LogReader {
     let legOutput = 0
     // A successful compaction resets the counts the next shutdown reports, whatever their size.
     let compactedSinceShutdown = false
+    let usageRecords = 0
 
     for (const line of lines) {
       let event: Record<string, unknown>
@@ -1560,6 +1710,15 @@ export class LogReader {
           cur.usage.cacheCreate += usage['cacheWriteTokens'] ?? 0
           cur.usage.calls++
           if (typeof raw?.['model'] === 'string' && raw['model']) cur.model = raw['model']
+          const callModel = cur.model || sessionModel
+          cur.callEntries.push({
+            type: 'llm', spanId: `copilot-${sessionId}-${typeof event['id'] === 'string' && event['id'] ? event['id'] : `call-${++usageRecords}`}`,
+            label: `Call ${cur.usage.calls}`, ...(callModel ? { model: callModel } : {}),
+            // inputTokens counts the whole prompt, cache reads and writes included, as stored.
+            inputTokens: usage['inputTokens'] ?? 0, outputTokens: usage['outputTokens'] ?? 0,
+            cacheReadTokens: usage['cacheReadTokens'] || undefined, cacheCreateTokens: usage['cacheWriteTokens'] || undefined,
+            durationMs: 0, isError: false, timestamp: ts ?? '',
+          })
         }
       }
 
@@ -1660,7 +1819,7 @@ export class LogReader {
         filesWritten: new Set(),
         filesSearched: new Set(),
         userRequest: turn.userRequest.slice(0, 500),
-        timeline: [],
+        timeline: turn.callEntries,
         initiator: 'user',
       }, workspace)
       card.conversationId = sessionId
@@ -2277,7 +2436,7 @@ export class LogReader {
   }
 
   /** Reads and parses a JSON file, updating file state. Returns null if unchanged or on error. */
-  private _readJsonFile(filePath: string): Record<string, unknown> | null {
+  private _readJsonFile(filePath: string, parse: (content: string) => Record<string, unknown> | null = c => JSON.parse(c) as Record<string, unknown>): Record<string, unknown> | null {
     try {
       const stat = fs.statSync(filePath)
       const prev = this.fileState.get(filePath)
@@ -2285,7 +2444,8 @@ export class LogReader {
       if (this._tooLarge(filePath, stat.size, stat.mtimeMs)) return null
       const content = fs.readFileSync(filePath, 'utf-8')
       this.fileState.set(filePath, { bytesRead: stat.size, mtimeMs: stat.mtimeMs })
-      const parsed = JSON.parse(content) as Record<string, unknown>
+      const parsed = parse(content)
+      if (!parsed) return null
       this.lastRead = filePath
       this.lastReadMtimeMs = stat.mtimeMs
       return parsed
@@ -2442,17 +2602,21 @@ export class LogReader {
 
   private _scanCline(): LogSessionResult[] {
     const results: LogSessionResult[] = []
-    for (const filePath of collectClineTaskFiles()) results.push(...this._processFileMulti(filePath, () => this._parseClineFile(filePath)))
+    const taskFiles = collectClineTaskFiles()
+    for (const filePath of taskFiles) results.push(...this._processFileMulti(filePath, () => this._parseClineFile(filePath)))
+    // A session also kept as an extension task (same id) is read from the task.
+    const taskIds = new Set(taskFiles.map(f => path.basename(path.dirname(f))))
+    for (const filePath of collectClineSessionFiles(taskIds)) results.push(...this._processFileMulti(filePath, () => this._parseClineSessionFile(filePath)))
     return results
   }
 
   /** One Gemini CLI session file, one result per prompt (src/agentLogs/geminiCli.ts). */
   private _parseGeminiFile(filePath: string): LogSessionResult[] {
-    const data = this._readJsonFile(filePath)
+    const data = filePath.endsWith('.jsonl') ? this._readJsonFile(filePath, geminiSessionFromJsonl) : this._readJsonFile(filePath)
     if (!data) return []
     const messages = Array.isArray(data['messages']) ? data['messages'] as unknown[] : []
     this._observe(filePath, 'gemini', () => messages)
-    const parsed = parseGeminiSession(data, path.basename(filePath, '.json'))
+    const parsed = parseGeminiSession(data, path.basename(filePath).replace(/\.jsonl?$/, ''))
     if (!parsed) return []
     const workspace = geminiWorkspace(parsed.projectHash, parsed.paths)
     return parsed.turns.map(t => ({ workspace, card: turnCard('gemini', parsed.sessionId, t, workspace, 'gemini-cli') }))
@@ -2471,6 +2635,27 @@ export class LogReader {
     const parsed = parseClineTask(messages, taskId, clineModels(metadata))
     if (!parsed) return []
     return parsed.turns.map(t => ({ workspace: parsed.workspace, card: turnCard('cline', taskId, t, parsed.workspace, 'cline') }))
+  }
+
+  /** One Cline CLI session transcript (the session's own or a subagent's), one result per prompt
+   *  (parseClineSession). The working directory and any fork point come from the session's
+   *  `<session id>.json` beside it. */
+  private _parseClineSessionFile(filePath: string): LogSessionResult[] {
+    const data = this._readJsonFile(filePath)
+    if (!data) return []
+    const messages = Array.isArray(data['messages']) ? data['messages'] as unknown[] : []
+    this._observe(filePath, 'cline', () => messages)
+    const dir = path.dirname(filePath)
+    let manifest: Record<string, unknown> = {}
+    try { manifest = JSON.parse(fs.readFileSync(path.join(dir, `${path.basename(dir)}.json`), 'utf-8')) as Record<string, unknown> } catch { /* none */ }
+    const fork = ((manifest['metadata'] as Record<string, unknown> | undefined)?.['fork'] ?? {}) as Record<string, unknown>
+    const forkedAt = typeof fork['forkedAt'] === 'string' ? Date.parse(fork['forkedAt']) : NaN
+    // The fork point belongs to the session it names; a subagent's transcript beside it is its own.
+    const own = path.basename(filePath) === `${path.basename(dir)}.messages.json`
+    const parsed = parseClineSession(data, path.basename(filePath, '.messages.json'), own && Number.isFinite(forkedAt) ? forkedAt : 0)
+    if (!parsed) return []
+    const workspace = typeof manifest['cwd'] === 'string' ? manifest['cwd'] : ''
+    return parsed.turns.map(t => ({ workspace, card: turnCard('cline', parsed.sessionId, t, workspace, 'cline') }))
   }
 
   // ── Antigravity CLI (agy) ─────────────────────────────────────────────────────

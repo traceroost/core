@@ -20,10 +20,34 @@ import type { SessionSummaryCard } from './summarizers/summarizerTypes'
  *  rest). The flat counter stays authoritative, so the subset is clamped to it; an absent or
  *  malformed breakdown reads as 0, every write at the 5-minute rate. */
 export function claudeOneHourCacheWrites(usage: Record<string, unknown> | undefined, cacheCreate: number): number {
-  const breakdown = usage?.['cache_creation']
+  const fromIterations = messageIterationsOneHour(usage)
+  const v = fromIterations ?? oneHourOf(usage?.['cache_creation'])
+  return v > 0 ? Math.min(v, Math.max(0, cacheCreate)) : 0
+}
+
+function oneHourOf(breakdown: unknown): number {
   if (!breakdown || typeof breakdown !== 'object' || Array.isArray(breakdown)) return 0
   const v = (breakdown as Record<string, unknown>)['ephemeral_1h_input_tokens']
-  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(v, Math.max(0, cacheCreate)) : 0
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0
+}
+
+/** A response with an advisor call lists its own model calls as `message` entries of
+ *  `usage.iterations`, and then the top-level `cache_creation` breakdown covers only the first of
+ *  them while `cache_creation_input_tokens` covers them all. The 1-hour writes are then the sum of
+ *  the `message` entries' own breakdowns, when every one of them has one; otherwise undefined (use
+ *  the top-level breakdown). */
+function messageIterationsOneHour(usage: Record<string, unknown> | undefined): number | undefined {
+  const iterations = usage?.['iterations']
+  if (!Array.isArray(iterations)) return undefined
+  const messages = iterations.filter(it => it && typeof it === 'object' && (it as Record<string, unknown>)['type'] === 'message') as Record<string, unknown>[]
+  if (messages.length < 2) return undefined
+  let sum = 0
+  for (const m of messages) {
+    const b = m['cache_creation']
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return undefined
+    sum += oneHourOf(b)
+  }
+  return sum
 }
 
 interface FileTtl { mtimeMs: number; size: number; byRequest: Map<string, number> }

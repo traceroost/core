@@ -36,6 +36,8 @@
     "desktop/src/mode.test.ts",
     "desktop/src/navigation.ts",
     "desktop/src/navigation.test.ts",
+    "desktop/src/questionPage.ts",
+    "desktop/src/questionPage.test.ts",
     "desktop/src/resources.ts",
     "desktop/src/stagedCollector.test.ts",
     "desktop/src/resources.test.ts",
