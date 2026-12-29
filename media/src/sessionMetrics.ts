@@ -1,6 +1,6 @@
 import type { SessionSummaryCard, TimelineEntry, OneShotStats } from './types'
 import { getAgentProfiles, resolveAgentProfile, type AgentThresholdProfiles } from './agentProfiles'
-import { lookupRates, calcEntryCostUsd, calcSessionCostUsd, isPricedCallEntry } from './pricing'
+import { lookupRates, calcEntryCostUsd, calcSessionCostUsd, isPricedCallEntry, cacheWriteRateOf } from './pricing'
 
 // Mirrors src/oneShotRate.ts — see there for why this metric exists and its honest limitations
 // (edit-pass counting, not a correctness signal).
@@ -284,7 +284,7 @@ export function costSplit(sess: Pick<SessionSummaryCard, 'model' | 'inputTokens'
   const raw = [
     { key: 'input' as const,      label: 'New input',    usd: input / 1e6 * rates.inputPerMTok },
     { key: 'cacheRead' as const,  label: 'Cache reads',  usd: cacheRead / 1e6 * rates.cacheReadPerMTok },
-    { key: 'cacheWrite' as const, label: 'Cache writes', usd: cacheWrite / 1e6 * rates.cacheWritePerMTok },
+    { key: 'cacheWrite' as const, label: 'Cache writes', usd: cacheWrite / 1e6 * cacheWriteRateOf(rates) },
     { key: 'output' as const,     label: 'Output',       usd: Math.max(0, sess.outputTokens) / 1e6 * rates.outputPerMTok },
   ]
   const sum = raw.reduce((n, p) => n + p.usd, 0)

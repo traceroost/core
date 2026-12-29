@@ -1,5 +1,5 @@
 import * as assert from 'assert'
-import { lookupRates, calcTokenCostUsd, calcAggregateTokenCostUsd, calcSessionCostUsd, stripDateSuffix, normalizeCostKey, setCloudRateOverrides, getCloudRateOverrides } from '../pricing'
+import { lookupRates, calcTokenCostUsd, calcAggregateTokenCostUsd, calcSessionCostUsd, calcEntryCostUsd, stripDateSuffix, normalizeCostKey, setCloudRateOverrides, getCloudRateOverrides, ratesAt, cacheWriteRateOf } from '../pricing'
 
 suite('pricing', () => {
   test('lookupRates returns rates for known model', () => {
@@ -160,11 +160,19 @@ suite('pricing', () => {
     assert.strictEqual(lookupRates('claude-sonnet-5.5')!.cacheReadPerMTok, 0.10)
   })
 
-  test('calcTokenCostUsd flat rate for claude-sonnet-4-5 (no tiered rates)', () => {
-    // claude-sonnet-4-5 has no above-200K rates; 300K input uses flat $3/MTok
+  test('claude-sonnet-4-5 bills a request over 200K whole at the 1M-beta rate, as claude-sonnet-4 does', () => {
+    // 300K input > 200K: $6/MTok for the whole request.
     const cost = calcTokenCostUsd(300_000, 0, 0, 0, 'claude-sonnet-4-5')
-    const expected = (300_000 / 1_000_000) * 3.00
-    assert.ok(Math.abs(cost - expected) < 0.0001, `Expected $${expected}, got $${cost}`)
+    assert.ok(Math.abs(cost - 0.3 * 6.00) < 1e-9, `got $${cost}`)
+    assert.deepStrictEqual(
+      { ...lookupRates('claude-sonnet-4-5'), contextWindowTokens: 0 },
+      { ...lookupRates('claude-sonnet-4'), contextWindowTokens: 0 },
+    )
+  })
+
+  test('calcTokenCostUsd keeps the flat rate for a model with no long-context tier (claude-sonnet-5)', () => {
+    const cost = calcTokenCostUsd(300_000, 0, 0, 0, 'claude-sonnet-5')
+    assert.ok(Math.abs(cost - 0.3 * 2.00) < 1e-9, `got $${cost}`)
   })
 
   test('calcTokenCostUsd uses flat rate for gpt-5.4 under its 272K threshold', () => {
@@ -217,10 +225,10 @@ suite('pricing', () => {
   })
 
   test('grok-4.5: a missing above-threshold rate keeps the flat rate for that category', () => {
-    // grok-4.5 has no cache-write pricing (0, no above-threshold rate), so the cache write stays $0.
-    // 300K cache read + 50K cache write = 350K > 200K: 0.3 × $1.00 + 0.05 × $0 = 0.30
+    // grok-4.5 has no cache-write price of its own, so a cache write is billed as input, at the long
+    // input rate here. 300K cache read + 50K cache write = 350K > 200K: 0.3 × $1.00 + 0.05 × $4.00 = 0.50
     const cost = calcTokenCostUsd(0, 300_000, 50_000, 0, 'grok-4.5')
-    assert.ok(Math.abs(cost - 0.30) < 1e-9, `Expected $0.30, got $${cost}`)
+    assert.ok(Math.abs(cost - 0.50) < 1e-9, `Expected $0.50, got $${cost}`)
   })
 
   test('gemini-3.1-pro: a prompt over 200K bills input, cache reads and output at the >200K row', () => {
@@ -416,5 +424,121 @@ suite('pricing — session cost (per-call long-context tier)', () => {
 
   test('unknown model with no per-call data costs 0', () => {
     assert.strictEqual(calcSessionCostUsd({ model: 'nope-model', inputTokens: 1000, cacheReadTokens: 0, outputTokens: 10 }), 0)
+  })
+})
+
+suite('pricing — cache writes without a cache-write price', () => {
+  test('a model with no cache-write price bills cache writes at its input rate, never free', () => {
+    const rates = lookupRates('gpt-5.2')!
+    assert.strictEqual(rates.cacheWritePerMTok, 0)
+    assert.strictEqual(cacheWriteRateOf(rates), rates.inputPerMTok)
+    // A Codex call: 1M prompt tokens of which 400K were written to the cache (input is inclusive).
+    const cost = calcEntryCostUsd({ type: 'llm', model: 'gpt-5.2', inputTokens: 1_000_000, cacheCreateTokens: 400_000, outputTokens: 0 }, '')
+    assert.ok(Math.abs(cost - 1.75) < 1e-9, `the whole prompt is input: expected $1.75, got $${cost}`)
+  })
+
+  test('a model with its own cache-write price keeps it', () => {
+    assert.strictEqual(cacheWriteRateOf(lookupRates('claude-opus-5-6')!), 5.00)
+    assert.strictEqual(cacheWriteRateOf(lookupRates('gpt-6.2-sol')!), 2.50)
+  })
+
+  test('a free model stays free', () => {
+    assert.strictEqual(calcTokenCostUsd(1000, 1000, 1000, 1000, 'big-pickle'), 0)
+  })
+})
+
+suite('pricing — rates in force when a call was made', () => {
+  const at = (iso: string) => Date.parse(iso)
+
+  test('ratesAt gives the current rates with no instant, or after the last change', () => {
+    const sol = lookupRates('gpt-5.6-sol')!
+    assert.strictEqual(ratesAt(sol, undefined), sol)
+    assert.strictEqual(lookupRates('gpt-5.6-sol', at('2026-12-15T00:00:00Z'))!.inputPerMTok, 5.00)
+  })
+
+  test('gpt-5.6-sol: list price before 2026-08-21, the promotion until 2026-12-01, list price after', () => {
+    assert.strictEqual(lookupRates('gpt-5.6-sol', at('2026-08-20T23:59:59Z'))!.inputPerMTok, 5.00)
+    const promo = lookupRates('gpt-5.6-sol', at('2026-08-21T00:00:00Z'))!
+    assert.deepStrictEqual([promo.inputPerMTok, promo.cacheReadPerMTok, promo.cacheWritePerMTok, promo.outputPerMTok], [4.00, 0.40, 5.00, 20.00])
+    assert.strictEqual(promo.outputAboveThresholdPerMTok, 30.00)
+    assert.strictEqual(lookupRates('gpt-5.6-sol', at('2026-11-30T23:59:59Z'))!.inputPerMTok, 4.00)
+    assert.strictEqual(lookupRates('gpt-5.6-sol', at('2026-12-01T00:00:00Z'))!.inputPerMTok, 5.00)
+  })
+
+  test('a history entry replaces the long-context tier: claude-opus-4-6 had one only during the 1M beta', () => {
+    assert.strictEqual(lookupRates('claude-opus-4-6')!.inputAboveThresholdPerMTok, undefined)
+    const beta = lookupRates('claude-opus-4-6', at('2026-02-01T00:00:00Z'))!
+    assert.strictEqual(beta.inputAboveThresholdPerMTok, 10.00)
+    assert.strictEqual(beta.longContextThresholdTokens, 200_000)
+    // And the other way round: gemini-2.5-pro's 200K tier is gone once Google bills it as gemini-3.8-flash.
+    assert.strictEqual(lookupRates('gemini-2.5-pro', at('2026-11-01T00:00:00Z'))!.inputAboveThresholdPerMTok, 2.50)
+    assert.strictEqual(lookupRates('gemini-2.5-pro', at('2026-12-02T00:00:00Z'))!.inputAboveThresholdPerMTok, undefined)
+  })
+
+  test('a session prices each call at its own timestamp and the remainder at the session start', () => {
+    const call = (timestamp: string) => ({ type: 'llm', model: 'gpt-5.6-sol', inputTokens: 100_000, outputTokens: 0, timestamp })
+    const session = {
+      model: 'gpt-5.6-sol', startTime: '2026-11-30T23:00:00Z',
+      inputTokens: 300_000, cacheReadTokens: 0, cacheCreateTokens: 0, outputTokens: 0,
+      // One call on each side of the end of the promotion; 100K input tokens with no call of their own.
+      timeline: [call('2026-11-30T23:30:00Z'), call('2026-12-01T00:30:00Z')],
+    }
+    assert.ok(Math.abs(calcSessionCostUsd(session) - (0.40 + 0.50 + 0.40)) < 1e-9)
+  })
+
+  test('a call with no timestamp falls back to the session start', () => {
+    const entry = { type: 'llm', model: 'claude-sonnet-5-5', inputTokens: 1_000_000, cacheReadTokens: 1_000_000, outputTokens: 0 }
+    assert.ok(Math.abs(calcEntryCostUsd(entry, '', at('2026-10-01T00:00:00Z')) - 0.20) < 1e-9)
+    assert.ok(Math.abs(calcEntryCostUsd(entry, '') - 0.10) < 1e-9)
+  })
+
+  test('every history entry is in order and ends before now', () => {
+    for (const id of ['gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol', 'daybreak-blue', 'gemini-4-argon', 'gemini-4-carbon',
+      'claude-sonnet-5-5', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-opus-4-6-fast', 'gemini-2.5-pro']) {
+      const history = lookupRates(id)!.history!
+      assert.ok(history.length > 0, id)
+      let last = -Infinity
+      for (const h of history) {
+        const until = Date.parse(h.until)
+        assert.ok(Number.isFinite(until) && until > last && until <= Date.now(), `${id} ${h.until}`)
+        last = until
+      }
+    }
+  })
+
+  test('a cloud rate equal to the local price keeps the history; an organization rate replaces it', () => {
+    try {
+      setCloudRateOverrides({ 'gpt-5.6-sol': { inputPerMTok: 5, cacheReadPerMTok: 0.5, cacheWritePerMTok: 6.25, outputPerMTok: 30 } })
+      assert.strictEqual(lookupRates('gpt-5.6-sol', at('2026-10-01T00:00:00Z'))!.inputPerMTok, 4.00)
+      setCloudRateOverrides({ 'gpt-5.6-sol': { inputPerMTok: 3, cacheReadPerMTok: 0.3, cacheWritePerMTok: 3.75, outputPerMTok: 18 } })
+      assert.strictEqual(lookupRates('gpt-5.6-sol', at('2026-10-01T00:00:00Z'))!.inputPerMTok, 3)
+    } finally {
+      setCloudRateOverrides({})
+    }
+  })
+})
+
+suite('pricing — corrected rates', () => {
+  test('the GPT-5.1 Codex models are priced like GPT-5.1, and -mini at $0.25/$2.00', () => {
+    for (const id of ['gpt-5.1-codex', 'gpt-5.1-codex-max']) {
+      const r = lookupRates(id)!
+      assert.deepStrictEqual([r.inputPerMTok, r.cacheReadPerMTok, r.outputPerMTok], [1.25, 0.125, 10.00], id)
+    }
+    const mini = lookupRates('gpt-5.1-codex-mini')!
+    assert.deepStrictEqual([mini.inputPerMTok, mini.cacheReadPerMTok, mini.outputPerMTok], [0.25, 0.025, 2.00])
+  })
+
+  test('gemini-3-pro has the same 200K tier as gemini-3.1-pro', () => {
+    const cost = calcTokenCostUsd(150_000, 60_000, 0, 5_000, 'gemini-3-pro')
+    assert.ok(Math.abs(cost - (0.60 + 0.024 + 0.09)) < 1e-9, `got $${cost}`)
+  })
+
+  test('every OpenAI Fast mode row costs at least the standard rate of its model', () => {
+    for (const id of ['gpt-5', 'gpt-5-mini', 'gpt-5.1', 'gpt-5.1-codex', 'gpt-5.2', 'gpt-5.3-codex', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.5',
+      'gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-astra', 'gpt-6.2-sol']) {
+      const base = lookupRates(id)!, fast = lookupRates(`${id}-fast`)
+      assert.ok(fast, `${id}-fast missing`)
+      assert.ok(fast!.inputPerMTok > base.inputPerMTok && fast!.outputPerMTok > base.outputPerMTok, id)
+    }
   })
 })

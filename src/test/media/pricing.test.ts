@@ -116,6 +116,7 @@ suite('media/pricing — parity with src/pricing.ts', () => {
       for (const f of fields) {
         assert.strictEqual(RATES[key][f], host![f], `${key}.${f} differs between media and host`)
       }
+      assert.deepStrictEqual(RATES[key].history, host!.history, `${key}.history differs between media and host`)
     }
   })
 
