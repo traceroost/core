@@ -9,11 +9,15 @@
  *   say 'task'             the opening prompt
  *   say 'user_feedback'    each later prompt
  *   say 'api_req_started'  text is JSON: { request, tokensIn, tokensOut, cacheWrites, cacheReads, cost }
+ *   say 'deleted_api_reqs' the same counts, summed over requests whose messages were deleted
+ *   say 'subagent_usage'   the same counts, summed over a batch of subagents' requests
  *   say|ask 'tool'         text is JSON: { tool: 'readFile' | 'editedExistingFile' | …, path }
  *   ask 'command'          a shell command
  *   say 'error', ask 'api_req_failed', ask 'mistake_limit_reached'
  *
- * The model is in the task's task_metadata.json (`model_usage[].model_id`), when there. The working
+ * Each message the extension writes also names the model it was made with (`modelInfo.modelId`);
+ * for messages without it, the model is the task's task_metadata.json `model_usage[].model_id` in
+ * force at the time. Each `api_req_started` is one model call, priced on its own. The working
  * directory is in the first request's environment details ("# Current Working Directory (…)").
  * One trace per prompt. Every format claim here comes from Cline's source, not a capture on a real
  * machine; the fixtures are synthetic.
@@ -89,10 +93,33 @@ export function parseClineTask(messages: unknown, taskId: string, models: Array<
       t.input += input
       t.cacheRead += cacheRead
       t.cacheCreate += cacheCreate
-      t.output += num(req['tokensOut'])
+      const output = num(req['tokensOut'])
+      t.output += output
       t.peakContext = Math.max(t.peakContext, input + cacheRead + cacheCreate)
       t.llmCalls++
-      addModel(t, modelAt(at))
+      const info = m['modelInfo'] as Record<string, unknown> | undefined
+      const own = str(info?.['modelId']).trim()
+      const model = own && own.toLowerCase() !== 'unknown' ? own : modelAt(at)
+      addModel(t, model)
+      if (input + cacheRead + cacheCreate + output > 0) {
+        t.timeline.push({
+          type: 'llm', spanId: `log-r-cline-${span}-${i}`, label: 'API request', durationMs: 0, isError: false, timestamp: iso,
+          ...(model ? { model } : {}),
+          // tokensIn is the uncached part; a timeline entry's inputTokens is the whole prompt.
+          inputTokens: input + cacheRead + cacheCreate, outputTokens: output,
+          ...(cacheRead ? { cacheReadTokens: cacheRead } : {}), ...(cacheCreate ? { cacheCreateTokens: cacheCreate } : {}),
+        })
+      }
+      return
+    }
+    // Requests the task made whose own messages are gone, or that its subagents made: Cline counts
+    // them in the task's cost, and so do we, at the turn's model.
+    if (kind === 'deleted_api_reqs' || kind === 'subagent_usage') {
+      const req = json(text)
+      t.input += num(req['tokensIn'])
+      t.cacheRead += num(req['cacheReads'])
+      t.cacheCreate += num(req['cacheWrites'])
+      t.output += num(req['tokensOut'])
       return
     }
     if (kind === 'tool') {
@@ -135,4 +162,92 @@ export function parseClineTask(messages: unknown, taskId: string, models: Array<
     }
   }
   return { turns, workspace }
+}
+
+/**
+ * A Cline CLI session transcript: `~/.cline/data/sessions/<session id>/<file>.messages.json`
+ * (the session's own, `<session id>.messages.json`, and one per subagent beside it), written by
+ * Cline's SDK and rewritten as it grows:
+ *
+ *   { version: 1, sessionId, updated_at, messages: [ { id, role: 'user' | 'assistant',
+ *       content: [ { type: 'text' | 'thinking' | 'tool_use' | 'tool_result', … } ], ts?,
+ *       modelInfo?: { id, provider }, metrics?: { inputTokens, outputTokens, cacheReadTokens,
+ *       cacheWriteTokens, cost } } ] }
+ *
+ * The last assistant message of each model run carries that run's `metrics`; `inputTokens` there
+ * is the whole prompt, cache reads and writes included. A forked session (its `<session id>.json`
+ * names `metadata.fork.forkedAt`) starts with a copy of the conversation it was forked from: the
+ * runs from before the fork are that conversation's, so `forkedAtMs` leaves them out. One trace per
+ * user message with text of its own (a message of tool results only is part of the running turn).
+ */
+export function parseClineSession(doc: unknown, fallbackId: string, forkedAtMs = 0): { sessionId: string; turns: ParsedTurn[] } | null {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return null
+  const d = doc as Record<string, unknown>
+  const messages = d['messages']
+  if (!Array.isArray(messages)) return null
+  const sessionId = str(d['sessionId']) || fallbackId
+  const span = sessionId.slice(0, 12)
+  const turns: ParsedTurn[] = []
+  let turn: ParsedTurn | null = null
+  let lastMs = 0
+  const blocks = (m: Record<string, unknown>) => (Array.isArray(m['content']) ? m['content'] as Array<Record<string, unknown>> : [])
+    .filter(b => b && typeof b === 'object')
+
+  messages.forEach((raw, i) => {
+    if (!raw || typeof raw !== 'object') return
+    const m = raw as Record<string, unknown>
+    const role = str(m['role'])
+    const at = ms(m['ts']) || lastMs
+    lastMs = at || lastMs
+    const iso = at ? new Date(at).toISOString() : ''
+    if (role === 'user') {
+      const text = blocks(m).filter(b => b['type'] === 'text').map(b => str(b['text'])).join('').trim()
+      if (!text) return
+      turn = newTurn(`msg:${str(m['id']) || i}`, at, text)
+      turns.push(turn)
+      turn.timeline.push({ type: 'user_input', spanId: `log-u-clinecli-${span}-${i}`, label: 'User', durationMs: 0, isError: false, timestamp: iso, responseText: text })
+      return
+    }
+    if (role !== 'assistant' || !turn) return
+    const t: ParsedTurn = turn
+    if (!t.startMs && at) t.startMs = at
+    if (at > t.endMs) t.endMs = at
+    const info = m['modelInfo'] as Record<string, unknown> | undefined
+    const own = str(info?.['id']).trim()
+    const model = own && own.toLowerCase() !== 'unknown' ? own : ''
+    addModel(t, model)
+    for (const b of blocks(m)) {
+      if (b['type'] !== 'tool_use') continue
+      const name = str(b['name'])
+      if (!name) continue
+      countTool(t, name)
+      t.timeline.push({ type: 'tool', spanId: `log-t-clinecli-${span}-${i}-${str(b['id']).slice(0, 12)}`, label: name, durationMs: 0, isError: false, timestamp: iso, toolInput: JSON.stringify(b['input'] ?? {}).slice(0, 4000) })
+    }
+    const metrics = m['metrics'] as Record<string, unknown> | undefined
+    if (!metrics || (forkedAtMs > 0 && at > 0 && at <= forkedAtMs)) return
+    const whole = num(metrics['inputTokens'])
+    const cacheRead = num(metrics['cacheReadTokens'])
+    const cacheCreate = num(metrics['cacheWriteTokens'])
+    const output = num(metrics['outputTokens'])
+    if (whole + cacheRead + cacheCreate + output === 0) return
+    // A prompt can't be smaller than its cached part: then the input count left the cache out.
+    const prompt = Math.max(whole, cacheRead + cacheCreate)
+    t.input += prompt - cacheRead - cacheCreate
+    t.cacheRead += cacheRead
+    t.cacheCreate += cacheCreate
+    t.output += output
+    t.peakContext = Math.max(t.peakContext, prompt)
+    t.llmCalls++
+    t.timeline.push({
+      type: 'llm', spanId: `log-r-clinecli-${span}-${i}`, label: 'Response', durationMs: 0, isError: false, timestamp: iso,
+      ...(model ? { model } : {}), inputTokens: prompt, outputTokens: output,
+      ...(cacheRead ? { cacheReadTokens: cacheRead } : {}), ...(cacheCreate ? { cacheCreateTokens: cacheCreate } : {}),
+    })
+  })
+  // A session forked before its first prompt of its own has turns that are all copied history.
+  const own = forkedAtMs > 0 ? turns.filter(t => t.llmCalls > 0 || t.startMs > forkedAtMs) : turns
+  const end = ms(d['updated_at'])
+  const last = own[own.length - 1]
+  if (last && end > last.endMs) last.endMs = end
+  return { sessionId, turns: own }
 }

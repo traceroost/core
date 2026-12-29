@@ -1,6 +1,11 @@
 /**
  * Gemini CLI's saved sessions, best effort: `~/.gemini/tmp/<project hash>/chats/session-*.json`,
- * written by its chat recording service (one JSON document per session, rewritten as it grows).
+ * written by its chat recording service (one JSON document per session, rewritten as it grows),
+ * and, from the versions that append instead, `session-*.jsonl` (and a subagent's
+ * `chats/<parent session id>/<session id>.jsonl`): a first line with the session's metadata, then
+ * one line per message written, a message written again (its tokens or tool results arriving)
+ * repeating its `id`, `{ $set }` lines updating the metadata, and `{ $rewindTo }` / `{ $patch }`
+ * lines editing the conversation (geminiSessionFromJsonl).
  *
  *   { sessionId, projectHash, startTime, lastUpdated,
  *     messages: [ { id, timestamp, type: 'user' | 'gemini' | 'info' | 'error' | 'warning',
@@ -8,8 +13,11 @@
  *                   tokens?: { input, output, cached, thoughts, tool, total },
  *                   toolCalls?: [ { id, name, args, status, result?, timestamp } ] } ] }
  *
- * One trace per `user` message. Gemini's `input` count includes the cached part, so non-cached
- * input is input − cached; thinking is billed as output. The file has no working directory: it is
+ * One trace per `user` message. Gemini's `input` count (promptTokenCount) includes the cached
+ * part, so non-cached input is input − cached; `tool` (toolUsePromptTokenCount, the tool results
+ * sent back to the model) is input too, counted apart from it; thinking is billed as output. Each
+ * `gemini` message is one model call with its own model (Gemini CLI routes between Pro and Flash),
+ * so each becomes a timeline entry priced on its own. The file has no working directory: it is
  * the project hash (SHA-256 of the project root), matched against the folders above the absolute
  * paths the agent's tools touched (geminiWorkspace).
  *
@@ -78,10 +86,11 @@ export function parseGeminiSession(data: Record<string, unknown>, fallbackId: st
     addModel(t, str(m['model']))
     const tokens = (m['tokens'] ?? {}) as Record<string, unknown>
     const cached = num(tokens['cached'])
-    const input = num(tokens['input'])
+    const input = num(tokens['input']) + num(tokens['tool'])
+    const output = num(tokens['output']) + num(tokens['thoughts'])
     t.input += Math.max(0, input - cached)
     t.cacheRead += cached
-    t.output += num(tokens['output']) + num(tokens['thoughts'])
+    t.output += output
     t.peakContext = Math.max(t.peakContext, input)
     t.llmCalls++
     const calls = Array.isArray(m['toolCalls']) ? m['toolCalls'] as Array<Record<string, unknown>> : []
@@ -106,8 +115,14 @@ export function parseGeminiSession(data: Record<string, unknown>, fallbackId: st
         toolInput: JSON.stringify(args).slice(0, 4000),
       })
     }
-    if (text.trim()) {
-      t.timeline.push({ type: 'llm', spanId: `log-a-gem-${span}-${i}`, label: 'Response', durationMs: 0, isError: false, timestamp: at ? new Date(at).toISOString() : '', responseText: text })
+    if (text.trim() || input + output > 0) {
+      const model = str(m['model'])
+      t.timeline.push({
+        type: 'llm', spanId: `log-a-gem-${span}-${i}`, label: 'Response', durationMs: 0, isError: false,
+        timestamp: at ? new Date(at).toISOString() : '', ...(text.trim() ? { responseText: text } : {}),
+        ...(model ? { model } : {}),
+        ...(input + output > 0 ? { inputTokens: input, outputTokens: output, ...(cached ? { cacheReadTokens: cached } : {}) } : {}),
+      })
     }
   })
 
@@ -115,6 +130,44 @@ export function parseGeminiSession(data: Record<string, unknown>, fallbackId: st
   const last = turns[turns.length - 1]
   if (last && end > last.endMs) last.endMs = end
   return { sessionId, projectHash: str(data['projectHash']), turns, paths }
+}
+
+/** A JSONL session (see the top of this file) as the JSON document the older versions write: the
+ *  metadata with every `$set` applied, and every message once, in the order first written, as last
+ *  written. Rewound and removed messages stay: their model calls were made and billed. */
+export function geminiSessionFromJsonl(text: string): Record<string, unknown> | null {
+  let meta: Record<string, unknown> | null = null
+  const byId = new Map<string, Record<string, unknown>>()
+  const order: Array<string | Record<string, unknown>> = []
+  const add = (m: Record<string, unknown>) => {
+    const id = str(m['id'])
+    if (!id) { order.push(m); return }
+    if (!byId.has(id)) order.push(id)
+    byId.set(id, m)
+  }
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue
+    let r: unknown
+    try { r = JSON.parse(line) } catch { continue }
+    if (!r || typeof r !== 'object' || Array.isArray(r)) continue
+    const rec = r as Record<string, unknown>
+    if ('$rewindTo' in rec || '$patch' in rec) continue
+    if (rec['$set'] && typeof rec['$set'] === 'object') {
+      const set = rec['$set'] as Record<string, unknown>
+      if (Array.isArray(set['messages'])) for (const m of set['messages']) if (m && typeof m === 'object') add(m as Record<string, unknown>)
+      const { messages: _m, ...rest } = set
+      meta = { ...(meta ?? {}), ...rest }
+      continue
+    }
+    if (typeof rec['id'] === 'string' && typeof rec['type'] === 'string') { add(rec); continue }
+    if (typeof rec['sessionId'] === 'string') {
+      const { messages, ...rest } = rec
+      meta = { ...(meta ?? {}), ...rest }
+      if (Array.isArray(messages)) for (const m of messages) if (m && typeof m === 'object') add(m as Record<string, unknown>)
+    }
+  }
+  if (!meta && order.length === 0) return null
+  return { ...(meta ?? {}), messages: order.map(o => (typeof o === 'string' ? byId.get(o) : o)) }
 }
 
 export const geminiProjectHash = (root: string): string => crypto.createHash('sha256').update(root).digest('hex')

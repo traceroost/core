@@ -72,8 +72,8 @@ import { traceKey, derivedTraceKey, sourceRankOf, SOURCE_RANK_FULL_TRANSCRIPT, S
 import { observeAntigravity, observeOpenCodeDb, observeRecords, type FileObservation } from './adapters/classify'
 import { decodeExecutor, decodeGeneration, executorModelFor, resolveModel, type AntigravityExecutor, type AntigravityUsage } from './adapters/antigravity/proto'
 import { ANTIGRAVITY_STEP_USER_INPUT } from './adapters/antigravity/known'
-import { parseGeminiSession, geminiWorkspace } from './agentLogs/geminiCli'
-import { parseClineTask, clineModels } from './agentLogs/cline'
+import { parseGeminiSession, geminiSessionFromJsonl, geminiWorkspace } from './agentLogs/geminiCli'
+import { parseClineTask, parseClineSession, clineModels } from './agentLogs/cline'
 import type { ParsedTurn } from './agentLogs/turn'
 import { readOpenCodeDb, type OpenCodeCall, type OpenCodeMessage, type OpenCodeSession } from './openCodeDb'
 
@@ -222,7 +222,7 @@ function geminiTmpDirs(): string[] {
   return [path.join(homeDir(), '.gemini', 'tmp')].filter(isDir)
 }
 
-/** Every `<tmp>/<project hash>/chats/session-*.json`. */
+/** Every `<tmp>/<project hash>/chats/session-*.json` and `.jsonl`, and every subagent session under `chats/<parent id>/`. */
 function collectGeminiSessionFiles(): string[] {
   const out: string[] = []
   for (const tmp of geminiTmpDirs()) {
@@ -232,7 +232,18 @@ function collectGeminiSessionFiles(): string[] {
       const chats = path.join(tmp, p, 'chats')
       let names: string[]
       try { names = fs.readdirSync(chats) } catch { continue }
-      for (const n of names) if (n.startsWith('session-') && n.endsWith('.json')) out.push(path.join(chats, n))
+      for (const n of names) {
+        const full = path.join(chats, n)
+        // A session written as JSON and later resumed is copied whole into a .jsonl beside it, which
+        // carries on from there: the .jsonl is the session.
+        if (n.startsWith('session-') && (n.endsWith('.jsonl') || (n.endsWith('.json') && !names.includes(`${n}l`)))) out.push(full)
+        // A subagent's session: chats/<parent session id>/<session id>.jsonl.
+        else if (!n.includes('.')) {
+          let sub: string[]
+          try { sub = fs.readdirSync(full) } catch { continue }
+          for (const f of sub) if (f.endsWith('.jsonl')) out.push(path.join(full, f))
+        }
+      }
     }
   }
   return out
@@ -257,6 +268,22 @@ function collectClineTaskFiles(): string[] {
       const f = path.join(dir, id, 'ui_messages.json')
       if (fs.existsSync(f)) out.push(f)
     }
+  }
+  return out
+}
+
+/** Every Cline CLI session transcript, `~/.cline/data/sessions/<session id>/*.messages.json`,
+ *  except a session also kept as an extension task in `skipIds` (src/agentLogs/cline.ts). */
+function collectClineSessionFiles(skipIds: ReadonlySet<string>): string[] {
+  const root = path.join(homeDir(), '.cline', 'data', 'sessions')
+  const out: string[] = []
+  let ids: string[]
+  try { ids = fs.readdirSync(root) } catch { return out }
+  for (const id of ids) {
+    if (skipIds.has(id)) continue
+    let names: string[]
+    try { names = fs.readdirSync(path.join(root, id)) } catch { continue }
+    for (const n of names) if (n.endsWith('.messages.json')) out.push(path.join(root, id, n))
   }
   return out
 }
@@ -742,7 +769,9 @@ export class LogReader {
     for (const filePath of collectGeminiSessionFiles()) {
       try { entries.push({ filePath, mtimeMs: fs.statSync(filePath).mtimeMs, agentKey: 'gemini' }) } catch { /* skip */ }
     }
-    for (const filePath of collectClineTaskFiles()) {
+    const clineTasks = collectClineTaskFiles()
+    const clineTaskIds = new Set(clineTasks.map(f => path.basename(path.dirname(f))))
+    for (const filePath of [...clineTasks, ...collectClineSessionFiles(clineTaskIds)]) {
       try { entries.push({ filePath, mtimeMs: fs.statSync(filePath).mtimeMs, agentKey: 'cline' }) } catch { /* skip */ }
     }
 
@@ -782,7 +811,7 @@ export class LogReader {
         return c ? this._processAntigravity(c) : []
       }
       case 'gemini':              return this._processFileMulti(filePath, () => this._parseGeminiFile(filePath))
-      case 'cline':               return this._processFileMulti(filePath, () => this._parseClineFile(filePath))
+      case 'cline':               return this._processFileMulti(filePath, () => filePath.endsWith('.messages.json') ? this._parseClineSessionFile(filePath) : this._parseClineFile(filePath))
       default:                    return []
     }
   }
@@ -800,6 +829,7 @@ export class LogReader {
       ...antigravityCliRoots(),
       ...geminiTmpDirs(),
       ...clineTaskDirs(),
+      ...[path.join(homeDir(), '.cline', 'data', 'sessions')].filter(isDir),
     ]
   }
 
@@ -1473,6 +1503,9 @@ export class LogReader {
       toolCounts: Record<string, number>; filesChanged: Set<string>
       /** From session.usage_record (1.0.107+). */
       usage: { input: number; output: number; cacheRead: number; cacheCreate: number; calls: number }
+      /** One timeline entry per usage record, so each call is priced at its own model's rates (Auto
+       *  mode can pick a different model for each). */
+      callEntries: TimelineEntry[]
       /** What the session.shutdown rollups add over the previous one, for a shutdown written
        *  during this turn (see copilotShutdownDelta). */
       shutdown: { input: number; output: number; cacheRead: number; cacheCreate: number; seen: boolean }
@@ -1482,7 +1515,7 @@ export class LogReader {
     const turns: Turn[] = []
     const newTurn = (opening: string): Turn => ({
       opening, first: '', last: '', model: '', userRequest: '', totalOutput: 0, turns: 0, totalToolCalls: 0, toolCounts: {}, filesChanged: new Set(),
-      usage: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, calls: 0 },
+      usage: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, calls: 0 }, callEntries: [],
       shutdown: { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, seen: false },
       capture: new CaptureTracker(),
     })
@@ -1494,6 +1527,7 @@ export class LogReader {
     let legOutput = 0
     // A successful compaction resets the counts the next shutdown reports, whatever their size.
     let compactedSinceShutdown = false
+    let usageRecords = 0
 
     for (const line of lines) {
       let event: Record<string, unknown>
@@ -1544,6 +1578,15 @@ export class LogReader {
           cur.usage.cacheCreate += usage['cacheWriteTokens'] ?? 0
           cur.usage.calls++
           if (typeof raw?.['model'] === 'string' && raw['model']) cur.model = raw['model']
+          const callModel = cur.model || sessionModel
+          cur.callEntries.push({
+            type: 'llm', spanId: `copilot-${sessionId}-${typeof event['id'] === 'string' && event['id'] ? event['id'] : `call-${++usageRecords}`}`,
+            label: `Call ${cur.usage.calls}`, ...(callModel ? { model: callModel } : {}),
+            // inputTokens counts the whole prompt, cache reads and writes included, as stored.
+            inputTokens: usage['inputTokens'] ?? 0, outputTokens: usage['outputTokens'] ?? 0,
+            cacheReadTokens: usage['cacheReadTokens'] || undefined, cacheCreateTokens: usage['cacheWriteTokens'] || undefined,
+            durationMs: 0, isError: false, timestamp: ts ?? '',
+          })
         }
       }
 
@@ -1644,7 +1687,7 @@ export class LogReader {
         filesWritten: new Set(),
         filesSearched: new Set(),
         userRequest: turn.userRequest.slice(0, 500),
-        timeline: [],
+        timeline: turn.callEntries,
         initiator: 'user',
       }, workspace)
       card.conversationId = sessionId
@@ -2261,7 +2304,7 @@ export class LogReader {
   }
 
   /** Reads and parses a JSON file, updating file state. Returns null if unchanged or on error. */
-  private _readJsonFile(filePath: string): Record<string, unknown> | null {
+  private _readJsonFile(filePath: string, parse: (content: string) => Record<string, unknown> | null = c => JSON.parse(c) as Record<string, unknown>): Record<string, unknown> | null {
     try {
       const stat = fs.statSync(filePath)
       const prev = this.fileState.get(filePath)
@@ -2269,7 +2312,8 @@ export class LogReader {
       if (this._tooLarge(filePath, stat.size, stat.mtimeMs)) return null
       const content = fs.readFileSync(filePath, 'utf-8')
       this.fileState.set(filePath, { bytesRead: stat.size, mtimeMs: stat.mtimeMs })
-      const parsed = JSON.parse(content) as Record<string, unknown>
+      const parsed = parse(content)
+      if (!parsed) return null
       this.lastRead = filePath
       this.lastReadMtimeMs = stat.mtimeMs
       return parsed
@@ -2426,17 +2470,21 @@ export class LogReader {
 
   private _scanCline(): LogSessionResult[] {
     const results: LogSessionResult[] = []
-    for (const filePath of collectClineTaskFiles()) results.push(...this._processFileMulti(filePath, () => this._parseClineFile(filePath)))
+    const taskFiles = collectClineTaskFiles()
+    for (const filePath of taskFiles) results.push(...this._processFileMulti(filePath, () => this._parseClineFile(filePath)))
+    // A session also kept as an extension task (same id) is read from the task.
+    const taskIds = new Set(taskFiles.map(f => path.basename(path.dirname(f))))
+    for (const filePath of collectClineSessionFiles(taskIds)) results.push(...this._processFileMulti(filePath, () => this._parseClineSessionFile(filePath)))
     return results
   }
 
   /** One Gemini CLI session file, one result per prompt (src/agentLogs/geminiCli.ts). */
   private _parseGeminiFile(filePath: string): LogSessionResult[] {
-    const data = this._readJsonFile(filePath)
+    const data = filePath.endsWith('.jsonl') ? this._readJsonFile(filePath, geminiSessionFromJsonl) : this._readJsonFile(filePath)
     if (!data) return []
     const messages = Array.isArray(data['messages']) ? data['messages'] as unknown[] : []
     this._observe(filePath, 'gemini', () => messages)
-    const parsed = parseGeminiSession(data, path.basename(filePath, '.json'))
+    const parsed = parseGeminiSession(data, path.basename(filePath).replace(/\.jsonl?$/, ''))
     if (!parsed) return []
     const workspace = geminiWorkspace(parsed.projectHash, parsed.paths)
     return parsed.turns.map(t => ({ workspace, card: turnCard('gemini', parsed.sessionId, t, workspace, 'gemini-cli') }))
@@ -2455,6 +2503,27 @@ export class LogReader {
     const parsed = parseClineTask(messages, taskId, clineModels(metadata))
     if (!parsed) return []
     return parsed.turns.map(t => ({ workspace: parsed.workspace, card: turnCard('cline', taskId, t, parsed.workspace, 'cline') }))
+  }
+
+  /** One Cline CLI session transcript (the session's own or a subagent's), one result per prompt
+   *  (parseClineSession). The working directory and any fork point come from the session's
+   *  `<session id>.json` beside it. */
+  private _parseClineSessionFile(filePath: string): LogSessionResult[] {
+    const data = this._readJsonFile(filePath)
+    if (!data) return []
+    const messages = Array.isArray(data['messages']) ? data['messages'] as unknown[] : []
+    this._observe(filePath, 'cline', () => messages)
+    const dir = path.dirname(filePath)
+    let manifest: Record<string, unknown> = {}
+    try { manifest = JSON.parse(fs.readFileSync(path.join(dir, `${path.basename(dir)}.json`), 'utf-8')) as Record<string, unknown> } catch { /* none */ }
+    const fork = ((manifest['metadata'] as Record<string, unknown> | undefined)?.['fork'] ?? {}) as Record<string, unknown>
+    const forkedAt = typeof fork['forkedAt'] === 'string' ? Date.parse(fork['forkedAt']) : NaN
+    // The fork point belongs to the session it names; a subagent's transcript beside it is its own.
+    const own = path.basename(filePath) === `${path.basename(dir)}.messages.json`
+    const parsed = parseClineSession(data, path.basename(filePath, '.messages.json'), own && Number.isFinite(forkedAt) ? forkedAt : 0)
+    if (!parsed) return []
+    const workspace = typeof manifest['cwd'] === 'string' ? manifest['cwd'] : ''
+    return parsed.turns.map(t => ({ workspace, card: turnCard('cline', parsed.sessionId, t, workspace, 'cline') }))
   }
 
   // ── Antigravity CLI (agy) ─────────────────────────────────────────────────────
