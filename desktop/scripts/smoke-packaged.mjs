@@ -222,6 +222,7 @@ try {
   check(released === true, 'data dir lock released')
   check(!pidAlive(collectorPid), `collector (pid ${collectorPid}) is gone`)
   const finalLog = readText(logPath) ?? ''
+  for (const line of finalLog.split('\n').filter(l => /Launch at Login|keep collecting|received SIGTERM|window/.test(l))) console.log(`smoke: log: ${line.trim()}`)
   check(/quitting: stopping and flushing the collector first/.test(finalLog), 'quit went through the owned-collector flush path')
   check(!/killing it/.test(finalLog), 'the collector did not need to be force-killed')
   check(/asking the collector \(pid \d+\) to shut down \(owner channel\)/.test(finalLog), 'the stop request went over the owner channel')
