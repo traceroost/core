@@ -96,6 +96,22 @@ export function isClaudeTranscriptPath(filePath: string, roots: string[] = claud
 /** The Claude projects roots that exist on this machine. */
 export function claudeProjectsRoots(): string[] { return claudeProjectsDirs() }
 
+/** The session ids of the Claude Code transcripts read (`<projects>/<project>/<session id>.jsonl`):
+ *  OpenCode's claude-agent rows that name one are left to it (openCodeDb.ts). */
+function claudeTranscriptIds(): Set<string> {
+  const ids = new Set<string>()
+  for (const dir of claudeProjectsDirs()) {
+    let projects: string[]
+    try { projects = fs.readdirSync(dir) } catch { continue }
+    for (const p of projects) {
+      let names: string[]
+      try { names = fs.readdirSync(path.join(dir, p)) } catch { continue }
+      for (const n of names) if (n.endsWith('.jsonl')) ids.add(n.slice(0, -'.jsonl'.length))
+    }
+  }
+  return ids
+}
+
 function claudeProjectsDirs(): string[] {
   // Env override: comma-separated list of Claude config dirs (each must have a projects/ sub-dir).
   const envVal = process.env['CLAUDE_CONFIG_DIR']
@@ -2076,7 +2092,7 @@ export class LogReader {
     try {
       // One reading per session (openCodeDb.ts), so a child's parent is found whichever schema
       // each is in.
-      const results = this._openCodeCards(readOpenCodeDb(db))
+      const results = this._openCodeCards(readOpenCodeDb(db, claudeTranscriptIds()))
       return this._onlyChanged(dbPath, results)
     } finally {
       db.close()

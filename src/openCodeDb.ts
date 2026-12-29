@@ -12,6 +12,17 @@
  *     turn counted a turn the two schemas split differently twice. The copy keeps only a message's
  *     last-step tokens, as v1 itself recorded them.
  *
+ * A v2 fork (`session_v2.fork_session_id`, `fork_boundary` { type: 'before' | 'through', messageID })
+ * starts with copies of the parent's rows up to the boundary, under new ids but the same `seq`, and
+ * its own counters start at zero. The copies are the parent's history, already read in the parent:
+ * a fork's rows at or below the last copied `seq` are left out (when the parent's rows are gone, the
+ * copies are the rows created before the fork itself).
+ *
+ * The Claude Agent provider (`model.providerID` 'claude-agent') runs Claude Code, which keeps its
+ * own transcript of the same calls. Its content parts name that Claude Code session
+ * (`native.sessionID`); with `claudeSessions` given, a row linked to one of them keeps its text and
+ * tools but no calls, so the usage counts once, from the Claude Code transcript.
+ *
  * Token conventions. v2 (and v1 from OpenCode's 2026-04 fix) stores input without the cache and
  * output without reasoning, so reasoning is added to output. Older v1 records stored output with
  * the reasoning already in it; their `tokens.total` (the provider's total) then equals input plus
@@ -80,6 +91,8 @@ export interface OpenCodeSession {
   totals: { input: number; output: number; cacheRead: number; cacheWrite: number }
   messages: OpenCodeMessage[]
   schema: 'v1' | 'v2'
+  /** v2: the session this one was forked from, and where. */
+  fork?: { sessionId: string; type: 'before' | 'through'; messageId: string }
 }
 
 const num = (v: unknown): number => {
@@ -136,8 +149,9 @@ function readSessionRows(db: OpenCodeSqlExec, table: 'session' | 'session_v2', s
            ${col('time_created', '0')} AS time_created,
            ${cols.has('model') ? "json_extract(model, '$.id')" : 'NULL'} AS model_id,
            ${col('tokens_input', '0')} AS ti, ${col('tokens_output', '0')} AS tout, ${col('tokens_reasoning', '0')} AS tr,
-           ${col('tokens_cache_read', '0')} AS tcr, ${col('tokens_cache_write', '0')} AS tcw
-    FROM ${table}`).map(r => ({
+           ${col('tokens_cache_read', '0')} AS tcr, ${col('tokens_cache_write', '0')} AS tcw,
+           ${col('fork_session_id')} AS fork_session_id, ${col('fork_boundary')} AS fork_boundary
+    FROM ${table}`).map((r): OpenCodeSession => ({
     id: str(r['id']),
     parentId: str(r['parent_id']),
     directory: str(r['directory']),
@@ -147,7 +161,41 @@ function readSessionRows(db: OpenCodeSqlExec, table: 'session' | 'session_v2', s
     totals: { input: num(r['ti']), output: num(r['tout']) + num(r['tr']), cacheRead: num(r['tcr']), cacheWrite: num(r['tcw']) },
     messages: [],
     schema,
+    ...forkOf(r),
   })).filter(s => s.id)
+}
+
+function forkOf(r: Record<string, unknown>): { fork?: OpenCodeSession['fork'] } {
+  const sessionId = str(r['fork_session_id'])
+  const boundary = parseJson(r['fork_boundary'])
+  const type = str(boundary?.['type'])
+  const messageId = str(boundary?.['messageID'])
+  return sessionId && messageId && (type === 'before' || type === 'through') ? { fork: { sessionId, type, messageId } } : {}
+}
+
+/** The last `seq` each forked session copied from its parent (see the module comment). */
+function copiedThrough(db: OpenCodeSqlExec, sessions: Map<string, OpenCodeSession>): Map<string, number> {
+  const out = new Map<string, number>()
+  const forks = [...sessions.values()].filter(s => s.fork)
+  if (forks.length === 0) return out
+  const parents = sqlList([...new Set(forks.map(s => s.fork!.sessionId))])
+  const seqs = new Map<string, Array<{ id: string; seq: number }>>()
+  try {
+    for (const r of rows(db, `SELECT session_id, id, seq FROM session_message WHERE session_id IN (${parents}) ORDER BY seq`)) {
+      const list = seqs.get(str(r['session_id'])) ?? []
+      list.push({ id: str(r['id']), seq: Number(r['seq']) })
+      seqs.set(str(r['session_id']), list)
+    }
+  } catch { return out }
+  for (const s of forks) {
+    const f = s.fork!
+    const list = seqs.get(f.sessionId) ?? []
+    const at = list.find(x => x.id === f.messageId)
+    if (!at) continue
+    const copied = f.type === 'through' ? at.seq : list.filter(x => x.seq < at.seq).pop()?.seq
+    if (copied !== undefined && Number.isFinite(copied)) out.set(s.id, copied)
+  }
+  return out
 }
 
 function readV1Messages(db: OpenCodeSqlExec, sessions: Map<string, OpenCodeSession>): void {
@@ -233,16 +281,31 @@ function readV1Messages(db: OpenCodeSqlExec, sessions: Map<string, OpenCodeSessi
  *  a copied record) ends it. */
 const CONTINUES_TURN = new Set(['tool-calls', 'tool_calls'])
 
-function readV2Messages(db: OpenCodeSqlExec, sessions: Map<string, OpenCodeSession>): void {
+/** The Claude Code session a claude-agent content part names (see the module comment). */
+function claudeSessionOf(part: unknown): string {
+  const native = obj(obj(part)?.['native'])
+  return str(native?.['sessionID']) || str(obj(native?.['claude-agent'])?.['sessionID'])
+}
+
+function readV2Messages(db: OpenCodeSqlExec, sessions: Map<string, OpenCodeSession>, claudeSessions?: ReadonlySet<string>): void {
   if (sessions.size === 0 || !tableColumns(db, 'session_message').has('data')) return
   const inList = sqlList([...sessions.keys()])
   const byId = new Map<string, OpenCodeMessage>()
   const lastOf = new Map<string, OpenCodeMessage>()
+  const copied = copiedThrough(db, sessions)
+  // claude-agent rows whose link to Claude Code is only in session_part (newer OpenCode).
+  const unlinked = new Set<OpenCodeMessage>()
+  const hasSeq = tableColumns(db, 'session_message').has('seq')
   for (const r of rows(db, `
-      SELECT session_id, id, type, time_created AS row_created, data
-      FROM session_message WHERE session_id IN (${inList}) ORDER BY session_id, seq`)) {
+      SELECT session_id, id, type, time_created AS row_created, ${hasSeq ? 'seq' : 'NULL'} AS seq, data
+      FROM session_message WHERE session_id IN (${inList}) ORDER BY session_id, ${hasSeq ? 'seq' : 'rowid'}`)) {
     const s = sessions.get(str(r['session_id']))
     if (!s) continue
+    // A fork's copy of its parent's history (see the module comment).
+    if (s.fork) {
+      const through = copied.get(s.id)
+      if (through !== undefined ? Number(r['seq']) <= through : num(r['row_created']) > 0 && num(r['row_created']) < s.timeCreated) continue
+    }
     const type = str(r['type'])
     const data = parseJson(r['data']) ?? {}
     const time = obj(data['time'])
@@ -277,6 +340,12 @@ function readV2Messages(db: OpenCodeSqlExec, sessions: Map<string, OpenCodeSessi
       m.calls.push({ id, ts: created, endTs: completed, model, input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite, ...(type === 'compaction' ? { label: 'Compaction' } : {}) })
     }
     if (type === 'assistant' && Array.isArray(data['content'])) for (const c of data['content']) addV2Tool(m, c, created)
+    if (claudeSessions && str(obj(data['model'])?.['providerID']) === 'claude-agent' && m.calls.length > 0) {
+      const content = Array.isArray(data['content']) ? data['content'] as unknown[] : []
+      const linked = content.map(claudeSessionOf).find(Boolean)
+      if (linked) { if (claudeSessions.has(linked)) m.calls = [] }
+      else unlinked.add(m)
+    }
     s.messages.push(m)
     byId.set(id, m)
     lastOf.set(s.id, m)
@@ -285,7 +354,16 @@ function readV2Messages(db: OpenCodeSqlExec, sessions: Map<string, OpenCodeSessi
   try {
     for (const r of rows(db, `SELECT message_id, data FROM session_part WHERE session_id IN (${inList}) ORDER BY message_id, ordinal`)) {
       const m = byId.get(str(r['message_id']))
-      if (m) addV2Tool(m, parseJson(r['data']), m.created)
+      if (!m) continue
+      const part = parseJson(r['data'])
+      addV2Tool(m, part, m.created)
+      if (unlinked.has(m)) {
+        const linked = claudeSessionOf(part)
+        if (linked) {
+          unlinked.delete(m)
+          if (claudeSessions?.has(linked)) m.calls = []
+        }
+      }
     }
   } catch { /* table unreadable */ }
 }
@@ -309,14 +387,15 @@ function addV2Tool(m: OpenCodeMessage, raw: unknown, fallbackTs: number): void {
 }
 
 /** Every session in the database, each read from one schema: v2 for a session that is there (new,
- *  or copied over), v1 for one that is only there. */
-export function readOpenCodeDb(db: OpenCodeSqlExec): OpenCodeSession[] {
+ *  or copied over), v1 for one that is only there. `claudeSessions`: the ids of the Claude Code
+ *  transcripts read elsewhere, whose claude-agent rows here carry no calls (see the module comment). */
+export function readOpenCodeDb(db: OpenCodeSqlExec, claudeSessions?: ReadonlySet<string>): OpenCodeSession[] {
   // Throws for a file that isn't a readable database, so the caller leaves it to be retried
   // (the table probes below treat any failure as an absent table).
   db.exec('SELECT count(*) FROM sqlite_master')
   const v2 = new Map(readSessionRows(db, 'session_v2', 'v2').map(s => [s.id, s]))
   const v1 = new Map(readSessionRows(db, 'session', 'v1').filter(s => !v2.has(s.id)).map(s => [s.id, s]))
   readV1Messages(db, v1)
-  readV2Messages(db, v2)
+  readV2Messages(db, v2, claudeSessions)
   return [...v2.values(), ...v1.values()]
 }
