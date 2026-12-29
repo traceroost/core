@@ -1,5 +1,5 @@
 import { useEffect } from 'preact/hooks'
-import { PRICING_LAST_UPDATED, RATES, PRICING_SECTIONS, normalizeCostKey, type ModelRates } from '../pricing'
+import { PRICING_LAST_UPDATED, RATES, PRICING_SECTIONS, normalizeCostKey, cacheWriteRateOf, type ModelRates } from '../pricing'
 import { orgStatus, requestOrgStatus, displayOrgName, type CloudRate } from '../orgPanel'
 
 // Table styling matches the established convention duplicated per-component across
@@ -70,7 +70,7 @@ function RatesTable({ modelKeys }: { modelKeys: string[] }) {
                 </td>
                 <td style={tdNum}>{fmtRate(shown.inputPerMTok)}</td>
                 <td style={tdNum}>{fmtRate(shown.cacheReadPerMTok)}</td>
-                <td style={tdNum}>{fmtRate(shown.cacheWritePerMTok)}</td>
+                <td style={tdNum}>{fmtRate(cacheWriteRateOf(shown))}</td>
                 <td style={tdNum}>{fmtRate(shown.outputPerMTok)}</td>
                 <td style={tdNum}>
                   {remote
