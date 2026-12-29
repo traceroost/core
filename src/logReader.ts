@@ -1,4 +1,4 @@
-import { claudeUsageRows } from './claudeUsageLines'
+import { claudeUsageRows, claudeMainThreadUsage, claudeBilledModel, claudeAdvisorCalls } from './claudeUsageLines'
 /**
  * Reads local session logs for Claude Code, Codex, Copilot CLI, Copilot Chat (VS Code sidebar),
  * and Cursor CLI, and synthesises SessionSummaryCard records.
@@ -863,6 +863,7 @@ export class LogReader {
     // the whole file so every turn knows what was listed by then (claudeSkills.ts).
     const listing = listingTimeline(parsed)
     const writesStopReason = claudeWritesStopReason(parsed)
+    const mainThread = claudeMainThreadUsage(parsed)
 
     const results: LogSessionResult[] = []
     for (let t = 0; t < turns.length; t++) {
@@ -872,7 +873,7 @@ export class LogReader {
       const result = this._parseClaudeTurn(
         turn.indices.map(i => lines[i]), turn.indices.map(i => parsed[i]), key,
         (parsed[turn.opening] as Record<string, unknown>)['timestamp'] as string | undefined, subagents,
-        writesStopReason,
+        writesStopReason, mainThread,
       )
       if (!result) continue
       const card = result.card
@@ -898,6 +899,7 @@ export class LogReader {
     openingTimestamp: string | undefined,
     subagents: ClaudeSubagent[] = [],
     writesStopReason = false,
+    mainThread?: ReadonlySet<string>,
   ): LogSessionResult | null {
     let workspace = ''
     let claudeSessionId = ''
@@ -1017,7 +1019,8 @@ export class LogReader {
         type: hasToolCall ? 'tool' : 'llm',
         spanId: spanIdFor('a', entry),
         label: subagent ? `Subagent: ${label}` : label,
-        model: lineModel || undefined,
+        // A fast-mode call is billed at its model's fast rate (claudeBilledModel), call by call.
+        model: (msgTotalInput || msgOutput ? claudeBilledModel(lineModel, rawUsage) : lineModel) || undefined,
         inputTokens: msgTotalInput || undefined,
         outputTokens: msgOutput || undefined,
         cacheReadTokens: msgCacheRead || undefined,
@@ -1032,9 +1035,38 @@ export class LogReader {
         editDetails: msgEditDetails.length > 0 ? msgEditDetails : undefined,
       })
       idx++
+      // An advisor the response consulted is a model call of its own, at the advisor's model, on
+      // top of the response's own usage (claudeAdvisorCalls).
+      if (usage && billable && !synthetic) {
+        for (const adv of claudeAdvisorCalls(rawUsage)) {
+          const advInput = adv.input + adv.cacheRead + adv.cacheCreate
+          totalInput += adv.input
+          totalCacheRead += adv.cacheRead
+          totalCacheCreate += adv.cacheCreate
+          totalCacheCreate1h += adv.cacheCreate1h
+          totalOutput += adv.output
+          turns++
+          modelTokens.set(adv.model, (modelTokens.get(adv.model) ?? 0) + advInput + adv.output)
+          timeline.push({
+            type: 'llm',
+            spanId: `${spanIdFor('a', entry)}-advisor-${idx}`,
+            label: subagent ? 'Subagent: Advisor' : 'Advisor',
+            model: adv.model,
+            inputTokens: advInput || undefined,
+            outputTokens: adv.output || undefined,
+            cacheReadTokens: adv.cacheRead || undefined,
+            cacheCreateTokens: adv.cacheCreate || undefined,
+            cacheCreate1hTokens: adv.cacheCreate1h || undefined,
+            durationMs: 0,
+            isError: false,
+            timestamp: ts ?? '',
+          })
+          idx++
+        }
+      }
     }
 
-    const usageLines = claudeUsageRows(parsed)
+    const usageLines = claudeUsageRows(parsed, mainThread ?? claudeMainThreadUsage(parsed))
     for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
       if (parsed[lineIndex] === undefined) continue
       const entry = parsed[lineIndex] as Record<string, unknown>
