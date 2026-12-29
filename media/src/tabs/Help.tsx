@@ -25,7 +25,7 @@ const TERMS: [string, string][] = [
   ['Context',                'The content sent to the model on a given LLM call: system instructions, conversation history, tool definitions, and the current prompt. Must fit within the context window. Every token costs money: agents that read large files or accumulate long conversation histories use more context per call, driving up cost.'],
   ['Context Bloat',          'An efficiency insight triggered when input tokens grow significantly across turns within a trace.'],
   ['Context Window',         'The maximum number of tokens an LLM can process in a single request, counting both input and output tokens combined. For example, Claude Sonnet has a 200K token context window. This is a hard per-call limit set by the model architecture, not the same as context, which is what actually fills that window on a given call.'],
-  ['Conversation',           'One continuous back-and-forth with an agent: a Claude Code or Codex session, a Copilot chat, an OpenCode, Cursor CLI or Antigravity CLI conversation. Each of its prompts is its own trace; the Traces tab marks a conversation\'s traces with a matching colored bar (see Traces). A resumed session continues the same conversation.'],
+  ['Conversation',           'One continuous back-and-forth with an agent: a Claude Code or Codex session, a Copilot chat, an OpenCode, Cursor CLI or Antigravity CLI conversation, a Gemini CLI session or a Cline task. Each of its prompts is its own trace; the Traces tab marks a conversation\'s traces with a matching colored bar (see Traces). A resumed session continues the same conversation.'],
   ['Files Changed',          'The distinct files the agent edited or wrote in a trace, code or not. Shown with lines added and removed in the Traces table\'s Changes column; see Change size in the Traces section.'],
   ['Git Outcome',            'What happened to a trace\'s changed files afterward, according to local git: Merged (reached the trunk branch), Committed (not on trunk yet), or Uncommitted (not committed yet). A trace takes the worst of its files\' outcomes, and shows nothing when git can\'t tell. Shown as the Traces table\'s Out column, the Outcome filter, and the Files sub-tab banner. Not available in Docker. See Git Outcome in the Traces section.'],
   ['Input Tokens',           'The number of tokens sent to the language model in a request, including system instructions, conversation history, tool definitions, and the user prompt. The Traces table\'s Tokens column adds input and output across all turns; because each turn re-sends the conversation so far, it grows with trace length. Peak ctx/turn in the expanded trace shows the actual context size per call.'],
@@ -518,6 +518,22 @@ function AgentOtelSection() {
               <p style="margin:0"><strong style="color:var(--fg)">Not available: </strong>Tool results and errors, per-call timing, a separate thinking-token count, cache writes and the agy version. Without the database a trace has no token counts, so its cost shows as unknown rather than $0.</p>
             </dd>
           </div>
+          <div class="glossary-item" style="flex-direction:column;gap:6px">
+            <dt class="glossary-term">Gemini CLI (best effort)</dt>
+            <dd class="glossary-def" style="display:block">
+              <p style="margin:0 0 6px"><strong style="color:var(--fg)">Format: </strong>One JSON file per session at <code style={codeStyle}>~/.gemini/tmp/&lt;project hash&gt;/chats/session-*.json</code>. No OTel support, so every trace carries a Log badge. Built from Gemini CLI's source code and synthetic fixtures; no real capture has been checked yet.</p>
+              <p style="margin:0 0 6px"><strong style="color:var(--fg)">What's included: </strong>One trace per prompt, with the model, token counts (cached input counted as cache reads, thinking as output), tool calls and errors.</p>
+              <p style="margin:0"><strong style="color:var(--fg)">Not available: </strong>The session's folder: the file names only a hash of it, so the repo is found by matching that hash against the folders above the files the agent touched, and a session that touched no file has no repo. The Advisor doesn't write its instruction file (<code style={codeStyle}>GEMINI.md</code>).</p>
+            </dd>
+          </div>
+          <div class="glossary-item" style="flex-direction:column;gap:6px">
+            <dt class="glossary-term">Cline (best effort)</dt>
+            <dd class="glossary-def" style="display:block">
+              <p style="margin:0 0 6px"><strong style="color:var(--fg)">Format: </strong>One folder per task under the extension's storage (<code style={codeStyle}>&lt;IDE&gt;/User/globalStorage/saoudrizwan.claude-dev/tasks/&lt;task&gt;/</code>, in every VS Code-family IDE) or <code style={codeStyle}>~/.cline/data/tasks/</code> for Cline's CLI. No OTel support, so every trace carries a Log badge. Built from Cline's source code and synthetic fixtures; no real capture has been checked yet.</p>
+              <p style="margin:0 0 6px"><strong style="color:var(--fg)">What's included: </strong>One trace per prompt, with token counts including cache writes and reads, tool calls, commands and errors. The model comes from the task's <code style={codeStyle}>task_metadata.json</code>, and the repo from the working directory in its first request.</p>
+              <p style="margin:0"><strong style="color:var(--fg)">Not available: </strong>The Advisor doesn't write its instruction file (<code style={codeStyle}>.clinerules</code>).</p>
+            </dd>
+          </div>
         </div>
       </div>
     </div>
@@ -796,7 +812,7 @@ function AnalyticsSection() {
         <div class="glossary">
           <div class="glossary-item" style="flex-direction:column;gap:4px">
             <dt class="glossary-term">Agents</dt>
-            <dd class="glossary-def" style="display:block">One column per agent with traces in view (Copilot, Claude, Codex, OpenCode, Cursor CLI and Antigravity) and one row per measure, so agents compare across a row: LLM and tool call counts, input and output tokens, cache hit rate, average duration and TTFT (OTel only), lines added and removed, <a href="#gl-one-shot-rate">One-shot rate</a>, and top tools. Cursor CLI records no token counts (Antigravity none without its conversation database), so its token and cache figures show as —. One-shot rate is hidden when fewer than 2 files were edited.</dd>
+            <dd class="glossary-def" style="display:block">One column per agent with traces in view (Copilot, Claude, Codex, OpenCode, Cursor CLI, Antigravity, Gemini CLI and Cline) and one row per measure, so agents compare across a row: LLM and tool call counts, input and output tokens, cache hit rate, average duration and TTFT (OTel only), lines added and removed, <a href="#gl-one-shot-rate">One-shot rate</a>, and top tools. Cursor CLI records no token counts (Antigravity none without its conversation database), so its token and cache figures show as —. One-shot rate is hidden when fewer than 2 files were edited.</dd>
           </div>
           <div class="glossary-item" style="flex-direction:column;gap:4px">
             <dt class="glossary-term">By Language</dt>
@@ -994,7 +1010,7 @@ function SettingsSection() {
         <p>On macOS, TraceRoost outside VS Code leaves projects in OneDrive, Dropbox, Google Drive or Box alone, because touching them makes macOS ask for permission. Their traces still show, without a git outcome or repo name. To include them, turn on <strong>Settings → Projects in cloud storage</strong>; macOS then asks once.</p>
 
         <h4 id="help-alerts" style={subHeadStyle}>Alerts</h4>
-        <p style="font-size:12px;color:var(--muted);margin:0 0 12px">Configure thresholds for nine alerts on the Alerts panel's <strong>Configure</strong> tab (bell icon). When a live trace crosses a threshold the bell badge increments and the alert appears on the panel's <strong>Active</strong> tab. The per-trace alerts can be tuned per agent (Claude Code, Copilot, Codex, OpenCode, Cursor CLI, Antigravity); the daily cost and plan-limit thresholds are single global values. Defaults below are Claude Code / Copilot / Codex; OpenCode, Cursor CLI and Antigravity use Claude Code's (Antigravity's Context Window alert: 850K, 85% of its 1M window).</p>
+        <p style="font-size:12px;color:var(--muted);margin:0 0 12px">Configure thresholds for nine alerts on the Alerts panel's <strong>Configure</strong> tab (bell icon). When a live trace crosses a threshold the bell badge increments and the alert appears on the panel's <strong>Active</strong> tab. The per-trace alerts can be tuned per agent (Claude Code, Copilot, Codex, OpenCode, Cursor CLI, Antigravity, Gemini CLI, Cline); the daily cost and plan-limit thresholds are single global values. Defaults below are Claude Code / Copilot / Codex; OpenCode, Cursor CLI, Antigravity, Gemini CLI and Cline use Claude Code's (Antigravity's and Gemini CLI's Context Window alert: 850K, 85% of their 1M window).</p>
         <div class="glossary">
           <div class="glossary-item" style="flex-direction:column;gap:2px">
             <dt class="glossary-term">Daily Estimated Cost Threshold <span style="font-size:var(--fs-xs);font-weight:400;color:var(--muted)">(warning)</span></dt>
@@ -1041,7 +1057,7 @@ function SettingsSection() {
           <li><strong style="color:var(--fg)">Prompts file</strong>: with an automation's <strong>Write prompts file</strong> toggle on, the prompt is appended to <code style={codeStyle}>traceroost-prompts-&#123;agent&#125;.md</code> instead: in the workspace root in the VS Code-family extension, or in TraceRoost's data directory (<code style={codeStyle}>~/.traceroost</code> unless you set <code style={codeStyle}>DATA_DIR</code> / <code style={codeStyle}>--data-dir</code>) for the standalone server. Nothing feeds that file to the agent; it helps only if you, or an instruction in CLAUDE.md/AGENTS.md, tell the agent to check it.</li>
           <li><strong style="color:var(--fg)">MCP</strong>: an agent can poll <code style={codeStyle}>check_automation_triggers</code> itself (see <a href="#help-mcp">MCP</a>). That tool always uses the default thresholds, because the per-agent settings made here live only in the dashboard's browser storage.</li>
         </ul>
-        <p style="font-size:12px;color:var(--muted);margin:0 0 12px">For notifications and the prompts file, each automation can be turned on per agent (Claude Code, Copilot, Codex, OpenCode, Cursor CLI, Antigravity) with its own thresholds. All four are off by default. Defaults below are Claude Code / Copilot / Codex; OpenCode, Cursor CLI and Antigravity use Claude Code's (Antigravity's Context Compaction: 700K, 70% of its 1M window).</p>
+        <p style="font-size:12px;color:var(--muted);margin:0 0 12px">For notifications and the prompts file, each automation can be turned on per agent (Claude Code, Copilot, Codex, OpenCode, Cursor CLI, Antigravity, Gemini CLI, Cline) with its own thresholds. All four are off by default. Defaults below are Claude Code / Copilot / Codex; OpenCode, Cursor CLI, Antigravity, Gemini CLI and Cline use Claude Code's (Antigravity's and Gemini CLI's Context Compaction: 700K, 70% of their 1M window).</p>
         <div class="glossary">
           <div class="glossary-item" style="flex-direction:column;gap:4px">
             <dt class="glossary-term">Context Compaction</dt>
@@ -1293,7 +1309,7 @@ function ImportSection() {
           </div>
           <div class="glossary-item" style="flex-direction:column;gap:4px">
             <dt class="glossary-term">Validation</dt>
-            <dd class="glossary-def" style="display:block">The file must parse as a non-empty JSON array where every item has a string <code style={codeStyle}>sessionId</code> and a recognized <code style={codeStyle}>source</code> (Copilot, Claude Code, Codex, OpenCode, Cursor CLI, or Antigravity); anything else is rejected before you see a preview, with a specific error message. Other fields are read permissively: a technically-valid file with missing or malformed data elsewhere still imports, just with those fields defaulted rather than erroring.</dd>
+            <dd class="glossary-def" style="display:block">The file must parse as a non-empty JSON array where every item has a string <code style={codeStyle}>sessionId</code> and a recognized <code style={codeStyle}>source</code> (Copilot, Claude Code, Codex, OpenCode, Cursor CLI, Antigravity, Gemini CLI or Cline); anything else is rejected before you see a preview, with a specific error message. Other fields are read permissively: a technically-valid file with missing or malformed data elsewhere still imports, just with those fields defaulted rather than erroring.</dd>
           </div>
           <div class="glossary-item" style="flex-direction:column;gap:4px">
             <dt class="glossary-term">Preview</dt>

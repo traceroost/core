@@ -251,7 +251,7 @@ Not available: tool results, exit codes and errors (agy doesn't store them in pl
 - **Gemini CLI** saves each session as `~/.gemini/tmp/<project hash>/chats/session-*.json`. TraceRoost makes one trace per prompt, with the model, token counts (cached input counted as cache reads, thinking as output), tool calls and errors. The file names no folder, only a hash of it, so the repo is found by matching that hash against the folders above the files the agent touched; a session that touched no file has no repo.
 - **Cline** saves each task under its extension storage (or `~/.cline/data/tasks/` for its CLI). TraceRoost makes one trace per prompt, with token counts including cache writes and reads, tool calls, commands and errors. The model comes from the task's `task_metadata.json` and the repo from the working directory Cline puts in its first request; file paths are made absolute against it.
 
-To confirm with a real capture: Gemini CLI's message shapes across versions, Cline's tool names, and both on Windows. Neither sends OTel, so their traces always carry a **Log** badge. TraceRoost Cloud shows them as **Other** until it adds them, and the Advisor doesn't yet write their instruction files (`GEMINI.md`, `.clinerules`).
+To confirm with a real capture: Gemini CLI's message shapes across versions, Cline's tool names, and both on Windows. Neither sends OTel, so their traces always carry a **Log** badge. Linked to TraceRoost Cloud, they are sent under their own names, and the Advisor doesn't yet write their instruction files (`GEMINI.md`, `.clinerules`).
 
 ## Cost Estimation
 
