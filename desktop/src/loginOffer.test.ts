@@ -9,7 +9,6 @@ const firstRun: LoginOfferInput = {
   isPackaged: true,
   ownsRunningCollector: true,
   runningFromDiskImage: false,
-  windowShown: true,
 }
 
 suite('loginOffer: asking once to keep collecting after a restart', () => {
@@ -34,10 +33,6 @@ suite('loginOffer: asking once to keep collecting after a restart', () => {
   test('not asked from a disk image, nor in development', () => {
     assert.strictEqual(shouldOfferLaunchAtLogin({ ...firstRun, runningFromDiskImage: true }), false)
     assert.strictEqual(shouldOfferLaunchAtLogin({ ...firstRun, isPackaged: false }), false)
-  })
-
-  test('not asked without the dashboard window on screen, so it can be attached to it', () => {
-    assert.strictEqual(shouldOfferLaunchAtLogin({ ...firstRun, windowShown: false }), false)
   })
 
   test('the answer is remembered in prefs, and anything else is dropped', () => {

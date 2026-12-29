@@ -49,6 +49,7 @@ import { detectTrayHost, type TrayHost } from './trayHost'
 import { isQuitRequest, windowsLoginItem } from './windows'
 import { bundleOf, launchLocation, pidsRunningBundle, shouldOfferMove } from './installLocation'
 import { LOGIN_OFFER, shouldOfferLaunchAtLogin } from './loginOffer'
+import { askInWindow } from './questionWindow'
 import * as fs from 'fs'
 import type { BrowserWindow, MenuItemConstructorOptions } from 'electron'
 
@@ -654,57 +655,25 @@ function confirmAttach(): boolean {
   return true
 }
 
-/** Resolves true once the dashboard window is visible, false if it isn't within `timeoutMs` or
- *  there is none. */
-function windowOnScreen(timeoutMs: number): Promise<boolean> {
-  const w = win
-  if (!w || w.isDestroyed()) return Promise.resolve(false)
-  if (w.isVisible()) return Promise.resolve(true)
-  return new Promise(resolve => {
-    const done = (shown: boolean): void => {
-      clearTimeout(timer)
-      w.removeListener('show', onShow)
-      resolve(shown)
-    }
-    const onShow = (): void => done(true)
-    const timer = setTimeout(() => done(false), timeoutMs)
-    w.once('show', onShow)
-  })
-}
-
 /** Once, after this app's own collector is running: "Keep collecting after a restart?" See
  *  loginOffer.ts. The answer is remembered either way; the menu's checkbox changes it later. */
 async function offerLaunchAtLogin(): Promise<void> {
-  const input = () => ({
+  const offer = shouldOfferLaunchAtLogin({
     answered: prefs.read().launchAtLoginOffer,
     launchAtLoginOn: launchAtLoginEnabled(),
     launchedAtLogin,
     isPackaged: app.isPackaged,
     ownsRunningCollector: shellMode.mode === 'own' && collectorState().status === 'running',
     runningFromDiskImage: process.platform === 'darwin' && launchLocation(bundlePath) !== 'elsewhere',
-    windowShown: win !== undefined && !win.isDestroyed() && win.isVisible(),
   })
-  // The window is created hidden and shown once its page is ready, so give it a moment first.
-  if (!shouldOfferLaunchAtLogin({ ...input(), windowShown: true })) {
+  if (!offer || quitting) {
     log.write('[desktop] not asking about Launch at Login this time')
     return
   }
-  const shown = await windowOnScreen(30_000)
-  if (quitting || !shouldOfferLaunchAtLogin(input()) || !win) {
-    log.write(`[desktop] not asking about Launch at Login this time (window shown: ${shown})`)
-    return
-  }
   log.write('[desktop] asking whether to keep collecting after a restart')
-  // Attached to the window, never app-modal: see loginOffer.ts.
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'question',
-    buttons: [...LOGIN_OFFER.buttons],
-    defaultId: 0,
-    cancelId: 1,
-    message: LOGIN_OFFER.message,
-    detail: LOGIN_OFFER.detail,
-  })
-  // Quitting closes the window and its question; that is no answer, so ask again next launch.
+  // A window of the app's own, never a native message box: see questionPage.ts.
+  const response = await askInWindow({ ...LOGIN_OFFER, log: log.write })
+  // Quitting closes the question with every other window; that is no answer, so ask again next launch.
   if (quitting) {
     log.write('[desktop] quit while asking about Launch at Login; asking again next launch')
     return

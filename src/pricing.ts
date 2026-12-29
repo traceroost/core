@@ -1,6 +1,24 @@
 // Pricing data for extension-host cost computation (cost_usd stored in sessions table).
 // Rate table is kept in sync with media/src/pricing.ts — update both when rates change.
-// PRICING_LAST_UPDATED: 2026-12-27
+// PRICING_LAST_UPDATED: 2026-12-29
+
+/** One earlier price of a model: the rates its calls were billed at before `until`, an ISO 8601
+ *  instant in UTC. A model's own fields are its current price; `history` (oldest first) holds what
+ *  it cost before, so a call is priced at the rate in force when it was made (ratesAt). Each entry
+ *  replaces every rate field, long-context tier included: a tier the entry doesn't list didn't
+ *  exist then. An entry is added once a vendor's change has happened, never ahead of it. */
+export interface RateHistoryEntry {
+  until: string
+  inputPerMTok: number
+  cacheReadPerMTok: number
+  cacheWritePerMTok: number
+  outputPerMTok: number
+  longContextThresholdTokens?: number
+  inputAboveThresholdPerMTok?: number
+  outputAboveThresholdPerMTok?: number
+  cacheReadAboveThresholdPerMTok?: number
+  cacheWriteAboveThresholdPerMTok?: number
+}
 
 export interface ModelRates {
   inputPerMTok: number
@@ -18,6 +36,8 @@ export interface ModelRates {
   outputAboveThresholdPerMTok?: number
   cacheReadAboveThresholdPerMTok?: number
   cacheWriteAboveThresholdPerMTok?: number
+  // Earlier prices, oldest first (RateHistoryEntry). Absent: the model has only ever had these rates.
+  history?: RateHistoryEntry[]
 }
 
 const RATES: Record<string, ModelRates> = {
@@ -30,51 +50,100 @@ const RATES: Record<string, ModelRates> = {
   // gpt-5-mini: no longer an included/$0 model as of the 2026-07-19 pricing page — now billed at standard rates.
   // (The old `'gpt-5 mini'` space-variant alias key is gone — normalizeCostKey collapses the space to a hyphen.)
   'gpt-5-mini':         { inputPerMTok: 0.25,  cacheReadPerMTok: 0.025,  cacheWritePerMTok: 0, outputPerMTok: 2.00,  contextWindowTokens: 200_000 },
+  // gpt-5-mini-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table.
+  'gpt-5-mini-fast': { inputPerMTok: 0.45, cacheReadPerMTok: 0.045, cacheWritePerMTok: 0, outputPerMTok: 3.60, contextWindowTokens: 200_000 },
   'gpt-4o':             { inputPerMTok: 2.50,  cacheReadPerMTok: 1.25,   cacheWritePerMTok: 0, outputPerMTok: 10.00, contextWindowTokens: 128_000 },
   'gpt-4o-mini':        { inputPerMTok: 0.15,  cacheReadPerMTok: 0.075,  cacheWritePerMTok: 0, outputPerMTok: 0.60,  contextWindowTokens: 128_000 },
   // gpt-5.1: corrected 2026-08-07 — was $1.75/$14.00, live API pricing page now shows $1.25/$10.00 (older-gen
-  // model repriced down below gpt-5.2). gpt-5.1-codex/-mini/-max not independently re-confirmed this round
-  // (absent from the general pricing page); left unchanged — see PRICING_SOURCES.md Known gaps.
+  // model repriced down below gpt-5.2).
   'gpt-5.1':            { inputPerMTok: 1.25,  cacheReadPerMTok: 0.125,  cacheWritePerMTok: 0, outputPerMTok: 10.00, contextWindowTokens: 256_000 },
-  'gpt-5.1-codex':      { inputPerMTok: 1.75,  cacheReadPerMTok: 0.175,  cacheWritePerMTok: 0, outputPerMTok: 14.00, contextWindowTokens: 256_000 },
-  'gpt-5.1-codex-mini': { inputPerMTok: 0.75,  cacheReadPerMTok: 0.075,  cacheWritePerMTok: 0, outputPerMTok: 4.50,  contextWindowTokens: 256_000 },
-  'gpt-5.1-codex-max':  { inputPerMTok: 1.75,  cacheReadPerMTok: 0.175,  cacheWritePerMTok: 0, outputPerMTok: 14.00, contextWindowTokens: 256_000 },
+  // gpt-5.1-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table.
+  'gpt-5.1-fast': { inputPerMTok: 2.50, cacheReadPerMTok: 0.25, cacheWritePerMTok: 0, outputPerMTok: 20.00, contextWindowTokens: 256_000 },
+  // gpt-5.1-codex and -max at $1.25/$0.125/$10.00, -mini at $0.25/$0.025/$2.00, corrected 2026-12-29 from each
+  // model's own page on OpenAI's API docs (all three now marked shut down, so these rows price older sessions).
+  'gpt-5.1-codex': { inputPerMTok: 1.25, cacheReadPerMTok: 0.125, cacheWritePerMTok: 0, outputPerMTok: 10.00, contextWindowTokens: 256_000 },
+  // gpt-5.1-codex-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table.
+  'gpt-5.1-codex-fast': { inputPerMTok: 2.50, cacheReadPerMTok: 0.25, cacheWritePerMTok: 0, outputPerMTok: 20.00, contextWindowTokens: 256_000 },
+  'gpt-5.1-codex-mini': { inputPerMTok: 0.25, cacheReadPerMTok: 0.025, cacheWritePerMTok: 0, outputPerMTok: 2.00, contextWindowTokens: 256_000 },
+  'gpt-5.1-codex-max': { inputPerMTok: 1.25, cacheReadPerMTok: 0.125, cacheWritePerMTok: 0, outputPerMTok: 10.00, contextWindowTokens: 256_000 },
   'gpt-5.2':            { inputPerMTok: 1.75,  cacheReadPerMTok: 0.175,  cacheWritePerMTok: 0, outputPerMTok: 14.00, contextWindowTokens: 256_000 },
+  // gpt-5.2-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table.
+  'gpt-5.2-fast': { inputPerMTok: 3.50, cacheReadPerMTok: 0.35, cacheWritePerMTok: 0, outputPerMTok: 28.00, contextWindowTokens: 256_000 },
   'gpt-5.2-codex':      { inputPerMTok: 1.75,  cacheReadPerMTok: 0.175,  cacheWritePerMTok: 0, outputPerMTok: 14.00, contextWindowTokens: 256_000 },
   // gpt-5.3-codex: standard rate reconfirmed present on OpenAI's API pricing page as of 2026-09-28
   // (alongside a separate fast-mode row at $3.50/$0.35/$28.00, not modeled) — the 2026-09-01 refresh's
   // "standard rate is gone" finding turned out to be a temporary page state, not a real change.
   'gpt-5.3-codex':      { inputPerMTok: 1.75,  cacheReadPerMTok: 0.175,  cacheWritePerMTok: 0, outputPerMTok: 14.00, contextWindowTokens: 256_000 },
+  // gpt-5.3-codex-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table and the Codex
+  // credits page.
+  'gpt-5.3-codex-fast': { inputPerMTok: 3.50, cacheReadPerMTok: 0.35, cacheWritePerMTok: 0, outputPerMTok: 28.00, contextWindowTokens: 256_000 },
   // gpt-5.4: long-context surcharge above 272K tokens/call confirmed 2026-08-12 (2x input/cache-read, 1.5x output).
   'gpt-5.4':            { inputPerMTok: 2.50,  cacheReadPerMTok: 0.25,   cacheWritePerMTok: 0, outputPerMTok: 15.00, contextWindowTokens: 272_000,
                           longContextThresholdTokens: 272_000,
                           inputAboveThresholdPerMTok: 5.00, cacheReadAboveThresholdPerMTok: 0.50, outputAboveThresholdPerMTok: 22.50 },
+  // gpt-5.4-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table.
+  'gpt-5.4-fast': { inputPerMTok: 5.00, cacheReadPerMTok: 0.50, cacheWritePerMTok: 0, outputPerMTok: 30.00, contextWindowTokens: 272_000 },
   'gpt-5.4-mini':       { inputPerMTok: 0.75,  cacheReadPerMTok: 0.075,  cacheWritePerMTok: 0, outputPerMTok: 4.50,  contextWindowTokens: 200_000 },
+  // gpt-5.4-mini-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table.
+  'gpt-5.4-mini-fast': { inputPerMTok: 1.50, cacheReadPerMTok: 0.15, cacheWritePerMTok: 0, outputPerMTok: 9.00, contextWindowTokens: 200_000 },
   'gpt-5.4-nano':       { inputPerMTok: 0.20,  cacheReadPerMTok: 0.02,   cacheWritePerMTok: 0, outputPerMTok: 1.25,  contextWindowTokens: 128_000 },
   // gpt-5.5: long-context surcharge above 272K tokens/call confirmed 2026-08-12 (2x input/cache-read, 1.5x output).
   'gpt-5.5':            { inputPerMTok: 5.00,  cacheReadPerMTok: 0.50,   cacheWritePerMTok: 0, outputPerMTok: 30.00, contextWindowTokens: 256_000,
                           longContextThresholdTokens: 272_000,
                           inputAboveThresholdPerMTok: 10.00, cacheReadAboveThresholdPerMTok: 1.00, outputAboveThresholdPerMTok: 45.00 },
+  // gpt-5.5-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table.
+  'gpt-5.5-fast': { inputPerMTok: 12.50, cacheReadPerMTok: 1.25, cacheWritePerMTok: 0, outputPerMTok: 75.00, contextWindowTokens: 256_000 },
   // gpt-5.6 family: Luna (small/fast), Terra (mid), Sol (flagship). Corrected 2026-08-07 — Luna and Terra were
   // repriced down (Luna $1.00→$0.20 input, Terra $2.50→$2.00 input), and the whole family gained real cache-write
   // pricing (1.25x input, confirmed across the Copilot docs, OpenAI's pricing page, and the Codex credits page).
   // Long-context surcharge tiers confirmed 2026-08-12 (2x input/cache-read/cache-write, 1.5x output) — Luna's
   // threshold (200K) is lower than Sol/Terra's (272K), per Copilot's pricing page default-tier labels.
-  'gpt-5.6-luna':       { inputPerMTok: 0.20,  cacheReadPerMTok: 0.02,   cacheWritePerMTok: 0.25, outputPerMTok: 1.20,  contextWindowTokens: 256_000,
-                          longContextThresholdTokens: 200_000,
-                          inputAboveThresholdPerMTok: 0.40, cacheReadAboveThresholdPerMTok: 0.04, cacheWriteAboveThresholdPerMTok: 0.50, outputAboveThresholdPerMTok: 1.80 },
-  'gpt-5.6-terra':      { inputPerMTok: 2.00,  cacheReadPerMTok: 0.20,   cacheWritePerMTok: 2.50, outputPerMTok: 12.00, contextWindowTokens: 256_000,
+  // gpt-5.6-luna, gpt-5.6-terra history: OpenAI's API changelog dates the price cut to 2026-07-30 (Luna
+  // $1.00/$6.00, Terra $2.50/$15.00 before it; cache write 1.25x and cache read 0.1x input, tier 2x/1.5x).
+  'gpt-5.6-luna': { inputPerMTok: 0.20, cacheReadPerMTok: 0.02, cacheWritePerMTok: 0.25, outputPerMTok: 1.20, contextWindowTokens: 256_000,
+                    longContextThresholdTokens: 200_000,
+                    inputAboveThresholdPerMTok: 0.40, cacheReadAboveThresholdPerMTok: 0.04, cacheWriteAboveThresholdPerMTok: 0.50, outputAboveThresholdPerMTok: 1.80,
+                    history: [
+                      { until: '2026-07-30T00:00:00Z', inputPerMTok: 1.00, cacheReadPerMTok: 0.10, cacheWritePerMTok: 1.25, outputPerMTok: 6.00,
+                        longContextThresholdTokens: 200_000, inputAboveThresholdPerMTok: 2.00, cacheReadAboveThresholdPerMTok: 0.20, cacheWriteAboveThresholdPerMTok: 2.50, outputAboveThresholdPerMTok: 9.00 },
+                    ] },
+  // gpt-5.6-luna-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table; cache write (1.25x) and
+  // long-context tier (2x input, 1.5x output) derived from the family's shape.
+  'gpt-5.6-luna-fast': { inputPerMTok: 0.40, cacheReadPerMTok: 0.04, cacheWritePerMTok: 0.50, outputPerMTok: 2.40, contextWindowTokens: 256_000,
+                         longContextThresholdTokens: 200_000,
+                         inputAboveThresholdPerMTok: 0.80, cacheReadAboveThresholdPerMTok: 0.08, cacheWriteAboveThresholdPerMTok: 1.00, outputAboveThresholdPerMTok: 3.60 },
+  'gpt-5.6-terra': { inputPerMTok: 2.00, cacheReadPerMTok: 0.20, cacheWritePerMTok: 2.50, outputPerMTok: 12.00, contextWindowTokens: 256_000,
+                     longContextThresholdTokens: 272_000,
+                     inputAboveThresholdPerMTok: 4.00, cacheReadAboveThresholdPerMTok: 0.40, cacheWriteAboveThresholdPerMTok: 5.00, outputAboveThresholdPerMTok: 18.00,
+                     history: [
+                       { until: '2026-07-30T00:00:00Z', inputPerMTok: 2.50, cacheReadPerMTok: 0.25, cacheWritePerMTok: 3.125, outputPerMTok: 15.00,
+                         longContextThresholdTokens: 272_000, inputAboveThresholdPerMTok: 5.00, cacheReadAboveThresholdPerMTok: 0.50, cacheWriteAboveThresholdPerMTok: 6.25, outputAboveThresholdPerMTok: 22.50 },
+                     ] },
+  // gpt-5.6-terra-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table; cache write (1.25x) and
+  // long-context tier (2x input, 1.5x output) derived from the family's shape.
+  'gpt-5.6-terra-fast': { inputPerMTok: 4.00, cacheReadPerMTok: 0.40, cacheWritePerMTok: 5.00, outputPerMTok: 24.00, contextWindowTokens: 256_000,
                           longContextThresholdTokens: 272_000,
-                          inputAboveThresholdPerMTok: 4.00, cacheReadAboveThresholdPerMTok: 0.40, cacheWriteAboveThresholdPerMTok: 5.00, outputAboveThresholdPerMTok: 18.00 },
-  // gpt-5.6-sol: back at its list price from 2026-12-01. OpenAI's promotion ($4.00/$0.40/$5.00/$20.00, long
-  // context $8.00/$0.80/$10.00/$30.00, carried here since 2026-08-26) ended on 2026-11-30: OpenAI's API page and
-  // the Codex credits page (125/12.5/750 credits ÷25) both list $5.00/$0.50/$6.25/$30.00 again, long context
-  // $10.00/$1.00/$12.50/$45.00. Copilot's page still sells it at $4.00/$0.40/$5.00/$20.00 with no promotional
-  // wording; this file keeps one rate per model at the vendor's list price, so a Copilot-sourced session is now
-  // overstated by 25% (PRICING_SOURCES.md Known gaps).
-  'gpt-5.6-sol':        { inputPerMTok: 5.00,  cacheReadPerMTok: 0.50,   cacheWritePerMTok: 6.25, outputPerMTok: 30.00, contextWindowTokens: 256_000,
-                          longContextThresholdTokens: 272_000,
-                          inputAboveThresholdPerMTok: 10.00, cacheReadAboveThresholdPerMTok: 1.00, cacheWriteAboveThresholdPerMTok: 12.50, outputAboveThresholdPerMTok: 45.00 },
+                          inputAboveThresholdPerMTok: 8.00, cacheReadAboveThresholdPerMTok: 0.80, cacheWriteAboveThresholdPerMTok: 10.00, outputAboveThresholdPerMTok: 36.00 },
+  // gpt-5.6-sol: at its list price, $5.00/$0.50/$6.25/$30.00 (long context $10.00/$1.00/$12.50/$45.00), from
+  // 2026-12-01: OpenAI's API page and the Codex credits page (125/12.5/750 credits ÷25) agree. The history keeps
+  // OpenAI's promotion, $4.00/$0.40/$5.00/$20.00 (long context $8.00/$0.80/$10.00/$30.00), from 2026-08-21 (its
+  // API changelog) to 2026-11-30. Copilot's page still sells it at $4.00/$0.40/$5.00/$20.00 with no promotional
+  // wording; this file keeps the vendor's list price, so a Copilot-sourced session is now overstated by 25%
+  // (PRICING_SOURCES.md Known gaps).
+  'gpt-5.6-sol': { inputPerMTok: 5.00, cacheReadPerMTok: 0.50, cacheWritePerMTok: 6.25, outputPerMTok: 30.00, contextWindowTokens: 256_000,
+                   longContextThresholdTokens: 272_000,
+                   inputAboveThresholdPerMTok: 10.00, cacheReadAboveThresholdPerMTok: 1.00, cacheWriteAboveThresholdPerMTok: 12.50, outputAboveThresholdPerMTok: 45.00,
+                   history: [
+                     { until: '2026-08-21T00:00:00Z', inputPerMTok: 5.00, cacheReadPerMTok: 0.50, cacheWritePerMTok: 6.25, outputPerMTok: 30.00,
+                       longContextThresholdTokens: 272_000, inputAboveThresholdPerMTok: 10.00, cacheReadAboveThresholdPerMTok: 1.00, cacheWriteAboveThresholdPerMTok: 12.50, outputAboveThresholdPerMTok: 45.00 },
+                     { until: '2026-12-01T00:00:00Z', inputPerMTok: 4.00, cacheReadPerMTok: 0.40, cacheWritePerMTok: 5.00, outputPerMTok: 20.00,
+                       longContextThresholdTokens: 272_000, inputAboveThresholdPerMTok: 8.00, cacheReadAboveThresholdPerMTok: 0.80, cacheWriteAboveThresholdPerMTok: 10.00, outputAboveThresholdPerMTok: 30.00 },
+                   ] },
+  // gpt-5.6-sol-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table; cache write (1.25x) and
+  // long-context tier (2x input, 1.5x output) derived from the family's shape.
+  'gpt-5.6-sol-fast': { inputPerMTok: 8.00, cacheReadPerMTok: 0.80, cacheWritePerMTok: 10.00, outputPerMTok: 40.00, contextWindowTokens: 256_000,
+                        longContextThresholdTokens: 272_000,
+                        inputAboveThresholdPerMTok: 16.00, cacheReadAboveThresholdPerMTok: 1.60, cacheWriteAboveThresholdPerMTok: 20.00, outputAboveThresholdPerMTok: 60.00 },
   // gpt-5.6-cyber: added 2026-08-26 — new on OpenAI's API pricing page. Short-context only; no long-context tier
   // listed on the source page (unlike the rest of the 5.6 family).
   'gpt-5.6-cyber':      { inputPerMTok: 12.50, cacheReadPerMTok: 1.25,   cacheWritePerMTok: 15.625, outputPerMTok: 75.00, contextWindowTokens: 0 },
@@ -99,6 +168,11 @@ const RATES: Record<string, ModelRates> = {
   'gpt-6-astra':        { inputPerMTok: 10.00, cacheReadPerMTok: 1.00,   cacheWritePerMTok: 12.50, outputPerMTok: 50.00, contextWindowTokens: 256_000,
                           longContextThresholdTokens: 272_000,
                           inputAboveThresholdPerMTok: 20.00, cacheReadAboveThresholdPerMTok: 2.00, cacheWriteAboveThresholdPerMTok: 25.00, outputAboveThresholdPerMTok: 75.00 },
+  // gpt-6-astra-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table; cache write (1.25x) and
+  // long-context tier (2x input, 1.5x output) derived from the family's shape.
+  'gpt-6-astra-fast': { inputPerMTok: 20.00, cacheReadPerMTok: 2.00, cacheWritePerMTok: 25.00, outputPerMTok: 100.00, contextWindowTokens: 256_000,
+                        longContextThresholdTokens: 272_000,
+                        inputAboveThresholdPerMTok: 40.00, cacheReadAboveThresholdPerMTok: 4.00, cacheWriteAboveThresholdPerMTok: 50.00, outputAboveThresholdPerMTok: 150.00 },
   // gpt-6-sol, gpt-6-luna: added 2026-09-28 — rest of the GPT-6 family alongside gpt-6-astra, three-way
   // cross-verified (Copilot's pricing page, OpenAI's own API pricing page, and the Codex CLI credits page:
   // Sol 50/5/250 credits, Luna 2.5/0.25/12.5 credits, both ÷25 matching the USD rates below exactly). Same
@@ -108,9 +182,19 @@ const RATES: Record<string, ModelRates> = {
   'gpt-6-sol':          { inputPerMTok: 2.00,  cacheReadPerMTok: 0.20,   cacheWritePerMTok: 2.50, outputPerMTok: 10.00, contextWindowTokens: 256_000,
                           longContextThresholdTokens: 272_000,
                           inputAboveThresholdPerMTok: 4.00, cacheReadAboveThresholdPerMTok: 0.40, cacheWriteAboveThresholdPerMTok: 5.00, outputAboveThresholdPerMTok: 15.00 },
+  // gpt-6-sol-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table; cache write (1.25x) and
+  // long-context tier (2x input, 1.5x output) derived from the family's shape.
+  'gpt-6-sol-fast': { inputPerMTok: 4.00, cacheReadPerMTok: 0.40, cacheWritePerMTok: 5.00, outputPerMTok: 20.00, contextWindowTokens: 256_000,
+                      longContextThresholdTokens: 272_000,
+                      inputAboveThresholdPerMTok: 8.00, cacheReadAboveThresholdPerMTok: 0.80, cacheWriteAboveThresholdPerMTok: 10.00, outputAboveThresholdPerMTok: 30.00 },
   'gpt-6-luna':         { inputPerMTok: 0.10,  cacheReadPerMTok: 0.01,   cacheWritePerMTok: 0.125, outputPerMTok: 0.50, contextWindowTokens: 256_000,
                           longContextThresholdTokens: 272_000,
                           inputAboveThresholdPerMTok: 0.20, cacheReadAboveThresholdPerMTok: 0.02, cacheWriteAboveThresholdPerMTok: 0.25, outputAboveThresholdPerMTok: 0.75 },
+  // gpt-6-luna-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table; cache write (1.25x) and
+  // long-context tier (2x input, 1.5x output) derived from the family's shape.
+  'gpt-6-luna-fast': { inputPerMTok: 0.20, cacheReadPerMTok: 0.02, cacheWritePerMTok: 0.25, outputPerMTok: 1.00, contextWindowTokens: 256_000,
+                       longContextThresholdTokens: 272_000,
+                       inputAboveThresholdPerMTok: 0.40, cacheReadAboveThresholdPerMTok: 0.04, cacheWriteAboveThresholdPerMTok: 0.50, outputAboveThresholdPerMTok: 1.50 },
   // gpt-6.1-sol: added 2026-10-11 — three-way confirmed (Copilot's pricing page, OpenAI's own API pricing page,
   // and the Codex CLI credits page: 50/2.5/250 credits ÷25). Same input/output/cache-write as gpt-6-sol but the
   // cache-read rate is half (0.05x input rather than 0.1x). Context window not stated on any of the three pages,
@@ -118,6 +202,11 @@ const RATES: Record<string, ModelRates> = {
   'gpt-6.1-sol':        { inputPerMTok: 2.00,  cacheReadPerMTok: 0.10,   cacheWritePerMTok: 2.50, outputPerMTok: 10.00, contextWindowTokens: 0,
                           longContextThresholdTokens: 272_000,
                           inputAboveThresholdPerMTok: 4.00, cacheReadAboveThresholdPerMTok: 0.20, cacheWriteAboveThresholdPerMTok: 5.00, outputAboveThresholdPerMTok: 15.00 },
+  // gpt-6.1-sol-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table; cache write (1.25x) and
+  // long-context tier (2x input, 1.5x output) derived from the family's shape.
+  'gpt-6.1-sol-fast': { inputPerMTok: 4.00, cacheReadPerMTok: 0.20, cacheWritePerMTok: 5.00, outputPerMTok: 20.00, contextWindowTokens: 0,
+                        longContextThresholdTokens: 272_000,
+                        inputAboveThresholdPerMTok: 8.00, cacheReadAboveThresholdPerMTok: 0.40, cacheWriteAboveThresholdPerMTok: 10.00, outputAboveThresholdPerMTok: 30.00 },
   // gpt-6.1-terra: added 2026-11-08 — three-way confirmed (Copilot's pricing page, OpenAI's own API pricing page,
   // and the Codex CLI credits page: 25/1.25/125 credits ÷25 = $1.00/$0.05/$5.00). Exactly half of gpt-6.1-sol
   // across the board, with the same shape: cache-write 1.25x input, cache-read 0.05x input, long-context surcharge
@@ -125,6 +214,11 @@ const RATES: Record<string, ModelRates> = {
   'gpt-6.1-terra':      { inputPerMTok: 1.00,  cacheReadPerMTok: 0.05,   cacheWritePerMTok: 1.25, outputPerMTok: 5.00, contextWindowTokens: 0,
                           longContextThresholdTokens: 272_000,
                           inputAboveThresholdPerMTok: 2.00, cacheReadAboveThresholdPerMTok: 0.10, cacheWriteAboveThresholdPerMTok: 2.50, outputAboveThresholdPerMTok: 7.50 },
+  // gpt-6.1-terra-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table; cache write (1.25x) and
+  // long-context tier (2x input, 1.5x output) derived from the family's shape.
+  'gpt-6.1-terra-fast': { inputPerMTok: 2.00, cacheReadPerMTok: 0.10, cacheWritePerMTok: 2.50, outputPerMTok: 10.00, contextWindowTokens: 0,
+                          longContextThresholdTokens: 272_000,
+                          inputAboveThresholdPerMTok: 4.00, cacheReadAboveThresholdPerMTok: 0.20, cacheWriteAboveThresholdPerMTok: 5.00, outputAboveThresholdPerMTok: 15.00 },
   // gpt-6.2-astra, gpt-6.2-sol: added 2026-11-24 — three-way confirmed (Copilot's pricing page, OpenAI's own API
   // pricing page, and the Codex CLI credits page: 200/10/1000 and 50/2.5/250 credits ÷25). Same shape as the
   // GPT-6.1 family: cache-write 1.25x input, cache-read 0.05x input, long-context surcharge above 272K (2x input,
@@ -132,9 +226,19 @@ const RATES: Record<string, ModelRates> = {
   'gpt-6.2-astra':      { inputPerMTok: 8.00,  cacheReadPerMTok: 0.40,   cacheWritePerMTok: 10.00, outputPerMTok: 40.00, contextWindowTokens: 0,
                           longContextThresholdTokens: 272_000,
                           inputAboveThresholdPerMTok: 16.00, cacheReadAboveThresholdPerMTok: 0.80, cacheWriteAboveThresholdPerMTok: 20.00, outputAboveThresholdPerMTok: 60.00 },
+  // gpt-6.2-astra-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table; cache write (1.25x) and
+  // long-context tier (2x input, 1.5x output) derived from the family's shape.
+  'gpt-6.2-astra-fast': { inputPerMTok: 16.00, cacheReadPerMTok: 0.80, cacheWritePerMTok: 20.00, outputPerMTok: 80.00, contextWindowTokens: 0,
+                          longContextThresholdTokens: 272_000,
+                          inputAboveThresholdPerMTok: 32.00, cacheReadAboveThresholdPerMTok: 1.60, cacheWriteAboveThresholdPerMTok: 40.00, outputAboveThresholdPerMTok: 120.00 },
   'gpt-6.2-sol':        { inputPerMTok: 2.00,  cacheReadPerMTok: 0.10,   cacheWritePerMTok: 2.50, outputPerMTok: 10.00, contextWindowTokens: 0,
                           longContextThresholdTokens: 272_000,
                           inputAboveThresholdPerMTok: 4.00, cacheReadAboveThresholdPerMTok: 0.20, cacheWriteAboveThresholdPerMTok: 5.00, outputAboveThresholdPerMTok: 15.00 },
+  // gpt-6.2-sol-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table; cache write (1.25x) and
+  // long-context tier (2x input, 1.5x output) derived from the family's shape.
+  'gpt-6.2-sol-fast': { inputPerMTok: 4.00, cacheReadPerMTok: 0.20, cacheWritePerMTok: 5.00, outputPerMTok: 20.00, contextWindowTokens: 0,
+                        longContextThresholdTokens: 272_000,
+                        inputAboveThresholdPerMTok: 8.00, cacheReadAboveThresholdPerMTok: 0.40, cacheWriteAboveThresholdPerMTok: 10.00, outputAboveThresholdPerMTok: 30.00 },
   // gpt-6.3-astra: added 2026-12-27 — three-way confirmed (Copilot's pricing page, OpenAI's own API pricing page,
   // and the Codex CLI credits page: 200/10/1000 credits ÷25). The same rate and shape as gpt-6.2-astra.
   'gpt-6.3-astra':      { inputPerMTok: 8.00,  cacheReadPerMTok: 0.40,   cacheWritePerMTok: 10.00, outputPerMTok: 40.00, contextWindowTokens: 0,
@@ -146,7 +250,12 @@ const RATES: Record<string, ModelRates> = {
   // gpt-5.6-cyber's rate. Neither is on OpenAI's API pricing page or Copilot's, so the slugs are guessed from the
   // display names and the cache-write rates are derived at the family's usual 1.25x input rather than read off a
   // table. See PRICING_SOURCES.md.
-  'daybreak-blue':      { inputPerMTok: 5.00,  cacheReadPerMTok: 0.50,   cacheWritePerMTok: 6.25, outputPerMTok: 30.00, contextWindowTokens: 0 },
+  // daybreak-blue history: it follows GPT-5.6 Sol's credit rate, so it billed Sol's promotional
+  // $4.00/$0.40/$20.00 until 2026-12-01.
+  'daybreak-blue': { inputPerMTok: 5.00, cacheReadPerMTok: 0.50, cacheWritePerMTok: 6.25, outputPerMTok: 30.00, contextWindowTokens: 0,
+                     history: [
+                       { until: '2026-12-01T00:00:00Z', inputPerMTok: 4.00, cacheReadPerMTok: 0.40, cacheWritePerMTok: 5.00, outputPerMTok: 20.00 },
+                     ] },
   'daybreak-red':       { inputPerMTok: 12.50, cacheReadPerMTok: 1.25,   cacheWritePerMTok: 15.625, outputPerMTok: 75.00, contextWindowTokens: 0 },
   // gpt-rosalind-research: added 2026-11-09 — now on the Codex CLI credits page (125/12.5/625 credits ÷25), so
   // reachable through Codex, and OpenAI's API page lists the same $5.00/$0.50/$25.00. Neither page gives a
@@ -169,6 +278,8 @@ const RATES: Record<string, ModelRates> = {
   'gpt-4.1-nano':       { inputPerMTok: 0.10,  cacheReadPerMTok: 0.025,  cacheWritePerMTok: 0, outputPerMTok: 0.40,  contextWindowTokens: 1_000_000 },
   'gpt-5-nano':         { inputPerMTok: 0.05,  cacheReadPerMTok: 0.005,  cacheWritePerMTok: 0, outputPerMTok: 0.40,  contextWindowTokens: 0 },
   'gpt-5':              { inputPerMTok: 1.25,  cacheReadPerMTok: 0.125,  cacheWritePerMTok: 0, outputPerMTok: 10.00, contextWindowTokens: 0 },
+  // gpt-5-fast: OpenAI Fast mode (the old Priority tier), from its Fast mode price table.
+  'gpt-5-fast': { inputPerMTok: 2.50, cacheReadPerMTok: 0.25, cacheWritePerMTok: 0, outputPerMTok: 20.00, contextWindowTokens: 0 },
   // ── Copilot marketplace third-party models ──────────────────────────────────
   // These four were already present in media/src/pricing.ts (browser-side) but missing here — a real sync gap
   // that made cost_usd store as 0 (not ~$?) for any Copilot session using them, silently under-reporting rather
@@ -216,14 +327,29 @@ const RATES: Record<string, ModelRates> = {
   'claude-sonnet-4':    { inputPerMTok:  3.00, cacheReadPerMTok: 0.30,  cacheWritePerMTok:  3.75, outputPerMTok: 15.00, contextWindowTokens: 1_000_000,
                           longContextThresholdTokens: 200_000,
                           inputAboveThresholdPerMTok: 6.00, outputAboveThresholdPerMTok: 22.50, cacheReadAboveThresholdPerMTok: 0.60, cacheWriteAboveThresholdPerMTok: 7.50 },
-  'claude-sonnet-4-5':  { inputPerMTok:  3.00, cacheReadPerMTok: 0.30,  cacheWritePerMTok:  3.75, outputPerMTok: 15.00, contextWindowTokens: 1_000_000 },
-  'claude-sonnet-4-6':  { inputPerMTok:  3.00, cacheReadPerMTok: 0.30,  cacheWritePerMTok:  3.75, outputPerMTok: 15.00, contextWindowTokens: 1_000_000 },
+  // claude-sonnet-4-5: the same 1M-context beta tier as claude-sonnet-4 (a request over 200K input tokens,
+  // cache reads and writes included, billed whole at $6/$0.60/$7.50/$22.50). Anthropic's release notes
+  // (February 2026) name both models; only a request sent while the beta ran can be over 200K.
+  'claude-sonnet-4-5': { inputPerMTok: 3.00, cacheReadPerMTok: 0.30, cacheWritePerMTok: 3.75, outputPerMTok: 15.00, contextWindowTokens: 1_000_000,
+                         longContextThresholdTokens: 200_000,
+                         inputAboveThresholdPerMTok: 6.00, cacheReadAboveThresholdPerMTok: 0.60, cacheWriteAboveThresholdPerMTok: 7.50, outputAboveThresholdPerMTok: 22.50 },
+  'claude-sonnet-4-6': { inputPerMTok: 3.00, cacheReadPerMTok: 0.30, cacheWritePerMTok: 3.75, outputPerMTok: 15.00, contextWindowTokens: 1_000_000,
+                         history: [
+                           { until: '2026-03-13T00:00:00Z', inputPerMTok: 3.00, cacheReadPerMTok: 0.30, cacheWritePerMTok: 3.75, outputPerMTok: 15.00,
+                             longContextThresholdTokens: 200_000, inputAboveThresholdPerMTok: 6.00, cacheReadAboveThresholdPerMTok: 0.60, cacheWriteAboveThresholdPerMTok: 7.50, outputAboveThresholdPerMTok: 22.50 },
+                         ] },
   // claude-sonnet-5: launched at introductory pricing ($2/$0.20/$2.50/$10) with a scheduled increase to
   // $3/$0.30/$3.75/$15 on 2026-09-01 — confirmed 2026-08-12 that increase has been cancelled and this rate is
   // now the permanent standard price. No date-driven change needed.
   'claude-sonnet-5':    { inputPerMTok:  2.00, cacheReadPerMTok: 0.20,  cacheWritePerMTok:  2.50, outputPerMTok: 10.00, contextWindowTokens: 1_000_000 },
   'claude-opus-4-5':    { inputPerMTok:  5.00, cacheReadPerMTok: 0.50,  cacheWritePerMTok:  6.25, outputPerMTok: 25.00, contextWindowTokens: 1_000_000 },
-  'claude-opus-4-6':    { inputPerMTok:  5.00, cacheReadPerMTok: 0.50,  cacheWritePerMTok:  6.25, outputPerMTok: 25.00, contextWindowTokens: 1_000_000 },
+  // claude-opus-4-6, claude-sonnet-4-6 history: until the 1M window left beta on 2026-03-13 (Anthropic's
+  // release notes), a request over 200K input tokens was billed whole at the long-context rate.
+  'claude-opus-4-6': { inputPerMTok: 5.00, cacheReadPerMTok: 0.50, cacheWritePerMTok: 6.25, outputPerMTok: 25.00, contextWindowTokens: 1_000_000,
+                       history: [
+                         { until: '2026-03-13T00:00:00Z', inputPerMTok: 5.00, cacheReadPerMTok: 0.50, cacheWritePerMTok: 6.25, outputPerMTok: 25.00,
+                           longContextThresholdTokens: 200_000, inputAboveThresholdPerMTok: 10.00, cacheReadAboveThresholdPerMTok: 1.00, cacheWriteAboveThresholdPerMTok: 12.50, outputAboveThresholdPerMTok: 37.50 },
+                       ] },
   'claude-opus-4-7':    { inputPerMTok:  5.00, cacheReadPerMTok: 0.50,  cacheWritePerMTok:  6.25, outputPerMTok: 25.00, contextWindowTokens: 1_000_000 },
   'claude-opus-4-8':    { inputPerMTok:  5.00, cacheReadPerMTok: 0.50,  cacheWritePerMTok:  6.25, outputPerMTok: 25.00, contextWindowTokens: 1_000_000 },
   // claude-opus-5: added 2026-08-07, now GA per Anthropic's pricing page — same rate as Opus 4.8.
@@ -236,13 +362,21 @@ const RATES: Record<string, ModelRates> = {
   // claude-sonnet-5-5: added 2026-09-28. Same input/output/cache-write rate as Sonnet 5, but cache hits are
   // 0.05x base input ($0.10/MTok), like Opus 5.5 — corrected 2026-10-11 from $0.20 (Anthropic's pricing
   // page, footnote 2). No fast mode (only Opus 5.5/5/4.8 support it).
-  'claude-sonnet-5-5':  { inputPerMTok:  2.00, cacheReadPerMTok: 0.10,  cacheWritePerMTok:  2.50, outputPerMTok: 10.00, contextWindowTokens: 1_000_000 },
+  // claude-sonnet-5-5 history: Anthropic's release notes date the cache-read cut ($0.20 to $0.10) 2026-10-07.
+  'claude-sonnet-5-5': { inputPerMTok: 2.00, cacheReadPerMTok: 0.10, cacheWritePerMTok: 2.50, outputPerMTok: 10.00, contextWindowTokens: 1_000_000,
+                         history: [
+                           { until: '2026-10-07T00:00:00Z', inputPerMTok: 2.00, cacheReadPerMTok: 0.20, cacheWritePerMTok: 2.50, outputPerMTok: 10.00 },
+                         ] },
   // claude-opus-5-6, claude-sonnet-5-6: added 2026-12-27 — on both Anthropic's pricing page and Copilot's, at the
   // same rates as Opus 5.5 and Sonnet 5.5 (0.05x cache hits). Sonnet 5.6 has no fast mode.
   'claude-opus-5-6':    { inputPerMTok:  4.00, cacheReadPerMTok: 0.20,  cacheWritePerMTok:  5.00, outputPerMTok: 20.00, contextWindowTokens: 1_000_000 },
   'claude-sonnet-5-6':  { inputPerMTok:  2.00, cacheReadPerMTok: 0.10,  cacheWritePerMTok:  2.50, outputPerMTok: 10.00, contextWindowTokens: 1_000_000 },
   // fast mode for Opus 4.6 was removed 2026-06-29 — requests now run at standard speed/rates despite the -fast suffix.
-  'claude-opus-4-6-fast':{ inputPerMTok:  5.00, cacheReadPerMTok: 0.50, cacheWritePerMTok:  6.25, outputPerMTok:  25.00, contextWindowTokens: 1_000_000 },
+  // claude-opus-4-6-fast history: fast mode billed $30/$150 (6x) until it was removed on 2026-06-29.
+  'claude-opus-4-6-fast': { inputPerMTok: 5.00, cacheReadPerMTok: 0.50, cacheWritePerMTok: 6.25, outputPerMTok: 25.00, contextWindowTokens: 1_000_000,
+                            history: [
+                              { until: '2026-06-29T00:00:00Z', inputPerMTok: 30.00, cacheReadPerMTok: 3.00, cacheWritePerMTok: 37.50, outputPerMTok: 150.00 },
+                            ] },
   // fast mode for Opus 4.7 is confirmed removed as of this refresh (2026-08-07) — Anthropic's docs now state
   // requests with speed:"fast" return an error. Entry frozen for historical sessions only.
   'claude-opus-4-7-fast':{ inputPerMTok: 30.00, cacheReadPerMTok: 3.00, cacheWritePerMTok: 37.50, outputPerMTok: 150.00, contextWindowTokens: 1_000_000 },
@@ -283,9 +417,14 @@ const RATES: Record<string, ModelRates> = {
   // $2.50/$0.25/$15.00 for a prompt over 200K (it was carried flat here while Copilot's page, which
   // doesn't show the tier, was the only source). Deprecated: Google routes it to gemini-3.8-flash from
   // 2026-12-01, so this row is for historical sessions from then on.
-  'gemini-2.5-pro':  { inputPerMTok: 1.25, cacheReadPerMTok: 0.125, cacheWritePerMTok: 0, outputPerMTok: 10.00, contextWindowTokens: 1_000_000,
-                       longContextThresholdTokens: 200_000,
-                       inputAboveThresholdPerMTok: 2.50, cacheReadAboveThresholdPerMTok: 0.25, outputAboveThresholdPerMTok: 15.00 },
+  // gemini-2.5-pro from 2026-12-01: Google routes every request to gemini-3.8-flash and bills it at that
+  // model's rate, so the current fields mirror gemini-3.8-flash (keep the two in step) and the history
+  // keeps the $1.25/$0.125/$10.00 price, with its 200K tier, for earlier requests.
+  'gemini-2.5-pro': { inputPerMTok: 0.75, cacheReadPerMTok: 0.075, cacheWritePerMTok: 0, outputPerMTok: 3.75, contextWindowTokens: 1_000_000,
+                      history: [
+                        { until: '2026-12-01T00:00:00Z', inputPerMTok: 1.25, cacheReadPerMTok: 0.125, cacheWritePerMTok: 0, outputPerMTok: 10.00,
+                          longContextThresholdTokens: 200_000, inputAboveThresholdPerMTok: 2.50, cacheReadAboveThresholdPerMTok: 0.25, outputAboveThresholdPerMTok: 15.00 },
+                      ] },
   'gemini-3-flash':  { inputPerMTok: 0.50, cacheReadPerMTok: 0.05,  cacheWritePerMTok: 0, outputPerMTok:  3.00, contextWindowTokens: 1_000_000 },
   // gemini-3-flash-preview, gemini-3.1-pro-preview: added 2026-11-08 — these are the model ids Google's
   // own pricing page actually uses; Copilot's display names gave the un-suffixed keys above. normalizeCostKey
@@ -293,7 +432,10 @@ const RATES: Record<string, ModelRates> = {
   // un-suffixed key entirely and showed ~$? . Same rates as their un-suffixed twins by definition — the
   // preview is the only form Google lists a price for. Keep the pairs in step.
   'gemini-3-flash-preview': { inputPerMTok: 0.50, cacheReadPerMTok: 0.05, cacheWritePerMTok: 0, outputPerMTok: 3.00, contextWindowTokens: 1_000_000 },
-  'gemini-3-pro':    { inputPerMTok: 2.00, cacheReadPerMTok: 0.20,  cacheWritePerMTok: 0, outputPerMTok: 12.00, contextWindowTokens: 1_000_000 },
+  // gemini-3-pro: Google prices Gemini 3 Pro like 3.1 Pro, $4.00/$0.40/$18.00 for a prompt over 200K.
+  'gemini-3-pro': { inputPerMTok: 2.00, cacheReadPerMTok: 0.20, cacheWritePerMTok: 0, outputPerMTok: 12.00, contextWindowTokens: 1_000_000,
+                    longContextThresholdTokens: 200_000,
+                    inputAboveThresholdPerMTok: 4.00, cacheReadAboveThresholdPerMTok: 0.40, outputAboveThresholdPerMTok: 18.00 },
   // gemini-3.1-pro: long-context surcharge above 200K tokens/call confirmed 2026-08-12 (2x input/cache-read, 1.5x output).
   'gemini-3.1-pro-preview': { inputPerMTok: 2.00, cacheReadPerMTok: 0.20, cacheWritePerMTok: 0, outputPerMTok: 12.00, contextWindowTokens: 1_000_000,
                        longContextThresholdTokens: 200_000,
@@ -314,8 +456,15 @@ const RATES: Record<string, ModelRates> = {
   // ended on 2026-11-30, as its page had said; both are $4.00/$0.20/$20.00 from 2026-12-01 (Google's page,
   // Copilot's and OpenCode Zen all agree). Argon is deprecated: from 2026-12-15 Google routes its requests to
   // gemini-4-carbon at Carbon's rate, which is the same, so traces that still report argon stay correct.
-  'gemini-4-argon':  { inputPerMTok: 4.00, cacheReadPerMTok: 0.20,  cacheWritePerMTok: 0, outputPerMTok: 20.00, contextWindowTokens: 0 },
-  'gemini-4-carbon': { inputPerMTok: 4.00, cacheReadPerMTok: 0.20,  cacheWritePerMTok: 0, outputPerMTok: 20.00, contextWindowTokens: 0 },
+  // gemini-4-argon, gemini-4-carbon history: Google's promotional $2.00/$0.10/$10.00 until 2026-11-30.
+  'gemini-4-argon': { inputPerMTok: 4.00, cacheReadPerMTok: 0.20, cacheWritePerMTok: 0, outputPerMTok: 20.00, contextWindowTokens: 0,
+                      history: [
+                        { until: '2026-12-01T00:00:00Z', inputPerMTok: 2.00, cacheReadPerMTok: 0.10, cacheWritePerMTok: 0, outputPerMTok: 10.00 },
+                      ] },
+  'gemini-4-carbon': { inputPerMTok: 4.00, cacheReadPerMTok: 0.20, cacheWritePerMTok: 0, outputPerMTok: 20.00, contextWindowTokens: 0,
+                       history: [
+                         { until: '2026-12-01T00:00:00Z', inputPerMTok: 2.00, cacheReadPerMTok: 0.10, cacheWritePerMTok: 0, outputPerMTok: 10.00 },
+                       ] },
   // gemini-4-hydrogen, gemini-4-neon: added 2026-11-24 — on Google's own pricing page and Copilot's at the same
   // rates, with no promotion, prompt-length tier or cache-write charge.
   'gemini-4-hydrogen': { inputPerMTok: 1.50, cacheReadPerMTok: 0.075, cacheWritePerMTok: 0, outputPerMTok: 7.50, contextWindowTokens: 0 },
@@ -464,7 +613,14 @@ export function setCloudRateOverrides(rates: Record<string, Omit<ModelRates, 'co
       outputPerMTok: r.outputPerMTok,
     }
     const local = RATES_BY_COST_KEY.get(key)
-    map.set(key, local ? { ...local, ...flat } : { ...flat, contextWindowTokens: 0 })
+    // A cloud rate equal to the local current price is the central table echoing this file, so the
+    // local price history still applies to older calls. A different one is the organization's own
+    // rate, which applies to every call: the vendor's earlier list prices don't.
+    const same = local !== undefined && local.inputPerMTok === flat.inputPerMTok && local.cacheReadPerMTok === flat.cacheReadPerMTok
+      && local.cacheWritePerMTok === flat.cacheWritePerMTok && local.outputPerMTok === flat.outputPerMTok
+    if (!local) { map.set(key, { ...flat, contextWindowTokens: 0 }); continue }
+    const { history: _history, ...current } = local
+    map.set(key, same ? { ...local, ...flat } : { ...current, ...flat })
   }
   cloudRateOverrides = map
 }
@@ -499,12 +655,13 @@ function cachedCostKey(modelId: string): string {
 // a genuinely unrecognized model and prompting a RATES addition is the intended
 // failure mode elsewhere in this file — a confidently wrong number is worse than a
 // visible gap.
-export function lookupRates(modelId: string): ModelRates | null {
+//
+// `atMs` (epoch ms) picks the rate in force at that instant (ratesAt); without it, the current rate.
+export function lookupRates(modelId: string, atMs?: number): ModelRates | null {
   if (!modelId) return null
   const key = cachedCostKey(modelId)
-  const cloudRate = cloudRateOverrides.get(key)
-  if (cloudRate) return cloudRate
-  return RATES_BY_COST_KEY.get(key) ?? null
+  const rates = cloudRateOverrides.get(key) ?? RATES_BY_COST_KEY.get(key)
+  return rates ? ratesAt(rates, atMs) : null
 }
 
 // ── Cost math ────────────────────────────────────────────────────────────────
@@ -531,6 +688,32 @@ export function lookupRates(modelId: string): ModelRates | null {
 // A missing per-category above-threshold rate (e.g. cache write on a model with no cache-write
 // pricing) keeps that category's flat rate. Threshold defaults to 200K if the above-threshold rates
 // are set without one (kept for claude-sonnet-4 parity — every model added since sets it).
+// A model's rates at one instant (epoch ms): its current fields, or the history entry in force then.
+// No instant, or one after the last change, gives the current rates.
+export function ratesAt(rates: ModelRates, atMs: number | undefined): ModelRates {
+  const history = rates.history
+  if (!history || history.length === 0 || atMs === undefined || !Number.isFinite(atMs)) return rates
+  for (const entry of history) {
+    if (atMs < Date.parse(entry.until)) {
+      const {
+        history: _history, longContextThresholdTokens: _threshold, inputAboveThresholdPerMTok: _input,
+        outputAboveThresholdPerMTok: _output, cacheReadAboveThresholdPerMTok: _read,
+        cacheWriteAboveThresholdPerMTok: _write, ...rest
+      } = rates
+      const { until: _until, ...period } = entry
+      return { ...rest, ...period }
+    }
+  }
+  return rates
+}
+
+/** The rate a cache write is billed at. A model with no cache-write price of its own (OpenAI before
+ *  GPT-5.6, Google, xAI and most others) bills the tokens a call writes to its cache as ordinary
+ *  input, so a 0 cache-write rate means "at the input rate", never free. */
+export function cacheWriteRateOf(rates: ModelRates): number {
+  return rates.cacheWritePerMTok > 0 ? rates.cacheWritePerMTok : rates.inputPerMTok
+}
+
 function longContextRates(rates: ModelRates): ModelRates {
   return {
     ...rates,
@@ -582,7 +765,7 @@ export function calcAggregateCostWithRates(
 ): number {
   return (inputTokens     / 1_000_000) * rates.inputPerMTok
        + (cacheReadTokens / 1_000_000) * rates.cacheReadPerMTok
-       + (cacheWriteTokens/ 1_000_000) * rates.cacheWritePerMTok
+       + (cacheWriteTokens/ 1_000_000) * cacheWriteRateOf(rates)
        + (outputTokens    / 1_000_000) * rates.outputPerMTok
 }
 
@@ -596,6 +779,8 @@ export interface CostTimelineEntry {
   cacheCreateTokens?: number
   /** Of cacheCreateTokens, the writes with a 1-hour TTL (Anthropic): billed at oneHourCacheWriteRate. */
   cacheCreate1hTokens?: number
+  /** When the call was made (ISO 8601): it is priced at the rate in force then (ratesAt). */
+  timestamp?: string
 }
 
 /** The session fields calcSessionCostUsd reads — structurally satisfied by SessionSummaryCard. */
@@ -606,6 +791,9 @@ export interface CostSession {
   cacheReadTokens: number
   cacheCreateTokens?: number
   cacheCreate1hTokens?: number
+  /** When the session started (ISO 8601): the instant its calls without a timestamp of their own,
+   *  and the remainder priced on its totals, are priced at. */
+  startTime?: string
   timeline?: CostTimelineEntry[]
 }
 
@@ -628,7 +816,7 @@ export function oneHourCacheWriteRate(rates: ModelRates): number {
 function oneHourWriteSurcharge(cacheCreate1h: number, cacheCreate: number, rates: ModelRates): number {
   const tokens = Math.min(Math.max(0, cacheCreate1h), Math.max(0, cacheCreate))
   if (tokens <= 0) return 0
-  return (tokens / 1_000_000) * Math.max(0, oneHourCacheWriteRate(rates) - rates.cacheWritePerMTok)
+  return (tokens / 1_000_000) * Math.max(0, oneHourCacheWriteRate(rates) - cacheWriteRateOf(rates))
 }
 
 /** Whether a timeline entry is one model call that calcSessionCostUsd prices on its own: any entry
@@ -639,10 +827,17 @@ export function isPricedCallEntry(e: CostTimelineEntry): boolean {
   return hasCallTokens(e)
 }
 
+/** An ISO 8601 timestamp as epoch ms, or undefined when there is none or it doesn't parse. */
+function instantOf(timestamp: string | undefined): number | undefined {
+  const ms = timestamp ? Date.parse(timestamp) : NaN
+  return Number.isFinite(ms) ? ms : undefined
+}
+
 /** Cost of one timeline call entry. `inputTokens` is inclusive of cache reads/writes (as stored);
- *  the raw, uncached portion is what gets the input rate. */
-export function calcEntryCostUsd(entry: CostTimelineEntry, sessionModel: string): number {
-  const rates = lookupRates(entry.model || sessionModel)
+ *  the raw, uncached portion is what gets the input rate. The call is priced at the rate in force
+ *  at its own timestamp, else at `sessionAtMs` (the session's start), else at the current rate. */
+export function calcEntryCostUsd(entry: CostTimelineEntry, sessionModel: string, sessionAtMs?: number): number {
+  const rates = lookupRates(entry.model || sessionModel, instantOf(entry.timestamp) ?? sessionAtMs)
   if (!rates) return 0
   const cacheRead   = entry.cacheReadTokens   ?? 0
   const cacheCreate = entry.cacheCreateTokens ?? 0
@@ -665,10 +860,11 @@ export function calcEntryCostUsd(entry: CostTimelineEntry, sessionModel: string)
  */
 export function calcSessionCostUsd(session: CostSession): number {
   const modelId = session.model || ''
+  const startMs = instantOf(session.startTime)
   const calls = (session.timeline ?? []).filter(isPricedCallEntry)
   let perCall = 0, input = 0, cacheRead = 0, cacheCreate = 0, cacheCreate1h = 0, output = 0
   for (const e of calls) {
-    perCall += calcEntryCostUsd(e, modelId)
+    perCall += calcEntryCostUsd(e, modelId, startMs)
     const cr = e.cacheReadTokens ?? 0, cw = e.cacheCreateTokens ?? 0
     input += Math.max(0, (e.inputTokens ?? 0) - cr - cw)
     cacheRead += cr
@@ -676,7 +872,7 @@ export function calcSessionCostUsd(session: CostSession): number {
     cacheCreate1h += Math.min(cw, e.cacheCreate1hTokens ?? 0)
     output += e.outputTokens ?? 0
   }
-  const rates = lookupRates(modelId)
+  const rates = lookupRates(modelId, startMs)
   if (!rates) return perCall
   const totalCacheCreate = session.cacheCreateTokens ?? 0
   const totalInput = Math.max(0, session.inputTokens - session.cacheReadTokens - totalCacheCreate)
@@ -697,8 +893,9 @@ export function calcTokenCostUsd(
   cacheWriteTokens: number,
   outputTokens: number,
   modelId: string,
+  atMs?: number,
 ): number {
-  const rates = lookupRates(modelId)
+  const rates = lookupRates(modelId, atMs)
   if (!rates) return 0
   return calcCallCostWithRates(inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, rates)
 }
@@ -710,8 +907,9 @@ export function calcAggregateTokenCostUsd(
   cacheWriteTokens: number,
   outputTokens: number,
   modelId: string,
+  atMs?: number,
 ): number {
-  const rates = lookupRates(modelId)
+  const rates = lookupRates(modelId, atMs)
   if (!rates) return 0
   return calcAggregateCostWithRates(inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, rates)
 }

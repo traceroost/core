@@ -8,10 +8,8 @@
  * menu's checkbox stays the place to change it later.
  *
  * The dashboard window has no preload (window.ts), so the question is a native dialog from the
- * shell, like the AppImage launcher offer, not a prompt inside the dashboard. It is attached to the
- * dashboard window (a sheet on macOS) and asked only while that window is on screen: a dialog with
- * no window is app-modal on macOS and holds up the main thread, so a Quit, a SIGTERM or a sign-out
- * that arrived while it was open could not flush the collector or release the data directory.
+ * shell, not a prompt inside the dashboard: a small window of the app's own (questionWindow.ts),
+ * never a native message box, which on macOS can hold up a quit while it is open.
  */
 
 export interface LoginOfferInput {
@@ -29,16 +27,12 @@ export interface LoginOfferInput {
   /** macOS: running from the disk image or App Translocation. A login item would point at a path
    *  that is gone after the next restart, so wait until the app has been moved. */
   runningFromDiskImage: boolean
-  /** The dashboard window is open and visible, so the question can be attached to it. With no
-   *  window on screen (closed to the tray or menu bar), it waits for a later launch. */
-  windowShown: boolean
 }
 
 export function shouldOfferLaunchAtLogin(input: LoginOfferInput): boolean {
   if (input.answered !== undefined) return false
   if (input.launchAtLoginOn || input.launchedAtLogin) return false
   if (!input.isPackaged || input.runningFromDiskImage) return false
-  if (!input.windowShown) return false
   return input.ownsRunningCollector
 }
 
