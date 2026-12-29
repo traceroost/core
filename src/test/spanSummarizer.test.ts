@@ -324,6 +324,78 @@ suite('SpanSummarizer', () => {
       assert.ok(copilot?.filesChanged.includes('README.md'))
     })
 
+    // Copilot omits gen_ai.output.messages unless captureContent is on (off by default), and its
+    // finish_reasons is always ["stop"], so a chat span's action is read from the spans after it.
+    suite('Copilot chat actions without captured content', () => {
+      const T = (s: number) => String(1700000000000000000 + s * 1_000_000_000)
+      const chat = (parent: string, traceId: string, at: number, extra: Partial<Span> = {}) =>
+        makeChildSpan(parent, {
+          traceId, name: 'chat gpt-4o', startTime: T(at), endTime: T(at + 0.5),
+          attributes: [makeAttr('gen_ai.request.model', 'gpt-4o'), makeAttr('gen_ai.response.finish_reasons', 'stop')],
+          ...extra,
+        })
+      const tool = (parent: string, traceId: string, at: number, name: string) =>
+        makeChildSpan(parent, {
+          traceId, name: `execute_tool ${name}`, startTime: T(at), endTime: T(at + 0.2),
+          attributes: [makeAttr('gen_ai.tool.name', name)],
+        })
+      const llmActions = (sess: { timeline: { type: string; action?: string }[] } | undefined) =>
+        (sess?.timeline ?? []).filter(e => e.type === 'llm').map(e => e.action)
+
+      test('labels a call followed by tools with those tools, and the last call as the answer', () => {
+        const agent = makeAgentSpan({ traceId: 'cp-act', spanId: 'cp-act-root', userRequest: 'add a test' })
+        const spans = [
+          agent,
+          chat('cp-act-root', 'cp-act', 1),
+          tool('cp-act-root', 'cp-act', 2, 'read_file'),
+          tool('cp-act-root', 'cp-act', 3, 'create_file'),
+          chat('cp-act-root', 'cp-act', 4),
+          tool('cp-act-root', 'cp-act', 5, 'run_in_terminal'),
+          chat('cp-act-root', 'cp-act', 6),
+        ]
+        const copilot = summarizeSpans(spans).sessions.find(s => s.source === 'copilot')
+        assert.deepStrictEqual(llmActions(copilot), [
+          'called read_file, create_file', 'called run_in_terminal', 'text response',
+        ])
+        assert.strictEqual(copilot?.outcome, 'text_response')
+      })
+
+      test('prefers the captured reply when Copilot sent one', () => {
+        const agent = makeAgentSpan({ traceId: 'cp-cap', spanId: 'cp-cap-root', userRequest: 'explain' })
+        const reply = JSON.stringify([{ role: 'assistant', parts: [{ type: 'tool_call', id: '1', name: 'grep_search' }] }])
+        const spans = [
+          agent,
+          chat('cp-cap-root', 'cp-cap', 1, {
+            attributes: [makeAttr('gen_ai.request.model', 'gpt-4o'), makeAttr('gen_ai.output.messages', reply)],
+          }),
+        ]
+        const copilot = summarizeSpans(spans).sessions.find(s => s.source === 'copilot')
+        assert.deepStrictEqual(llmActions(copilot), ['called grep_search'])
+        assert.strictEqual(copilot?.outcome, 'tool_calls')
+      })
+
+      test('leaves an errored call unlabelled', () => {
+        const agent = makeAgentSpan({ traceId: 'cp-err', spanId: 'cp-err-root', userRequest: 'fix it' })
+        const spans = [agent, chat('cp-err-root', 'cp-err', 1, { status: { code: 2, message: 'rate limited' } })]
+        const copilot = summarizeSpans(spans).sessions.find(s => s.source === 'copilot')
+        assert.deepStrictEqual(llmActions(copilot), ['unknown'])
+        assert.strictEqual(copilot?.outcome, 'unknown')
+      })
+
+      test('keeps an in-progress session unknown and does not call its last call the answer', () => {
+        // No invoke_agent span yet: the summarizer synthesizes one from the orphaned children.
+        const spans = [
+          chat('cp-live-root', 'cp-live', 1),
+          tool('cp-live-root', 'cp-live', 2, 'read_file'),
+          chat('cp-live-root', 'cp-live', 3),
+        ]
+        const copilot = summarizeSpans(spans).sessions.find(s => s.source === 'copilot')
+        assert.ok(copilot)
+        assert.deepStrictEqual(llmActions(copilot), ['called read_file', 'unknown'])
+        assert.strictEqual(copilot?.outcome, 'unknown')
+      })
+    })
+
     test('does not guess which session owns orphaned spans when a trace has more than one Copilot session', () => {
       const agentA = makeAgentSpan({ traceId: 'copilot-ambiguous', spanId: 'agent-a', userRequest: 'first request' })
       const agentB = makeAgentSpan({ traceId: 'copilot-ambiguous', spanId: 'agent-b', userRequest: 'second request' })
