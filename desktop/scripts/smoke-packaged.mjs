@@ -191,6 +191,19 @@ try {
   const ingest = await post(`http://127.0.0.1:${OTLP_PORT}/v1/traces`, oneSpanTrace(traceId))
   check(ingest.status === 200, `OTLP span accepted (status ${ingest.status})`)
 
+  // ── The one-time "Keep collecting after a restart?" question (loginOffer.ts) ──
+  // A fresh HOME has never answered it, so a packaged app that owns its collector asks it once its
+  // window is on screen. Quit only after the app has said whether it asked: the quit below must
+  // then work with the question still open, as it must for a user who quits or signs out instead.
+  // Not a check of its own: on Linux an AppImage asks about its launcher entry first and waits for
+  // that answer, so this question may never come up in the time given.
+  let offerLog
+  for (const deadline = Date.now() + 40_000; Date.now() < deadline && exit === undefined; await delay(200)) {
+    const text = readText(logPath) ?? ''
+    if (/asking whether to keep collecting|not asking about Launch at Login/.test(text)) { offerLog = text; break }
+  }
+  console.log(`smoke: keep-collecting question ${offerLog === undefined ? 'not reached' : /asking whether to keep collecting/.test(offerLog) ? 'open' : 'not asked'} when quitting`)
+
   // ── Quit: SIGTERM (POSIX) or `--quit` (Windows) → app.quit() → collector flushed, lock released ──
   const collectorPid = held.pid
   const how = quitWithArg ? '`traceroost-desktop --quit`' : 'SIGTERM'

@@ -685,7 +685,10 @@ async function offerLaunchAtLogin(): Promise<void> {
     windowShown: win !== undefined && !win.isDestroyed() && win.isVisible(),
   })
   // The window is created hidden and shown once its page is ready, so give it a moment first.
-  if (!shouldOfferLaunchAtLogin({ ...input(), windowShown: true })) return
+  if (!shouldOfferLaunchAtLogin({ ...input(), windowShown: true })) {
+    log.write('[desktop] not asking about Launch at Login this time')
+    return
+  }
   const shown = await windowOnScreen(30_000)
   if (quitting || !shouldOfferLaunchAtLogin(input()) || !win) {
     log.write(`[desktop] not asking about Launch at Login this time (window shown: ${shown})`)
