@@ -19,7 +19,8 @@
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { claudeUsageRows } from './claudeUsageLines'
+import { claudeUsageRows, claudeMainThreadUsage, claudeBilledModel, claudeAdvisorCalls } from './claudeUsageLines'
+import { claudeOneHourCacheWrites } from './claudeCacheTtl'
 import { calcEntryCostUsd } from './pricing'
 import { readIfExists, writeConfigFile } from './autoConfigNode'
 
@@ -39,12 +40,12 @@ export type GuardDecision =
 export const GUARD_HOOK_MARKER = ' guard check '
 
 /** Estimated USD cost of one Claude Code transcript's lines: each model call once (the last,
- *  fullest usage snapshot of a streamed reply), at its own model's rate, one-hour cache writes at
- *  their own rate. */
+ *  fullest usage snapshot of a streamed reply), at its own model's rate (its fast rate in fast
+ *  mode), one-hour cache writes at their own rate, and any advisor it consulted at the advisor's. */
 export function transcriptCostUsd(lines: string[]): number {
   const rows = lines.map(line => { try { return JSON.parse(line) as unknown } catch { return undefined } })
   let total = 0
-  for (const i of claudeUsageRows(rows)) {
+  for (const i of claudeUsageRows(rows, claudeMainThreadUsage(rows))) {
     const row = rows[i] as Record<string, unknown>
     const msg = row.message as Record<string, unknown>
     const u = msg.usage as Record<string, unknown>
@@ -52,17 +53,28 @@ export function transcriptCostUsd(lines: string[]): number {
     const input = num(u.input_tokens)
     const cacheRead = num(u.cache_read_input_tokens)
     const cacheCreate = num(u.cache_creation_input_tokens)
-    const creation = u.cache_creation as Record<string, unknown> | undefined
+    const model = typeof msg.model === 'string' ? claudeBilledModel(msg.model, u) : undefined
     total += calcEntryCostUsd({
       type: 'llm',
-      model: typeof msg.model === 'string' ? msg.model : undefined,
+      model,
       // calcEntryCostUsd takes the prompt size inclusive of cache reads and writes.
       inputTokens: input + cacheRead + cacheCreate,
       cacheReadTokens: cacheRead,
       cacheCreateTokens: cacheCreate,
-      cacheCreate1hTokens: num(creation?.ephemeral_1h_input_tokens),
+      cacheCreate1hTokens: claudeOneHourCacheWrites(u, cacheCreate),
       outputTokens: num(u.output_tokens),
     }, '')
+    for (const adv of claudeAdvisorCalls(u)) {
+      total += calcEntryCostUsd({
+        type: 'llm',
+        model: adv.model,
+        inputTokens: adv.input + adv.cacheRead + adv.cacheCreate,
+        cacheReadTokens: adv.cacheRead,
+        cacheCreateTokens: adv.cacheCreate,
+        cacheCreate1hTokens: adv.cacheCreate1h,
+        outputTokens: adv.output,
+      }, '')
+    }
   }
   return total
 }

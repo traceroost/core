@@ -107,11 +107,6 @@ aiCredits = cost / 0.01
   pricing page at the same rate ($2.00/$0.50/$8.00) that Codex CLI uses directly (see the Codex
   section below), so `RATES` is left unchanged. Copilot apparently just doesn't currently offer it
   as a selectable model; that's a different thing from the rate being wrong.
-- `gpt-5.1-codex`, `gpt-5.1-codex-mini`, `gpt-5.1-codex-max`: not independently re-confirmed in the
-  2026-08-07 refresh: absent from the general API pricing page (only base `gpt-5.1` was listed,
-  and it turned out to have been repriced down to $1.25/$10.00 from $1.75/$14.00). Left unchanged
-  at their prior values on the assumption they didn't move, but that's unverified. Re-check next
-  refresh.
 - **New third-party marketplace models** (`grok-4.5`, `kimi-k3`, `gemini-3.6-flash`): added
   2026-08-07 from the Copilot pricing page. Exact telemetry model-ID slugs are unconfirmed (guessed
   from the docs display name, following the existing naming convention); verify against real
@@ -413,14 +408,42 @@ Model name available on `codex.user_prompt`, `codex.turn_ttft`, and `codex.tool_
 | `gpt-5.3-codex-spark`   | TBD     | TBD          | —           | TBD     | —              | Research preview; specialized low-latency hardware; not available in the API, no rates published |
 | `gpt-5.2`               | $1.75   | $0.175       | —           | $14.00  | 90%            | Deprecated                                     |
 | `gpt-5.1`               | $1.25   | $0.125       | —           | $10.00  | 90%            | Corrected 2026-08-07 (was $1.75/$14.00; repriced down below gpt-5.2) |
-| `gpt-5.1-codex`         | $1.75   | $0.175       | —           | $14.00  | 90%            | Deprecated; not independently re-confirmed since 2026-08-07 (see Known gaps) |
-| `gpt-5.1-codex-mini`    | $0.75   | $0.075       | —           | $4.50   | 90%            | Deprecated; not independently re-confirmed since 2026-08-07 (see Known gaps) |
+| `gpt-5.1-codex`         | $1.25   | $0.125       | —           | $10.00  | 90%            | Shut down. Rate from the model's own page on OpenAI's API docs (checked 2026-12-29), as is `gpt-5.1-codex-max`'s, the same |
+| `gpt-5.1-codex-mini`    | $0.25   | $0.025       | —           | $2.00   | 90%            | Shut down. Rate from the model's own page on OpenAI's API docs (checked 2026-12-29) |
 | `gpt-5`                 | $1.25   | $0.125       | —           | $10.00  | 90%            | Added 2026-08-26, confirmed on OpenAI's general API pricing page; not independently confirmed as reachable through Codex CLI or Copilot specifically (see Known gaps) |
 | `gpt-4.1`               | $2.00   | $0.50        | —           | $8.00   | 75%            | Confirmed 2026-08-12 on OpenAI's general API pricing page (not currently on Copilot's own model list; see the Copilot section's Known gaps) |
 | `gpt-4.1-mini`          | $0.40   | $0.10        | —           | $1.60   | 75%            | Added 2026-08-12, new to `RATES`, confirmed on the API pricing page |
 | `gpt-4.1-nano`          | $0.10   | $0.025       | —           | $0.40   | 75%            | Added 2026-08-26; see Known gaps (same relevance caveat as `gpt-5` above) |
 | `gpt-5-nano`            | $0.05   | $0.005       | —           | $0.40   | 90%            | Added 2026-08-26; see Known gaps (same relevance caveat as `gpt-5` above) |
 | `codex-mini-latest`     | $1.50   | $0.375       | —           | $6.00   | 75%            | Fine-tuned o4-mini; 200K ctx; deprecated       |
+
+**Fast mode (Codex `service_tier` "fast" or "priority"):** OpenAI renamed Priority processing Fast mode on
+2026-07-30 and prices it per model, not as one multiplier. `RATES` keys each Fast mode price as `<model>-fast`, the
+same convention as Claude's fast mode, and the Codex log reader prices a call made in Fast mode at that key (at the
+model's standard rate when the model has none). Source: OpenAI's Fast mode page, <https://openai.com/api-fast-mode/>
+(read 2026-12-29 from a copy dated 2026-12-11), input / cached input / output per 1M tokens:
+
+| Key | Input | Cached input | Output |
+|-----|-------|--------------|--------|
+| `gpt-6.2-astra-fast` | $16.00 | $0.80 | $80.00 |
+| `gpt-6.2-sol-fast`, `gpt-6.1-sol-fast` | $4.00 | $0.20 | $20.00 |
+| `gpt-6-astra-fast` | $20.00 | $2.00 | $100.00 |
+| `gpt-6.1-terra-fast` | $2.00 | $0.10 | $10.00 |
+| `gpt-6-sol-fast` | $4.00 | $0.40 | $20.00 |
+| `gpt-6-luna-fast` | $0.20 | $0.02 | $1.00 |
+| `gpt-5.6-sol-fast` | $8.00 | $0.80 | $40.00 |
+| `gpt-5.6-terra-fast` | $4.00 | $0.40 | $24.00 |
+| `gpt-5.6-luna-fast` | $0.40 | $0.04 | $2.40 |
+| `gpt-5.5-fast` | $12.50 | $1.25 | $75.00 |
+| `gpt-5.4-fast` | $5.00 | $0.50 | $30.00 |
+| `gpt-5.4-mini-fast` | $1.50 | $0.15 | $9.00 |
+| `gpt-5.3-codex-fast`, `gpt-5.2-fast` | $3.50 | $0.35 | $28.00 |
+| `gpt-5.1-fast`, `gpt-5.1-codex-fast`, `gpt-5-fast` | $2.50 | $0.25 | $20.00 |
+| `gpt-5-mini-fast` | $0.45 | $0.045 | $3.60 |
+
+The page lists long-context Fast prices for the GPT-6 and GPT-5.6 models without the figures in the copy read; those
+rows' cache-write rate (1.25x input) and long-context tier (2x input, cache reads and writes, 1.5x output) follow the
+family's shape and are derived, not read. GPT-5.5 and older have no long-context Fast price.
 
 **Credits to USD conversion:** Rates on the Codex CLI pricing page are expressed in credits. 1 USD = 25 credits. Verify by checking `inputPerMTok × 25` against the listed credits figure for any current model (e.g. gpt-5.6-sol: $4.00 × 25 = 100 credits, matching the page; re-confirmed 2026-09-28 via gpt-6-sol and gpt-6-luna, both matching exactly). As of the 2026-09-28 refresh the page's own explicit "1 USD = 25 credits" statement wasn't found in a general summary of the page (it may have moved or been reworded), but the arithmetic cross-check above still holds for every model checked, so the conversion itself hasn't changed; re-check the explicit statement's wording next pass. **Still missing as of 2026-11-08**, and the page now says only that credit purchase prices and discounts "depend on your plan or agreement." The ÷25 cross-check still lands exactly on the USD rates for every model listed on both this page and OpenAI's API page (Astra 250→$10.00, 6.1 Sol 50→$2.00, 6.1 Terra 25→$1.00, 6 Luna 2.5→$0.10, 5.6 Sol 100→$4.00), so the conversion is treated as holding, but note it is now the *only* basis for `daybreak-blue`/`daybreak-red`, which appear on no other page.
 
@@ -486,10 +509,6 @@ Model name available on `codex.user_prompt`, `codex.turn_ttft`, and `codex.tool_
   (consistent with not modeling fast mode for the rest of the Codex-only lineup either).
 - Reasoning tokens (`codex.usage.reasoning_output_tokens`): included in `gen_ai.usage.output_tokens` and billed at the standard output rate per available data; verify against the official rate card once it's fetchable (see Sources above).
 - Which GPT-5.6 variant (Sol/Terra/Luna) is the actual default model invoked by plain `codex` CLI runs (as opposed to an explicit model flag) is not confirmed by public docs.
-- `gpt-5.1-codex`, `gpt-5.1-codex-mini`, `gpt-5.1-codex-max`: absent from the general API pricing
-  page during the 2026-08-07, 2026-08-12, and 2026-08-26 refreshes (only base `gpt-5.1` is listed,
-  and it had in fact been repriced back on 2026-08-07). Left unchanged on the assumption they didn't
-  move; re-verify next refresh, ideally against the auth-gated rate card directly.
 - `gpt-5`, `gpt-4.1-nano`, `gpt-5-nano`: added 2026-08-26 from OpenAI's general API pricing page, but
   neither Copilot's nor Codex CLI's own docs mentioned any of them this pass, so it's unconfirmed whether
   they're actually reachable through either agent, or just present on the underlying API that
@@ -672,6 +691,23 @@ OpenCode uses token-based pricing for third-party models (routed through its pro
   `RATES` keys collapse to the same normalized key with different rate objects. If you add a key
   that trips this, the tests (`src/test/pricing.test.ts`) and `tsc`/`mocha` will fail loudly;
   rename one of the two so they don't collide.
+- **Rates over time (`history`):** a model's own fields are its current price. When a vendor changes a price, keep
+  the old one as a `history` entry (`until`: the instant the change took effect, ISO 8601 in UTC; every rate field,
+  long-context tier included, as it was). Each call is priced at the rate in force at its own timestamp
+  (`ratesAt`), so a refresh never re-prices past traces at today's rate. Add an entry only once the change has
+  happened: a promotion's announced end date stays in `promoNote` until then, since vendors have moved those dates.
+  Current entries: `gpt-5.6-luna`, `gpt-5.6-terra` (cut on 2026-07-30), `gpt-5.6-sol` (promotion 2026-08-21 to
+  2026-11-30), `daybreak-blue` (follows Sol), `gemini-4-argon`, `gemini-4-carbon` (promotion until 2026-11-30),
+  `claude-sonnet-5-5` (cache reads $0.20 until 2026-10-07), `claude-opus-4-6`, `claude-sonnet-4-6` (1M-beta
+  long-context tier until 2026-03-13), `claude-opus-4-6-fast` ($30/$150 until fast mode ended on 2026-06-29) and
+  `gemini-2.5-pro` (billed as `gemini-3.8-flash` from 2026-12-01, so its current fields mirror that row: keep them in
+  step). **Due next:** `gemini-3.6-flash`, `gemini-3.7-flash` and `gemini-3.8-flash` (and so `gemini-2.5-pro`) move
+  to $1.50/$0.15/$7.50 on 2027-01-01 if Google keeps its announced date; `mai-code-2` and `mai-code-2-flash` double
+  on 2027-05-17.
+- **A 0 cache-write rate means "billed as input".** A model with no cache-write price of its own (OpenAI before
+  GPT-5.6, Google, xAI, Moonshot and others) bills the tokens a call writes to its cache at its input rate
+  (`cacheWriteRateOf`), so a log that reports cache writes separately from input (Codex, Copilot) never prices them
+  as free. Set a non-zero rate only where the vendor publishes a separate cache-write price.
 - If a model appears in telemetry but is missing from the rate table, the UI shows `~$?` rather than $0
   to avoid silently under-reporting cost. Add the model to `RATES` in `pricing.ts` to resolve.
 - Pricing corrections that change displayed cost for real sessions (not just new-model additions)

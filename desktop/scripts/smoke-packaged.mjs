@@ -192,9 +192,9 @@ try {
   check(ingest.status === 200, `OTLP span accepted (status ${ingest.status})`)
 
   // ── The one-time "Keep collecting after a restart?" question (loginOffer.ts) ──
-  // A fresh HOME has never answered it, so a packaged app that owns its collector asks it once its
-  // window is on screen. Quit only after the app has said whether it asked: the quit below must
-  // then work with the question still open, as it must for a user who quits or signs out instead.
+  // A fresh HOME has never answered it, so a packaged app that owns its collector asks it, in a small
+  // window of its own. Quit only after the app has said whether it asked: the quit below must then
+  // work with the question still open, as it must for a user who quits or signs out instead.
   // Not a check of its own: on Linux an AppImage asks about its launcher entry first and waits for
   // that answer, so this question may never come up in the time given.
   let offerLog
