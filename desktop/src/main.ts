@@ -686,8 +686,12 @@ async function offerLaunchAtLogin(): Promise<void> {
   })
   // The window is created hidden and shown once its page is ready, so give it a moment first.
   if (!shouldOfferLaunchAtLogin({ ...input(), windowShown: true })) return
-  await windowOnScreen(30_000)
-  if (quitting || !shouldOfferLaunchAtLogin(input()) || !win) return
+  const shown = await windowOnScreen(30_000)
+  if (quitting || !shouldOfferLaunchAtLogin(input()) || !win) {
+    log.write(`[desktop] not asking about Launch at Login this time (window shown: ${shown})`)
+    return
+  }
+  log.write('[desktop] asking whether to keep collecting after a restart')
   // Attached to the window, never app-modal: see loginOffer.ts.
   const { response } = await dialog.showMessageBox(win, {
     type: 'question',
@@ -698,7 +702,10 @@ async function offerLaunchAtLogin(): Promise<void> {
     detail: LOGIN_OFFER.detail,
   })
   // Quitting closes the window and its question; that is no answer, so ask again next launch.
-  if (quitting) return
+  if (quitting) {
+    log.write('[desktop] quit while asking about Launch at Login; asking again next launch')
+    return
+  }
   if (response === 0) {
     prefs.update({ launchAtLoginOffer: 'enabled' })
     if (!launchAtLoginEnabled()) await toggleLaunchAtLogin()
