@@ -10,7 +10,8 @@ import {
   evidenceSessionIds, evidenceSessionLabel, evidenceSessionPrompt,
   repoInfo, repoDisplayName, repoTooltipName,
   requestGitOutcomesFor, availableWorkspaces, hasAnyWorkspace, logIngestProgress,
-  shownTraceColumns, traceColumnLayout, setTraceColumnShown, moveTraceColumn, moveTraceColumnTo, resetTraceColumns, exportOpen,
+  shownTraceColumns, traceColumnLayout, setTraceColumnShown, moveTraceColumn, moveTraceColumnTo, moveTraceColumnNextTo,
+  resetTraceColumns, exportOpen,
   setTraceColumnWidth,
 } from '../state'
 import {
@@ -46,7 +47,7 @@ import { isNonCodeCategory, languageAbbreviation, languageLabel } from '../langu
 import { planUsage, showLimitColumn } from '../planUsage'
 import { LimitUsedCell, LimitHitBanner, PlanLimitDetail } from './PlanLimits'
 import { scrollBehavior } from '../a11y'
-import { IconChevron, IconError } from '../icons'
+import { IconChevron, IconColumns, IconError } from '../icons'
 
 // ── Session detail panel (shown in expanded row) ──────────────────────────────
 
@@ -1589,6 +1590,8 @@ function ColumnResizer({ label, width, onLive, onCommit, onReset }: {
         e.stopPropagation()
         const handle = e.currentTarget as HTMLElement
         handle.setPointerCapture?.(e.pointerId)
+        // The header itself is draggable (to move the column); a resize mustn't start that drag.
+        if (handle.parentElement) handle.parentElement.draggable = false
         drag.current = { x: e.clientX, from: width, px: width }
       }}
       onPointerMove={e => {
@@ -1603,10 +1606,16 @@ function ColumnResizer({ label, width, onLive, onCommit, onReset }: {
         drag.current = null
         const handle = e.currentTarget as HTMLElement
         handle.releasePointerCapture?.(e.pointerId)
+        if (handle.parentElement) handle.parentElement.draggable = true
         onLive(null)
         if (d.px !== d.from) onCommit(d.px)
       }}
-      onPointerCancel={() => { drag.current = null; onLive(null) }}
+      onPointerCancel={e => {
+        drag.current = null
+        const th = (e.currentTarget as HTMLElement).parentElement
+        if (th) th.draggable = true
+        onLive(null)
+      }}
       onClick={e => e.stopPropagation()}
       onDblClick={e => { e.stopPropagation(); onReset() }}
       onKeyDown={e => {
@@ -1624,37 +1633,65 @@ function ColumnResizer({ label, width, onLive, onCommit, onReset }: {
 
 // ── Columns menu ──────────────────────────────────────────────────────────────
 
-/** The table footer's Columns menu: every column in its current order, each with a checkbox to
- *  show or hide it and arrows to move it (rows can also be dragged), and Reset to default
- *  (TRACE_COLUMNS in traceColumns.ts). A <details>, so it opens and closes from the keyboard with
- *  no extra code; a click outside it or Escape closes it too. */
+/** Where the Columns menu is open, or null when it's closed. The icon in the table's top-left
+ *  header cell opens it under itself; right-clicking a header opens it at the pointer. */
+const columnsMenuAt = signal<{ x: number; y: number } | null>(null)
+
+function placeMenu(x: number, y: number) {
+  return {
+    x: Math.max(4, Math.min(x, window.innerWidth - 270)),
+    y: Math.max(4, Math.min(y, window.innerHeight - 160)),
+  }
+}
+
+/** The icon button in the table's top-left header cell that opens and closes the Columns menu. */
+function ColumnsMenuButton() {
+  const customized = !isDefaultColumnLayout(TRACE_COLUMNS, traceColumnLayout.value)
+  const name = customized ? 'Columns (custom)' : 'Columns'
+  const open = columnsMenuAt.value !== null
+  return (
+    <button
+      type="button"
+      class="tr-columns-button"
+      aria-label={name}
+      aria-expanded={open}
+      title={`${name}: choose, reorder and resize columns, or reset them. Right-click any header for this menu too.`}
+      onClick={e => {
+        if (open) { columnsMenuAt.value = null; return }
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+        columnsMenuAt.value = placeMenu(r.left, r.bottom + 4)
+      }}
+    >
+      <IconColumns size={14} />
+      {customized && <span class="tr-columns-dot" aria-hidden="true" />}
+    </button>
+  )
+}
+
+/** The Columns menu: Reset to default at the top, then every column in its current order, each
+ *  with a checkbox to show or hide it and arrows to move it (rows can also be dragged, and so can
+ *  the headers themselves). It sits outside the table, placed against the window, so a table that
+ *  scrolls sideways can't clip it. A click outside it or Escape closes it. */
 function ColumnsMenu() {
-  const ref = useRef<HTMLDetailsElement>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  const at = columnsMenuAt.value
   const layout = traceColumnLayout.value
   const hidden = new Set(layout.hidden)
   const customized = !isDefaultColumnLayout(TRACE_COLUMNS, layout)
   const [dragging, setDragging] = useState<TraceColumnId | null>(null)
   const [dropAt, setDropAt] = useState<number | null>(null)
-  // The footer scrolls sideways on a narrow panel, which would clip a popover positioned inside
-  // it, so the popover is placed against the window, just above the summary.
-  const [place, setPlace] = useState<{ bottom: number; right: number } | null>(null)
-  function onToggle() {
-    const el = ref.current
-    const summary = el?.querySelector('summary')
-    if (!el?.open || !summary) return setPlace(null)
-    const r = summary.getBoundingClientRect()
-    setPlace({ bottom: window.innerHeight - r.top + 4, right: Math.max(4, window.innerWidth - r.right) })
-  }
+  const isOpen = at !== null
   useEffect(() => {
+    if (!isOpen) return
     function onPointer(e: MouseEvent) {
-      const el = ref.current
-      if (el?.open && e.target instanceof Node && !el.contains(e.target)) el.open = false
+      if (!(e.target instanceof Element)) return
+      if (ref.current?.contains(e.target) || e.target.closest('.tr-columns-button')) return
+      columnsMenuAt.value = null
     }
     function onKey(e: KeyboardEvent) {
-      const el = ref.current
-      if (e.key !== 'Escape' || !el?.open) return
-      el.open = false
-      el.querySelector('summary')?.focus()
+      if (e.key !== 'Escape') return
+      columnsMenuAt.value = null
+      document.querySelector<HTMLElement>('#sessions-content .tr-columns-button')?.focus()
     }
     document.addEventListener('mousedown', onPointer)
     document.addEventListener('keydown', onKey)
@@ -1662,7 +1699,8 @@ function ColumnsMenu() {
       document.removeEventListener('mousedown', onPointer)
       document.removeEventListener('keydown', onKey)
     }
-  }, [])
+  }, [isOpen])
+  if (!at) return null
   function endDrag() { setDragging(null); setDropAt(null) }
   function onDrop() {
     if (dragging !== null && dropAt !== null) {
@@ -1673,58 +1711,60 @@ function ColumnsMenu() {
   }
   const last = layout.order.length - 1
   return (
-    <details ref={ref} class="tr-columns-menu" onToggle={onToggle}>
-      <summary title="Choose which columns show, and in what order">Columns{customized ? ' (custom)' : ''}</summary>
-      <div
-        class="tr-columns-popover"
-        role="group"
-        aria-label="Columns"
-        style={place ? `bottom:${place.bottom}px;right:${place.right}px` : undefined}
-      >
-        <ol class="tr-columns-list" onDragLeave={e => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setDropAt(null) }}>
-          {layout.order.map((id, i) => {
-            const def = TRACE_COLUMNS.find(c => c.id === id)!
-            const noteId = `tr-columns-note-${id}`
-            return (
-              <li
-                key={id}
-                class={'tr-columns-option' + (dragging === id ? ' is-dragging' : '') + (dropAt === i ? ' drop-before' : '') + (dropAt === i + 1 && i === last ? ' drop-after' : '')}
-                draggable
-                data-column={id}
-                onDragStart={e => { setDragging(id); e.dataTransfer?.setData('text/plain', id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move' }}
-                onDragOver={e => {
-                  if (dragging === null) return
-                  e.preventDefault()
-                  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-                  setDropAt(e.clientY < r.top + r.height / 2 ? i : i + 1)
-                }}
-                onDrop={e => { e.preventDefault(); onDrop() }}
-                onDragEnd={endDrag}
-              >
-                <span class="tr-columns-grip" aria-hidden="true">⠿</span>
-                <label class="tr-columns-label" title={def.locked ? 'Always shown: it says which trace a row is. It can still be moved.' : undefined}>
-                  <input
-                    type="checkbox"
-                    checked={!hidden.has(id)}
-                    disabled={def.locked}
-                    aria-label={`${def.label} column`}
-                    aria-describedby={def.conditional ? noteId : undefined}
-                    onChange={e => setTraceColumnShown(id, (e.target as HTMLInputElement).checked)}
-                  />
-                  {def.label}
-                </label>
-                {def.conditional && <span id={noteId} class="tr-columns-note">{def.conditional}</span>}
-                <span class="tr-columns-move">
-                  <button type="button" aria-label={`Move ${def.label} up`} title="Move up (further left in the table)" disabled={i === 0} onClick={() => moveTraceColumn(id, -1)}><IconChevron direction="up" size={10} /></button>
-                  <button type="button" aria-label={`Move ${def.label} down`} title="Move down (further right in the table)" disabled={i === last} onClick={() => moveTraceColumn(id, 1)}><IconChevron direction="down" size={10} /></button>
-                </span>
-              </li>
-            )
-          })}
-        </ol>
+    <div
+      ref={ref}
+      class="tr-columns-popover"
+      role="group"
+      aria-label="Columns"
+      style={`top:${at.y}px;left:${at.x}px;bottom:auto;right:auto`}
+    >
+      <div class="tr-columns-head">
+        <span class="tr-columns-title">Columns</span>
         <button type="button" class="tr-reset-btn tr-columns-reset" disabled={!customized} onClick={() => resetTraceColumns()}>Reset to default</button>
       </div>
-    </details>
+      <ol class="tr-columns-list" onDragLeave={e => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setDropAt(null) }}>
+        {layout.order.map((id, i) => {
+          const def = TRACE_COLUMNS.find(c => c.id === id)!
+          const noteId = `tr-columns-note-${id}`
+          return (
+            <li
+              key={id}
+              class={'tr-columns-option' + (dragging === id ? ' is-dragging' : '') + (dropAt === i ? ' drop-before' : '') + (dropAt === i + 1 && i === last ? ' drop-after' : '')}
+              draggable
+              data-column={id}
+              onDragStart={e => { setDragging(id); e.dataTransfer?.setData('text/plain', id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move' }}
+              onDragOver={e => {
+                if (dragging === null) return
+                e.preventDefault()
+                const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+                setDropAt(e.clientY < r.top + r.height / 2 ? i : i + 1)
+              }}
+              onDrop={e => { e.preventDefault(); onDrop() }}
+              onDragEnd={endDrag}
+            >
+              <span class="tr-columns-grip" aria-hidden="true">⠿</span>
+              <label class="tr-columns-label" title={def.locked ? 'Always shown: it says which trace a row is. It can still be moved.' : undefined}>
+                <input
+                  type="checkbox"
+                  checked={!hidden.has(id)}
+                  disabled={def.locked}
+                  aria-label={`${def.label} column`}
+                  aria-describedby={def.conditional ? noteId : undefined}
+                  onChange={e => setTraceColumnShown(id, (e.target as HTMLInputElement).checked)}
+                />
+                {def.label}
+              </label>
+              {def.conditional && <span id={noteId} class="tr-columns-note">{def.conditional}</span>}
+              <span class="tr-columns-move">
+                <button type="button" aria-label={`Move ${def.label} up`} title="Move up (further left in the table)" disabled={i === 0} onClick={() => moveTraceColumn(id, -1)}><IconChevron direction="up" size={10} /></button>
+                <button type="button" aria-label={`Move ${def.label} down`} title="Move down (further right in the table)" disabled={i === last} onClick={() => moveTraceColumn(id, 1)}><IconChevron direction="down" size={10} /></button>
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+      <div class="tr-columns-hint">Drag a header to move its column, or its right edge to resize it.</div>
+    </div>
   )
 }
 
@@ -1800,6 +1840,36 @@ export function Sessions() {
   /** A column's width now: mid-drag, dragged and saved, or its default. Prompt (null) has none. */
   const widthOf = (id: TraceColumnId): number | null =>
     COLUMN_WIDTH[id] === null ? null : liveWidth?.id === id ? liveWidth.px : columnWidths[id] ?? COLUMN_WIDTH[id]
+  // Dragging one header onto another moves its column there: before or after the target,
+  // whichever half of it the pointer is over.
+  const [dragColumn, setDragColumn] = useState<TraceColumnId | null>(null)
+  const [dropTarget, setDropTarget] = useState<{ id: TraceColumnId; side: 'before' | 'after' } | null>(null)
+  function thDrag(id: TraceColumnId) {
+    return {
+      draggable: true,
+      'data-column': id,
+      class: (dragColumn === id ? 'th-dragging' : '') + (dropTarget?.id === id ? ' th-drop-' + dropTarget.side : ''),
+      onDragStart: (e: DragEvent) => {
+        setDragColumn(id)
+        e.dataTransfer?.setData('text/plain', id)
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+      },
+      onDragOver: (e: DragEvent) => {
+        if (dragColumn === null) return
+        e.preventDefault()
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+        const side = e.clientX < r.left + r.width / 2 ? 'before' : 'after'
+        if (dropTarget?.id !== id || dropTarget.side !== side) setDropTarget({ id, side })
+      },
+      onDrop: (e: DragEvent) => {
+        e.preventDefault()
+        if (dragColumn !== null && dropTarget) moveTraceColumnNextTo(dragColumn, dropTarget.id, dropTarget.side)
+        setDragColumn(null)
+        setDropTarget(null)
+      },
+      onDragEnd: () => { setDragColumn(null); setDropTarget(null) },
+    }
+  }
   function resizer(id: TraceColumnId) {
     const px = widthOf(id)
     if (px === null) return null
@@ -1843,7 +1913,7 @@ export function Sessions() {
   /** A sortable header. A number column's header is right-aligned like its cells, with the sort
    *  arrow before the label so the label's last letter lines up with the numbers' last digit. */
   function sortHeader(id: TraceColumnId, key: SortKey, label: string, numeric = false, title?: string, padding?: string) {
-    return <th scope="col" aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={`position:relative;text-align:${numeric ? 'right' : 'left'};${padding ?? cellPad(numeric, '3px')};${thSort}`}>
+    return <th {...thDrag(id)} scope="col" aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={`position:relative;text-align:${numeric ? 'right' : 'left'};${padding ?? cellPad(numeric, '3px')};${thSort}`}>
       <button class={'sort-button' + (numeric ? ' sort-button-num' : '')} onClick={() => onSortClick(key)} title={title} {...(title ? { 'data-tip-html': true } : {})}>
         {numeric && sortArrow(key)}{label}{!numeric && sortArrow(key)}
       </button>
@@ -1861,7 +1931,7 @@ export function Sessions() {
       case 'prompt': return sortHeader(id, 'prompt', 'Prompt (ID)')
       case 'repo': return sortHeader(id, 'workspace', 'Repo (ID)', false, `<b>Repo (ID)</b>\nSort by repo`)
       case 'outcome': return (
-        <th scope="col" aria-sort={sortKey === 'outcome' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={`position:relative;text-align:left;padding:3px ${TEXT_PAD_X};${thSort};color:var(--tr-brand)`}>
+        <th {...thDrag(id)} scope="col" aria-sort={sortKey === 'outcome' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={`position:relative;text-align:left;padding:3px ${TEXT_PAD_X};${thSort};color:var(--tr-brand)`}>
           <button class="sort-button" onClick={() => onSortClick('outcome')} title={`<b>Git outcome</b>\nWhether each trace's changed files are merged into the trunk branch (check), committed but not yet merged (filled dot), or still uncommitted (half-filled circle), per local git history`} data-tip-html>Out{sortArrow('outcome')}</button>
           {resizer(id)}
         </th>
@@ -1872,7 +1942,7 @@ export function Sessions() {
       case 'tokens': return sortHeader(id, 'total_tokens', 'Tokens', true, '<b>Tokens</b>\nAccumulated input and output tokens across all turns')
       case 'cost': return sortHeader(id, 'cost', 'Est Cost', true)
       case 'limit': return (
-        <th scope="col" tabIndex={0} style={`position:relative;text-align:right;${cellPad(true, '3px')};${thBase};color:var(--fg)`} title={`<b>Limit</b>\nShare of your Claude or ChatGPT plan's 5-hour window this trace used (weekly when there's no 5-hour reading). Expand a trace for every window and any limit hits. ≈ means estimated. ⛔ means the trace hit a limit.`} data-tip-html>Limit{resizer(id)}</th>
+        <th {...thDrag(id)} scope="col" tabIndex={0} style={`position:relative;text-align:right;${cellPad(true, '3px')};${thBase};color:var(--fg)`} title={`<b>Limit</b>\nShare of your Claude or ChatGPT plan's 5-hour window this trace used (weekly when there's no 5-hour reading). Expand a trace for every window and any limit hits. ≈ means estimated. ⛔ means the trace hit a limit.`} data-tip-html>Limit{resizer(id)}</th>
       )
     }
   }
@@ -1919,11 +1989,14 @@ export function Sessions() {
           {widths.map((w, i) => <col key={i} style={w === null ? undefined : `width:${w}px`} />)}
         </colgroup>
         <thead>
-          <tr style="border-bottom:2px solid var(--vscode-panel-border)">
+          <tr
+            style="border-bottom:2px solid var(--vscode-panel-border)"
+            onContextMenu={e => { e.preventDefault(); columnsMenuAt.value = placeMenu(e.clientX, e.clientY) }}
+          >
             <th style="width:5px;padding:0;color:var(--muted)" tabIndex={0} aria-label="Conversation marker" title={`<b>Conversation marker</b>\nA colored dot marks traces that are really one conversation split into multiple rows by a long gap between them. Click a dot to show just that conversation; the dots are then joined by a line.`} data-tip-html>
               <ConversationGlyph />
             </th>
-            <th style="width:16px;padding:3px 2px 3px 4px" />
+            <th style="width:16px;padding:3px 2px 3px 4px;text-align:center"><ColumnsMenuButton /></th>
             {columns.map(id => <Fragment key={id}>{header(id)}</Fragment>)}
           </tr>
         </thead>
@@ -1945,6 +2018,7 @@ export function Sessions() {
         </tbody>
       </table>
       </div>
+      <ColumnsMenu />
       {/* The table's one control row: Export, the count, columns and paging. The filter bar above
           holds only filters. */}
       <div class="trace-pagination" ref={footerRef} style="padding:6px 8px;font-size:11px;color:var(--muted);border-top:1px solid var(--vscode-panel-border);display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:8px">
@@ -1958,7 +2032,6 @@ export function Sessions() {
         >Export…</button>
         <span style="display:flex;align-items:center;gap:8px;margin-left:auto">
             <span style="font-variant-numeric:tabular-nums">Showing {sessions.length === 0 ? 0 : page * pageSize + 1}–{Math.min((page + 1) * pageSize, sessions.length)} of {sessions.length}</span>
-            <ColumnsMenu />
             <PageSizeSelect />
             <SessionsPager page={page} totalPages={totalPages} />
         </span>

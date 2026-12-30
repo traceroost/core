@@ -102,3 +102,8 @@ export function IconPause(props: IconProps) {
 export function IconGoTo(props: IconProps) {
   return <Svg {...props}><path d="M7 17 17 7" /><path d="M8 7h9v9" /></Svg>
 }
+
+/** The Traces table's Columns menu (Lucide's columns-3): a table with three columns. */
+export function IconColumns(props: IconProps) {
+  return <Svg {...props}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /><path d="M15 3v18" /></Svg>
+}
