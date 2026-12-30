@@ -52,7 +52,9 @@ suite('Traces table columns', () => {
     assert.ok(isDefaultColumnLayout(TRACE_COLUMNS, parseColumnLayout(TRACE_COLUMNS, '[]')))
     assert.ok(isDefaultColumnLayout(TRACE_COLUMNS, parseColumnLayout(TRACE_COLUMNS, null)))
     const odd = normalizeColumnLayout(TRACE_COLUMNS, { order: ['cost', 'cost', 'bogus', 7, 'agent'], hidden: ['prompt', 'bogus', 'cost'] })
-    assert.deepStrictEqual(odd.order.slice(0, 2), ['cost', 'agent'])
+    // Stored columns keep their order; the missing ones slot in after their default neighbour.
+    assert.deepStrictEqual(odd.order.slice(0, 2), ['cost', 'limit'])
+    assert.strictEqual(odd.order.indexOf('started'), odd.order.indexOf('agent') + 1)
     assert.strictEqual(odd.order.length, TRACE_COLUMNS.length)
     assert.deepStrictEqual(odd.hidden.filter(id => id === 'prompt'), [])
     assert.ok(odd.hidden.includes('cost'))
