@@ -1641,6 +1641,7 @@ function ColumnsMenu() {
                     type="checkbox"
                     checked={!hidden.has(id)}
                     disabled={def.locked}
+                    aria-label={`${def.label} column`}
                     aria-describedby={def.conditional ? noteId : undefined}
                     onChange={e => setTraceColumnShown(id, (e.target as HTMLInputElement).checked)}
                   />

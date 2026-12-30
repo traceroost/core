@@ -77,14 +77,15 @@ test('the Columns menu adds, removes, reorders and resets columns, and remembers
 
   const menu = page.locator('.tr-columns-menu')
   await menu.locator('summary').click()
-  await expect(menu.getByRole('checkbox', { name: 'Prompt' })).toBeDisabled()
-  await menu.getByRole('checkbox', { name: 'Language' }).check()
-  await menu.getByRole('checkbox', { name: 'Model' }).uncheck()
+  await expect(menu.getByRole('checkbox', { name: 'Prompt column' })).toBeDisabled()
+  await menu.getByRole('checkbox', { name: 'Language column' }).check()
+  await menu.getByRole('checkbox', { name: 'Model column' }).uncheck()
   await expect(head.filter({ hasText: 'Lang' })).toHaveCount(1)
   await expect(head.filter({ hasText: 'Model' })).toHaveCount(0)
   await expect(menu.locator('summary')).toHaveText('Columns (custom)')
 
-  // Tokens one place up puts it before Est Cost.
+  // Tokens two places up (past Limit, which has nothing to show here) puts it before Est Cost.
+  await menu.getByRole('button', { name: 'Move Tokens up' }).click()
   await menu.getByRole('button', { name: 'Move Tokens up' }).click()
   let names = await headerNames(page)
   expect(names.indexOf('Tokens')).toBeLessThan(names.indexOf('Est Cost'))
