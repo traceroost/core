@@ -57,10 +57,14 @@ for (const size of SIZES) {
       }
     }
 
+    // Settings opens as a drawer over the page (and Help may too): check it, then close it so the
+    // next button can be pressed.
     for (const name of ['Settings', 'Help']) {
       await page.locator('.tabs').getByRole('button', { name, exact: true }).click()
-      await page.waitForTimeout(100)
+      await page.waitForTimeout(150)
       expect(await sideways(page), name).toBeLessThanOrEqual(0)
+      await page.keyboard.press('Escape')
+      await expect(page.locator('[role=dialog][aria-modal=true]:not([aria-hidden=true])')).toHaveCount(0)
     }
 
     await page.screenshot({ path: testInfo.outputPath(`compact-${size.width}.png`), fullPage: true })
