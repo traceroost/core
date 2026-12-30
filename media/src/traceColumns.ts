@@ -168,6 +168,15 @@ export function moveColumnTo<Id extends string>(layout: ColumnLayout<Id>, id: Id
   return { ...layout, order, hidden: order.filter(c => layout.hidden.includes(c)) }
 }
 
+/** Moves a column to just before or after another, as dragging one header onto another does. */
+export function moveColumnNextTo<Id extends string>(
+  layout: ColumnLayout<Id>, id: Id, target: Id, side: 'before' | 'after',
+): ColumnLayout<Id> {
+  if (id === target || !layout.order.includes(id) || !layout.order.includes(target)) return layout
+  const without = layout.order.filter(c => c !== id)
+  return moveColumnTo(layout, id, without.indexOf(target) + (side === 'after' ? 1 : 0))
+}
+
 /** Moves a column one place earlier (-1) or later (+1), as the menu's arrows do. */
 export function moveColumn<Id extends string>(layout: ColumnLayout<Id>, id: Id, delta: -1 | 1): ColumnLayout<Id> {
   const from = layout.order.indexOf(id)

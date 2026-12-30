@@ -3,7 +3,7 @@ import './domShim'
 import {
   TRACE_COLUMNS, defaultColumnLayout, normalizeColumnLayout, parseColumnLayout, serializeColumnLayout,
   isDefaultColumnLayout, visibleColumns, setColumnVisible, setColumnWidth, moveColumn, moveColumnTo,
-  layoutFromLegacyShown, MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH, type TraceColumnDef,
+  moveColumnNextTo, layoutFromLegacyShown, MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH, type TraceColumnDef,
 } from '../../../media/src/traceColumns'
 import {
   traceColumnLayout, shownTraceColumns, setTraceColumnShown, moveTraceColumn, resetTraceColumns, setTraceColumnWidth,
@@ -43,6 +43,15 @@ suite('Traces table columns', () => {
     assert.strictEqual(moved.order[0], 'language')
     assert.ok(moved.hidden.includes('language'))
     assert.strictEqual(moveColumnTo(hiddenLang, 'tokens', 99).order.at(-1), 'tokens')
+  })
+
+  test('drop a header before or after another', () => {
+    const base = defaultColumnLayout(TRACE_COLUMNS)
+    const before = moveColumnNextTo(base, 'model', 'signals', 'before').order
+    assert.strictEqual(before.indexOf('model'), before.indexOf('signals') - 1)
+    const after = moveColumnNextTo(base, 'agent', 'cost', 'after').order
+    assert.strictEqual(after.indexOf('agent'), after.indexOf('cost') + 1)
+    assert.strictEqual(moveColumnNextTo(base, 'cost', 'cost', 'after'), base)
   })
 
   test('a dragged width is kept within bounds, survives moves and hiding, and clears back to the default', () => {

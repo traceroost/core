@@ -361,9 +361,6 @@ th:hover > .col-resizer::after { opacity: 1; }
 /* The Traces footer's Columns menu (Sessions.tsx's ColumnsMenu). It opens upward, since the
  * footer sits at the bottom of the panel, and is placed against the window so the footer's
  * sideways scroll can't clip it. */
-.tr-columns-menu { position: relative; }
-.tr-columns-menu > summary { list-style: none; cursor: pointer; padding: 1px 8px; border: 1px solid var(--border); border-radius: 3px; color: var(--fg); font-size: var(--fs-xs); white-space: nowrap; }
-.tr-columns-menu > summary::-webkit-details-marker { display: none; }
 .tr-columns-popover { position: fixed; bottom: 48px; right: 8px; z-index: 50; display: grid; gap: 8px; min-width: 220px; max-height: 70vh; overflow-y: auto; padding: 8px 10px; background: var(--card-bg); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
 .tr-columns-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .tr-columns-option { display: flex; align-items: center; gap: 6px; padding: 2px 2px; border-radius: 3px; color: var(--fg); font-size: var(--fs-xs); white-space: nowrap; border-top: 2px solid transparent; border-bottom: 2px solid transparent; }
@@ -379,6 +376,17 @@ th:hover > .col-resizer::after { opacity: 1; }
 .tr-columns-move button { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 1px solid var(--border); border-radius: 3px; background: transparent; color: var(--fg); cursor: pointer; }
 .tr-columns-move button:disabled { opacity: .3; cursor: default; }
 .tr-columns-reset { justify-self: start; }
+/* The menu's icon in the table's top-left header cell, with a dot while the columns are customized. */
+.tr-columns-button { position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 1px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.tr-columns-button:hover, .tr-columns-button[aria-expanded="true"] { color: var(--fg); }
+.tr-columns-dot { position: absolute; top: -1px; right: -2px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.tr-columns-head { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.tr-columns-title { font-weight: 600; font-size: var(--fs-xs); color: var(--fg); }
+.tr-columns-hint { color: var(--muted); font-size: var(--fs-xs); white-space: normal; max-width: 240px; }
+/* A header being dragged to a new place, and the edge of the header it would land beside. */
+.trace-table thead th.th-dragging { opacity: .45; }
+.trace-table thead th.th-drop-before { box-shadow: inset 2px 0 0 var(--accent); }
+.trace-table thead th.th-drop-after { box-shadow: inset -2px 0 0 var(--accent); }
 .tr-columns-reset:disabled { opacity: .5; cursor: default; }
 .week-glance-cost { font-size: 16px; font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
 .agent-tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; border-radius: 999px; border: 1px solid var(--agent-tag-color, var(--muted)); background: color-mix(in srgb, var(--agent-tag-color, var(--muted)) 18%, transparent); color: var(--fg); font-size: var(--fs-xs); line-height: 16px; white-space: nowrap; vertical-align: middle; }
