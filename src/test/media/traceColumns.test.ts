@@ -3,7 +3,7 @@ import './domShim'
 import {
   TRACE_COLUMNS, defaultColumnLayout, normalizeColumnLayout, parseColumnLayout, serializeColumnLayout,
   isDefaultColumnLayout, visibleColumns, setColumnVisible, setColumnWidth, moveColumn, moveColumnTo,
-  moveColumnNextTo, layoutFromLegacyShown, MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH, type TraceColumnDef,
+  moveColumnNextTo, layoutFromLegacyShown, MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH, COLUMN_GIVE_WAY, fitColumns, type TraceColumnDef,
 } from '../../../media/src/traceColumns'
 import {
   traceColumnLayout, shownTraceColumns, setTraceColumnShown, moveTraceColumn, resetTraceColumns, setTraceColumnWidth,
@@ -16,6 +16,23 @@ suite('Traces table columns', () => {
       'agent', 'started', 'prompt', 'signals', 'cost', 'limit', 'tokens', 'turns', 'duration', 'outcome', 'model', 'repo',
     ])
     assert.deepStrictEqual(defaultColumnLayout(TRACE_COLUMNS).hidden, ['language', 'changes'])
+  })
+
+  test('a narrow window leaves out what describes a trace first, never Prompt, and saves nothing', () => {
+    const columns = visibleColumns(defaultColumnLayout(TRACE_COLUMNS))
+    const w = (id: string) => (id === 'prompt' ? 240 : 80)
+    const all = columns.length * 80 + 160
+    assert.deepStrictEqual(fitColumns(TRACE_COLUMNS, columns, w, all, COLUMN_GIVE_WAY), { shown: columns, squeezed: [] })
+    const narrower = fitColumns(TRACE_COLUMNS, columns, w, all - 100, COLUMN_GIVE_WAY)
+    assert.deepStrictEqual(narrower.squeezed, ['repo', 'model'])
+    assert.deepStrictEqual(narrower.shown, columns.filter(id => id !== 'repo' && id !== 'model'))
+    const tiny = fitColumns(TRACE_COLUMNS, columns, w, 10, COLUMN_GIVE_WAY)
+    assert.deepStrictEqual(tiny.shown, ['prompt'])
+    // Only showing columns give way: a column hidden in the menu frees no room.
+    const noRepo = columns.filter(id => id !== 'repo')
+    assert.deepStrictEqual(fitColumns(TRACE_COLUMNS, noRepo, w, all - 100, COLUMN_GIVE_WAY).squeezed, ['model'])
+    // Every column but Prompt can give way.
+    assert.deepStrictEqual([...COLUMN_GIVE_WAY].sort(), TRACE_COLUMNS.filter(c => !c.locked).map(c => c.id).sort())
   })
 
   test('number columns are the ones marked numeric', () => {

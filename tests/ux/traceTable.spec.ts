@@ -45,6 +45,9 @@ async function headerNames(page: Page): Promise<string[]> {
 test('default columns lead with what steers optimization; Language and Changes start hidden', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
+  // The full default set needs a desktop-wide window: a narrower one leaves the least-needed
+  // columns out (traceColumnsFit.spec.ts).
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
   await page.locator('#sessions-content').waitFor()
   await load(page, sessions.slice(0, 6))
@@ -70,6 +73,9 @@ test('default columns lead with what steers optimization; Language and Changes s
 test('the Columns menu adds, removes, reorders and resets columns, and remembers them', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
+  // The full default set needs a desktop-wide window: a narrower one leaves the least-needed
+  // columns out (traceColumnsFit.spec.ts).
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
   await page.locator('#sessions-content').waitFor()
   await load(page, sessions.slice(0, 6))
@@ -121,6 +127,9 @@ test('the Columns menu adds, removes, reorders and resets columns, and remembers
 test('dragging a header edge resizes its column; the width is kept and Reset clears it', async ({ page }, testInfo) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
+  // The full default set needs a desktop-wide window: a narrower one leaves the least-needed
+  // columns out (traceColumnsFit.spec.ts).
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
   await page.locator('#sessions-content').waitFor()
   await load(page, sessions.slice(0, 6))

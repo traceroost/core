@@ -15,7 +15,8 @@ import {
   setTraceColumnWidth,
 } from '../state'
 import {
-  TRACE_COLUMNS, isDefaultColumnLayout, clampColumnWidth, MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH, type TraceColumnId,
+  TRACE_COLUMNS, isDefaultColumnLayout, clampColumnWidth, MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH, COLUMN_GIVE_WAY, fitColumns,
+  type TraceColumnId,
 } from '../traceColumns'
 import { PageSizeSelect, SessionsPager } from './Settings'
 import {
@@ -1336,7 +1337,9 @@ function TraceCell({ id, sess, columns, cost, color, agentName, agentTag, prompt
       // The column people read: it takes the table's spare width at the normal text size.
       // max-width:0 lets it shrink to its column instead of widening the table.
       return (
-        <td style={`${text};overflow:hidden;max-width:0`}>
+        // Pinned: it stays at the table's left edge while a narrow window scrolls the rest sideways,
+        // so the row being read is always named. --pin-bg (set on the row) keeps a focused row's tint.
+        <td style={`${text};overflow:hidden;max-width:0;${PIN_STYLE};z-index:1;background:var(--pin-bg,var(--bg))`}>
           {prompt
             ? <span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sm)" title={prompt}>
                 <span style="color:var(--fg)">
@@ -1490,7 +1493,7 @@ function SessionRow({ sess, columns, columnCount, conversation, linkAbove, linkB
         ref={rowRef}
         class="trace-row"
         onClick={toggle}
-        style={`cursor:pointer;background:${rowBg};border-bottom:1px solid var(--vscode-panel-border)${stickyStyle}`}
+        style={`cursor:pointer;background:${rowBg};--pin-bg:${isFocused ? 'linear-gradient(var(--hover),var(--hover)),var(--bg)' : 'var(--bg)'};border-bottom:1px solid var(--vscode-panel-border)${stickyStyle}`}
       >
         {/* Conversation-group marker — a colored dot for sessions that are really one conversation
             split into multiple cards by a long gap (see buildConversationInfo above). An empty
@@ -1636,6 +1639,8 @@ function ColumnResizer({ label, width, onLive, onCommit, onReset }: {
 /** Where the Columns menu is open, or null when it's closed. The icon in the table's top-left
  *  header cell opens it under itself; right-clicking a header opens it at the pointer. */
 const columnsMenuAt = signal<{ x: number; y: number } | null>(null)
+/** Columns turned on in the menu that the window is too narrow for right now (fitColumns). */
+const squeezedTraceColumns = signal<readonly TraceColumnId[]>([])
 
 function placeMenu(x: number, y: number) {
   return {
@@ -1726,6 +1731,9 @@ function ColumnsMenu() {
         {layout.order.map((id, i) => {
           const def = TRACE_COLUMNS.find(c => c.id === id)!
           const noteId = `tr-columns-note-${id}`
+          const squeezed = !hidden.has(id) && squeezedTraceColumns.value.includes(id)
+          const roomId = `tr-columns-room-${id}`
+          const describedBy = [def.conditional ? noteId : '', squeezed ? roomId : ''].filter(Boolean).join(' ')
           return (
             <li
               key={id}
@@ -1749,12 +1757,13 @@ function ColumnsMenu() {
                   checked={!hidden.has(id)}
                   disabled={def.locked}
                   aria-label={`${def.label} column`}
-                  aria-describedby={def.conditional ? noteId : undefined}
+                  aria-describedby={describedBy || undefined}
                   onChange={e => setTraceColumnShown(id, (e.target as HTMLInputElement).checked)}
                 />
                 {def.label}
               </label>
               {def.conditional && <span id={noteId} class="tr-columns-note">{def.conditional}</span>}
+              {squeezed && <span id={roomId} class="tr-columns-note" title="Comes back when the window is wider">no room at this width</span>}
               <span class="tr-columns-move">
                 <button type="button" aria-label={`Move ${def.label} up`} title="Move up (further left in the table)" disabled={i === 0} onClick={() => moveTraceColumn(id, -1)}><IconChevron direction="up" size={10} /></button>
                 <button type="button" aria-label={`Move ${def.label} down`} title="Move down (further right in the table)" disabled={i === last} onClick={() => moveTraceColumn(id, 1)}><IconChevron direction="down" size={10} /></button>
@@ -1763,7 +1772,7 @@ function ColumnsMenu() {
           )
         })}
       </ol>
-      <div class="tr-columns-hint">Drag a header to move its column, or its right edge to resize it.</div>
+      <div class="tr-columns-hint">Drag a header to move its column, or its right edge to resize it. In a narrow window the least-needed columns step back until it's wider, and Prompt stays put while the rest scroll.</div>
     </div>
   )
 }
@@ -1772,6 +1781,12 @@ function ColumnsMenu() {
 
 /** The Traces table's narrowest width, so an opened trace's waterfall keeps room for its labels. */
 const TABLE_MIN_WIDTH = 900
+/** Prompt's narrowest width: it takes the table's spare width above this. */
+const PROMPT_MIN_WIDTH = 240
+/** The marker and Columns-button cells before the columns. */
+const LEAD_CELLS_WIDTH = 8 + 24
+/** Prompt's header and cells stay at the table's left edge while the rest scrolls sideways. */
+const PIN_STYLE = 'position:sticky;left:0'
 
 /** Space kept under the pager so it doesn't sit flush against the window's bottom edge. */
 const FIT_BOTTOM_GAP = 4
@@ -1913,7 +1928,8 @@ export function Sessions() {
   /** A sortable header. A number column's header is right-aligned like its cells, with the sort
    *  arrow before the label so the label's last letter lines up with the numbers' last digit. */
   function sortHeader(id: TraceColumnId, key: SortKey, label: string, numeric = false, title?: string, padding?: string) {
-    return <th {...thDrag(id)} scope="col" aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={`position:relative;text-align:${numeric ? 'right' : 'left'};${padding ?? cellPad(numeric, '3px')};${thSort}`}>
+    const position = id === 'prompt' ? `${PIN_STYLE};z-index:2;background:var(--bg)` : 'position:relative'
+    return <th {...thDrag(id)} scope="col" aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={`${position};text-align:${numeric ? 'right' : 'left'};${padding ?? cellPad(numeric, '3px')};${thSort}`}>
       <button class={'sort-button' + (numeric ? ' sort-button-num' : '')} onClick={() => onSortClick(key)} title={title} {...(title ? { 'data-tip-html': true } : {})}>
         {numeric && sortArrow(key)}{label}{!numeric && sortArrow(key)}
       </button>
@@ -1954,21 +1970,43 @@ export function Sessions() {
   const pageSessions = sessions.slice(page * pageSize, (page + 1) * pageSize)
   const contentRef = useRef<HTMLDivElement>(null)
   const footerRef = useRef<HTMLDivElement>(null)
+  // The width the table has to fit in, kept current as the window is resized.
+  const regionRef = useRef<HTMLDivElement>(null)
+  const [regionWidth, setRegionWidth] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const el = regionRef.current
+    if (!el) return
+    const measure = () => setRegionWidth(el.clientWidth || null)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
   useFitPageSize(contentRef, footerRef, sessionsPageSizeChoice.value === 'fit' && pageSessions.length > 0)
   // Only when a row on this page has a value — an all-blank column is UI without data.
   const showLimit = showLimitColumn(pageSessions, planUsage.value)
   // The menu's layout, less the columns with nothing to show here: Repo with only one repo, Outcome
   // with no repo at all, Limit with no plan reading on this page (an all-blank column is UI
   // without data).
-  const columns = shownTraceColumns.value.filter(id =>
+  const wanted = shownTraceColumns.value.filter(id =>
     id === 'repo' ? showWorkspace : id === 'outcome' ? showOutcome : id === 'limit' ? showLimit : true)
+  // A window narrower than those columns leaves out the least-needed ones (COLUMN_GIVE_WAY) until
+  // the rest fit, down to TABLE_MIN_WIDTH; below that the table scrolls sideways with Prompt
+  // pinned. Nothing is saved, so they come back when the window is wider.
+  const fit = regionWidth === null
+    ? { shown: wanted, squeezed: [] as TraceColumnId[] }
+    : fitColumns(TRACE_COLUMNS, wanted, id => widthOf(id) ?? PROMPT_MIN_WIDTH, Math.max(regionWidth, TABLE_MIN_WIDTH) - LEAD_CELLS_WIDTH, COLUMN_GIVE_WAY)
+  const columns = fit.shown
+  const squeezedKey = fit.squeezed.join(',')
+  useEffect(() => { squeezedTraceColumns.value = squeezedKey ? squeezedKey.split(',') as TraceColumnId[] : [] }, [squeezedKey])
   const conversationInfo = buildConversationInfo(sessions)
-  // Fixed widths for every column but Prompt, which takes the rest (and at least 240px).
+  // Fixed widths for every column but Prompt, which takes the rest (and at least PROMPT_MIN_WIDTH).
   const widths: Array<number | null> = [8, 24, ...columns.map(id => widthOf(id))]
   const columnCount = widths.length
   // An opened trace's detail spans the whole table, and its waterfall needs room to label each
   // idle stretch, so a narrow panel scrolls sideways at TABLE_MIN_WIDTH rather than squeezing it.
-  const minWidth = Math.max(TABLE_MIN_WIDTH, widths.reduce<number>((sum, w) => sum + (w ?? 240), 0))
+  const minWidth = Math.max(TABLE_MIN_WIDTH, widths.reduce<number>((sum, w) => sum + (w ?? PROMPT_MIN_WIDTH), 0))
 
   // Fetches git outcomes for just the current page (bounded by pagination already, same cap/
   // stagger the Outcome filter uses — see requestGitOutcomesFor) so the outcome shape
@@ -1980,7 +2018,7 @@ export function Sessions() {
       <AgentHealthBanner />
       <WeekGlanceStrip />
       <ResultsStrip />
-      <div role="region" aria-label="Traces table" tabIndex={0}>
+      <div ref={regionRef} role="region" aria-label="Traces table" tabIndex={0}>
       {/* Every column but Prompt has a fixed width, so a wide panel's spare space all goes to
           Prompt instead of being spread across the narrow number columns as gaps. min-width
           keeps Prompt at least 240px whichever optional columns are showing. */}
