@@ -257,7 +257,7 @@ cannot tell, it assumes there is no tray:
 | a collector needing confirmation, or a blocked start | shown in the tray menu | asked or explained in a dialog straight away |
 
 Wherever the tray is, the same controls are also in the window's **TraceRoost** menu (Start /
-Stop / Restart, Open Logs, Launch at Login, Show in Applications Menu, About, Quit). Without a
+Stop / Restart, Window Size, Open Logs, Launch at Login, Show in Applications Menu, About, Quit). Without a
 tray, that menu is the only place they live. The tray icon is the glyph on its teal tile
 (`build/trayLinux.png`), legible on both dark and light panels; the macOS template glyph would
 vanish on a dark one.

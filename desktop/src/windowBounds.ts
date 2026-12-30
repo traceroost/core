@@ -35,8 +35,38 @@ export interface SavedWindowState {
  * opens with no empty band below the table. 860 left ~100px of nothing on the first screen.
  */
 export const PREFERRED_SIZE = { width: 1280, height: 770 } as const
-/** Below this the dashboard's tables stop being useful. Lowered only on a screen smaller still. */
-export const MIN_SIZE = { width: 720, height: 480 } as const
+/**
+ * The smallest the window can be dragged to. The dashboard lays itself out for a phone-width
+ * column (the UX suite checks it at 390px and 480px wide), so a narrow window beside the editor
+ * works; below about 400 by 440 the header and filters leave too little room for the table.
+ * Lowered only on a screen smaller still.
+ */
+export const MIN_SIZE = { width: 400, height: 440 } as const
+
+/**
+ * The tray's Window Size choices. Compact is a column to keep beside an editor or terminal; Medium
+ * fits beside another window on a laptop; Large is the size the window first opens at.
+ */
+export type WindowSizeId = 'compact' | 'medium' | 'large'
+export const WINDOW_SIZES: Readonly<Record<WindowSizeId, { width: number; height: number; label: string }>> = {
+  compact: { width: 480, height: 800, label: 'Compact' },
+  medium: { width: 960, height: 720, label: 'Medium' },
+  large: { ...PREFERRED_SIZE, label: 'Large' },
+}
+
+/**
+ * The window's bounds after choosing a Window Size: the new size around the same centre, shrunk to
+ * fit the work area if the screen is smaller and slid fully onto it. With no window yet (`current`
+ * undefined) it is centred in the work area.
+ */
+export function resizedBounds(current: Rect | undefined, size: { width: number; height: number }, area: Rect): Rect {
+  const width = Math.min(Math.max(size.width, Math.min(MIN_SIZE.width, area.width)), area.width)
+  const height = Math.min(Math.max(size.height, Math.min(MIN_SIZE.height, area.height)), area.height)
+  if (!current) return centreIn({ x: 0, y: 0, width, height }, area)
+  const cx = current.x + current.width / 2
+  const cy = current.y + current.height / 2
+  return fitInto({ x: Math.round(cx - width / 2), y: Math.round(cy - height / 2), width, height }, area)
+}
 /** Space kept between a first-launch window and the edges of the work area. */
 export const SCREEN_MARGIN = 32
 /** How much of a remembered window must still be on a display for that position to be kept. */
