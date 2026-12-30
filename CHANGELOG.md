@@ -4,6 +4,12 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Claude Code fast mode is priced at the fast rate.** A trace's calls were priced one by one at the standard rate even when Claude Code ran them in fast mode, so only the trace's label said fast. Each fast call is now priced at its model's fast rate (twice the standard rate on Opus 4.8 and later), in the dashboard, the stored cost and the spend cap
+- **Claude Code advisor calls are counted.** When a response consults an advisor (a second model, such as Opus behind Sonnet), Claude Code records the advisor's tokens apart from the response's own. They are now added to the trace, priced at the advisor's model, and its one-hour cache writes are read from each of the response's own calls rather than from the first one only
+- **A /btw side question no longer bills the answer it replays twice.** Claude Code writes the main response again on the side question's thread with the same message id under a new request id; that copy is now recognized and counted once
+
 ## [1.5.0] (2026-12-29)
 
 ### Added
