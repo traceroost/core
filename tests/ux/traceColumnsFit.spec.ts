@@ -4,8 +4,8 @@ import { sessions } from './fixtures'
 /**
  * A window narrower than the Traces table's columns leaves out the least-needed ones
  * (traceColumns.ts's COLUMN_GIVE_WAY) instead of scrolling sideways, names them in the Columns menu,
- * and brings them back when it's wider; nothing is saved. Below the table's narrowest width it
- * scrolls sideways with Prompt pinned at the left edge. Runs once (desktop-light): it sets its own
+ * and brings them back when it's wider; nothing is saved. Below the table's narrowest width (900px)
+ * it scrolls sideways with every chosen column there and Prompt pinned at the left edge. Runs once (desktop-light): it sets its own
  * window sizes.
  */
 async function load(page: Page) {
@@ -62,6 +62,8 @@ test('below the table\'s narrowest width Prompt stays pinned while the rest scro
   await load(page)
   const panel = page.locator('.panel.active')
   expect(await panel.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+  // Every chosen column is still there, a scroll away.
+  expect(await headerNames(page)).toContain('Repo (ID)')
   await panel.evaluate(el => { el.scrollLeft = 400 })
   await page.waitForTimeout(100)
   const geo = await page.evaluate(() => {

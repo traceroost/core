@@ -1992,11 +1992,12 @@ export function Sessions() {
   const wanted = shownTraceColumns.value.filter(id =>
     id === 'repo' ? showWorkspace : id === 'outcome' ? showOutcome : id === 'limit' ? showLimit : true)
   // A window narrower than those columns leaves out the least-needed ones (COLUMN_GIVE_WAY) until
-  // the rest fit, down to TABLE_MIN_WIDTH; below that the table scrolls sideways with Prompt
-  // pinned. Nothing is saved, so they come back when the window is wider.
-  const fit = regionWidth === null
+  // the rest fit; nothing is saved, so they come back when the window is wider. Below
+  // TABLE_MIN_WIDTH the table scrolls sideways anyway, so every column chosen stays there, a
+  // scroll away, with Prompt pinned.
+  const fit = regionWidth === null || regionWidth < TABLE_MIN_WIDTH
     ? { shown: wanted, squeezed: [] as TraceColumnId[] }
-    : fitColumns(TRACE_COLUMNS, wanted, id => widthOf(id) ?? PROMPT_MIN_WIDTH, Math.max(regionWidth, TABLE_MIN_WIDTH) - LEAD_CELLS_WIDTH, COLUMN_GIVE_WAY)
+    : fitColumns(TRACE_COLUMNS, wanted, id => widthOf(id) ?? PROMPT_MIN_WIDTH, regionWidth - LEAD_CELLS_WIDTH, COLUMN_GIVE_WAY)
   const columns = fit.shown
   const squeezedKey = fit.squeezed.join(',')
   useEffect(() => { squeezedTraceColumns.value = squeezedKey ? squeezedKey.split(',') as TraceColumnId[] : [] }, [squeezedKey])
