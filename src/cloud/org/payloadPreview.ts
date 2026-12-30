@@ -24,6 +24,7 @@ import { currentHostId, PREVIEW_HOST_ID } from './hostIdentity'
 import type { SessionSummaryCard } from '../../summarizers/summarizerTypes'
 import { sourceRankOf } from '../../traceIdentity'
 import { computeTraceTiming } from '../../sessionTiming'
+import { isPricedCallEntry } from '../../pricing'
 
 const execFileAsync = promisify(execFile)
 
@@ -47,7 +48,9 @@ function cardToInput(card: SessionSummaryCard, sendCacheTtlSplit: boolean, sendS
     filesWritten: card.filesWritten,
     loopSignals: (card.loopSignals ?? []).map(s => ({ type: s.type, severity: s.severity })),
     oneShotStats: card.oneShotStats,
-    llmModels: (card.timeline ?? []).filter(t => t.type === 'llm' && t.model).map(t => t.model as string),
+    // One per model call: a timeline entry with token counts (a reply or error entry without them
+    // is no call), at its own model or, when it names none, the card's.
+    llmModels: (card.timeline ?? []).filter(isPricedCallEntry).map(t => t.model || card.model),
     dataSource: card.dataSource,
     initiator: card.initiator,
     language: card.language,

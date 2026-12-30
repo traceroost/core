@@ -242,4 +242,83 @@ suite('LogReader: OpenCode database, both storage schemas', () => {
     })
     assert.deepStrictEqual(cards[0].filesRead, ['/work/repo/src/a.ts'])
   })
+  const v2Row = (db: SqlDb, id: string, sid: string, type: string, seqNo: number, at: number, data: Record<string, unknown> = {}) =>
+    db.run('INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [id, sid, type, seqNo, at, at, JSON.stringify({ time: { created: at }, ...data })])
+  const forkColumns = (db: SqlDb) => { db.run('ALTER TABLE session_v2 ADD COLUMN fork_session_id TEXT'); db.run('ALTER TABLE session_v2 ADD COLUMN fork_boundary TEXT') }
+  const parentHistory = (db: SqlDb) => {
+    v2Session(db, 'ses_p', { created: T })
+    v2Row(db, 'p_u1', 'ses_p', 'user', 1, T, { text: 'build it' })
+    v2Row(db, 'p_a1', 'ses_p', 'assistant', 2, T + 1, { finish: 'stop', tokens: tok(1000, 100) })
+    v2Row(db, 'p_u2', 'ses_p', 'user', 3, T + 2, { text: 'and test it' })
+    v2Row(db, 'p_a2', 'ses_p', 'assistant', 4, T + 3, { finish: 'stop', tokens: tok(2000, 200) })
+  }
+
+  test('a v2 fork leaves out the history it copied from its parent: through the boundary message, or before it', () => {
+    for (const [boundary, expected] of [['through', [['ses_f', 'try another way', 30]]], ['before', [['ses_f', 'and test it', 200], ['ses_f', 'try another way', 30]]]] as const) {
+      const cards = scan(db => {
+        db.run(V2)
+        forkColumns(db)
+        parentHistory(db)
+        v2Session(db, 'ses_f', { created: T + 100 })
+        db.run('UPDATE session_v2 SET fork_session_id = ?, fork_boundary = ? WHERE id = ?', ['ses_p', JSON.stringify({ type: boundary, messageID: boundary === 'through' ? 'p_a2' : 'p_u2' }), 'ses_f'])
+        // The copies: new ids, the parent's seq and times.
+        v2Row(db, 'f_1', 'ses_f', 'user', 1, T, { text: 'build it' })
+        v2Row(db, 'f_2', 'ses_f', 'assistant', 2, T + 1, { finish: 'stop', tokens: tok(1000, 100) })
+        if (boundary === 'through') {
+          v2Row(db, 'f_3', 'ses_f', 'user', 3, T, { text: 'and test it' })
+          v2Row(db, 'f_4', 'ses_f', 'assistant', 4, T + 3, { finish: 'stop', tokens: tok(2000, 200) })
+        } else {
+          // Forked before "and test it": the fork asks it again, its own rows.
+          v2Row(db, 'f_3', 'ses_f', 'user', 3, T + 101, { text: 'and test it' })
+          v2Row(db, 'f_4', 'ses_f', 'assistant', 4, T + 102, { finish: 'stop', tokens: tok(2000, 200) })
+        }
+        v2Row(db, 'f_5', 'ses_f', 'user', 5, T + 110, { text: 'try another way' })
+        v2Row(db, 'f_6', 'ses_f', 'assistant', 6, T + 111, { finish: 'stop', tokens: tok(300, 30) })
+      })
+      assert.deepStrictEqual(cards.filter(c => c.conversationId === 'ses_f').map(c => [c.conversationId, c.userRequest, c.outputTokens]), expected, boundary)
+      assert.deepStrictEqual(cards.filter(c => c.conversationId === 'ses_p').map(c => c.outputTokens), [100, 200], `${boundary}: the parent keeps its own`)
+    }
+  })
+
+  test('a fork whose parent is gone leaves out the rows created before the fork', () => {
+    const cards = scan(db => {
+      db.run(V2)
+      forkColumns(db)
+      v2Session(db, 'ses_f', { created: T + 100 })
+      db.run('UPDATE session_v2 SET fork_session_id = ?, fork_boundary = ? WHERE id = ?', ['gone', JSON.stringify({ type: 'through', messageID: 'x' }), 'ses_f'])
+      v2Row(db, 'f_1', 'ses_f', 'user', 1, T, { text: 'build it' })
+      v2Row(db, 'f_2', 'ses_f', 'assistant', 2, T + 1, { finish: 'stop', tokens: tok(1000, 100) })
+      v2Row(db, 'f_3', 'ses_f', 'user', 3, T + 110, { text: 'mine' })
+      v2Row(db, 'f_4', 'ses_f', 'assistant', 4, T + 111, { finish: 'stop', tokens: tok(300, 30) })
+    })
+    assert.deepStrictEqual(cards.map(c => [c.userRequest, c.outputTokens]), [['mine', 30]])
+  })
+
+  test('claude-agent calls that Claude Code\'s own transcript records count there, not again here', () => {
+    const claudeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-claude-agent-'))
+    const saved = process.env['CLAUDE_CONFIG_DIR']
+    try {
+      fs.mkdirSync(path.join(claudeDir, 'projects', '-work-repo'), { recursive: true })
+      fs.writeFileSync(path.join(claudeDir, 'projects', '-work-repo', 'claude-session-1.jsonl'), '')
+      process.env['CLAUDE_CONFIG_DIR'] = claudeDir
+      const model = { id: 'claude-sonnet-4-5', providerID: 'claude-agent' }
+      const cards = scan(db => {
+        db.run(V2)
+        v2Session(db, 'ses_c')
+        v2Msg(db, 'u1', 'ses_c', 'user', T, { text: 'via claude code' })
+        // Linked inline, to a transcript that is read: no calls here.
+        v2Msg(db, 'a1', 'ses_c', 'assistant', T + 1, { model, finish: 'tool-calls', tokens: tok(1000, 100), content: [{ type: 'text', text: 'hi', native: { sessionID: 'claude-session-1', messageID: 'uuid-1' } }] })
+        // Linked only in session_part (newer OpenCode), same transcript: no calls here either.
+        v2Msg(db, 'a2', 'ses_c', 'assistant', T + 2, { model, finish: 'tool-calls', tokens: tok(2000, 200), content: [] })
+        db.run(`INSERT INTO session_part VALUES ('a2', 'ses_c', 0, 'text', NULL, ${T + 2}, ${T + 2}, ?)`, [JSON.stringify({ type: 'text', text: 'x', native: { sessionID: 'claude-session-1' } })])
+        // Linked to a transcript that isn't there: counted here.
+        v2Msg(db, 'a3', 'ses_c', 'assistant', T + 3, { model, finish: 'stop', tokens: tok(3000, 300), content: [{ type: 'text', text: 'x', native: { sessionID: 'other' } }] })
+      })
+      assert.deepStrictEqual(cards.map(c => [c.userRequest, c.outputTokens]), [['via claude code', 300]])
+    } finally {
+      if (saved === undefined) delete process.env['CLAUDE_CONFIG_DIR']; else process.env['CLAUDE_CONFIG_DIR'] = saved
+      fs.rmSync(claudeDir, { recursive: true, force: true })
+    }
+  })
 })

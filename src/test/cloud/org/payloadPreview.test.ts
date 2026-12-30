@@ -112,6 +112,14 @@ suite('org/payloadPreview — createPayloadBuildCache', () => {
     assert.strictEqual(cachedA.ungroupedReason, undefined)
   })
 
+  test('per-model call counts count the calls that carry tokens, at their own model or the trace\'s', async () => {
+    const llm = (model: string | undefined, inputTokens?: number) => ({ type: 'llm' as const, spanId: `s${Math.random()}`, label: 'x', durationMs: 0, isError: false, timestamp: '', ...(model ? { model } : {}), ...(inputTokens ? { inputTokens, outputTokens: 1 } : {}) })
+    const card = makeCard('sModels', repoA, { model: 'gpt-4o', totalLlmCalls: 3, timeline: [llm('gpt-4o', 100), llm('gpt-4o-mini', 50), llm(undefined, 10), llm('gpt-4o')] })
+    const { payload } = await buildPayloadForCard(card)
+    const models = (payload as unknown as { session: { models?: Array<{ model: string; calls: number }> } }).session.models
+    assert.deepStrictEqual(models, [{ model: 'gpt-4o', calls: 2 }, { model: 'gpt-4o-mini', calls: 1 }])
+  })
+
   test('two sessions across two different repos still resolve to their own distinct repo keys under one shared cache', async () => {
     const cache = createPayloadBuildCache()
     const resultA = await buildPayloadForCard(makeCard('sA2', repoA), cache)

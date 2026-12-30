@@ -6,6 +6,9 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ### Fixed
 
+- **OpenCode forks no longer repeat their parent's cost.** A forked session starts with a copy of the conversation it was forked from, and those copied calls were counted again in the fork. Only the fork's own work counts now
+- **OpenCode's Claude Agent calls are counted once.** OpenCode's Claude Agent provider runs Claude Code, which writes its own transcript of the same calls, so they were counted in both. When that transcript is read, the calls count there and the OpenCode trace keeps its prompts and tools without their cost
+- Linked to TraceRoost Cloud, a trace's per-model call counts now count only real model calls (those with token counts), so a reply or error step without usage is no longer counted as a call
 - **Copilot CLI, Gemini CLI and Cline price each model call on its own.** A prompt whose calls went to different models (Copilot's Auto mode, Gemini CLI routing between Pro and Flash, a Cline model switch) was priced entirely at the last model used. Each call now gets its own model's rates, and the long-context rate applies only to calls whose own prompt was long
 - **Gemini CLI tool results are billed.** The tokens of tool results sent back to the model are counted apart from the rest of the prompt and were left out; they are now billed as input. Newer Gemini CLI versions save sessions as `.jsonl` files, which are now read too, along with subagent sessions
 - **Cline: the right model, and all of a task's usage.** Each request is priced at the model Cline recorded with it rather than a guess from the task's metadata, and the usage Cline keeps for deleted requests and for subagents now counts, as it does in Cline's own total. Sessions from Cline's current CLI (`~/.cline/data/sessions`) are read, without the history a forked session copies from the one it came from
