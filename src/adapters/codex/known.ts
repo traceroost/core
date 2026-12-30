@@ -6,7 +6,9 @@
  *
  * From 0.167 (and the VS Code extension's 0.154–0.164 alphas) the prompt comes as an
  * `event_msg:item_completed` with a `UserMessage` item instead of `event_msg:user_message`
- * (LogReader codexPromptText). `token_usage_record` repeats token_count's usage per response.
+ * (LogReader codexPromptText). `token_usage_record` repeats token_count's usage per response; with
+ * `compacted` and `thread_settings_applied` it shows where a fork's copied history ends, which
+ * calls ran in Fast mode and what a remote compaction used (codexUsage.ts).
  */
 
 import type { KnownOtlp, KnownRecords } from '../types'
@@ -28,9 +30,11 @@ export const CODEX_RECORDS: KnownRecords = {
     'event_msg:turn_aborted':  [],
     'event_msg:item_completed': ['payload.item'],
     response_item:             ['payload'],
+    compacted:                 [],
+    token_usage_record:        [],
+    'event_msg:thread_settings_applied': [],
   },
   ignored: [
-    'compacted',
     'event_msg:agent_message', 'event_msg:agent_message_delta',
     'event_msg:agent_reasoning', 'event_msg:agent_reasoning_delta',
     'event_msg:agent_reasoning_raw_content', 'event_msg:agent_reasoning_section_break',
@@ -44,7 +48,7 @@ export const CODEX_RECORDS: KnownRecords = {
     'event_msg:error', 'event_msg:warning', 'event_msg:context_compacted',
     'event_msg:entered_review_mode', 'event_msg:exited_review_mode',
     'event_msg:session_configured', 'event_msg:shutdown_complete',
-    'world_state', 'token_usage_record', 'event_msg:thread_settings_applied',
+    'world_state',
   ],
   structural: ['payload', 'payload.info', 'payload.info.total_token_usage', 'payload.info.last_token_usage', 'payload.rate_limits', 'payload.rate_limits.primary', 'payload.rate_limits.secondary'],
   versionOf: r => {
