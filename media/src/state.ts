@@ -4,6 +4,11 @@ import { calcSessionCost } from './sessionMetrics'
 import { formatTraceIdHash } from './hash'
 import { LANGUAGE_IDS, type SessionLanguage } from './language'
 import { scrollBehavior } from './a11y'
+import {
+  TRACE_COLUMNS, defaultColumnLayout, parseColumnLayout, layoutFromLegacyShown, visibleColumns,
+  setColumnVisible, setColumnWidth, moveColumn, moveColumnTo, isDefaultColumnLayout, serializeColumnLayout,
+  type ColumnLayout, type TraceColumnId,
+} from './traceColumns'
 import type {
   FullSummary, SessionSummaryCard, TimelineEntry, GitOutcome, FileOutcome, LoopSignal,
   AgentFilter, LanguageFilter, InitiatorFilter, DataSourceFilter, InsightFilter, WorkspaceFilter, OutcomeFilter, VsCodeApi,
@@ -538,53 +543,62 @@ export function setSessionsPageSize(choice: SessionsPageSizeChoice): void {
   } catch { /* localStorage unavailable — preference just won't survive a reload */ }
 }
 
-// ── Traces table: optional columns ───────────────────────────────────────────
+// ── Traces table: columns ─────────────────────────────────────────────────────
 
-/** Columns the Traces table hides unless the user turns them on in its Columns menu. Agent,
- *  Started, Prompt, Repo, Outcome, Signals and Est Cost always show; these six are in every
- *  trace's expanded Overview, so hiding them loses nothing. The Limit column has its own setting
- *  (Show plan limits) and isn't listed here. */
-export type OptionalTraceColumn = 'model' | 'language' | 'changes' | 'turns' | 'duration' | 'tokens'
-export const OPTIONAL_TRACE_COLUMNS: ReadonlyArray<{ id: OptionalTraceColumn; label: string; sortKey: SortKey }> = [
-  { id: 'model',    label: 'Model',    sortKey: 'model' },
-  { id: 'language', label: 'Language', sortKey: 'language' },
-  { id: 'changes',  label: 'Changes',  sortKey: 'lines' },
-  { id: 'turns',    label: 'Turns',    sortKey: 'turns' },
-  { id: 'duration', label: 'Duration', sortKey: 'duration_ms' },
-  { id: 'tokens',   label: 'Tokens',   sortKey: 'total_tokens' },
-]
-const TRACE_COLUMNS_STORAGE_KEY = 'traceroost-trace-columns'
+/** Which Traces table columns show and in what order (traceColumns.ts), kept per device. The old
+ *  on/off list ('traceroost-trace-columns') is read once, when no layout has been saved yet. */
+const TRACE_COLUMN_LAYOUT_STORAGE_KEY = 'traceroost-trace-column-layout'
+const LEGACY_TRACE_COLUMNS_STORAGE_KEY = 'traceroost-trace-columns'
 
-/** The stored list (a JSON array of column ids), keeping only ids this version knows. */
-export function parseTraceColumns(raw: string | null | undefined): Set<OptionalTraceColumn> {
-  const known = new Set<string>(OPTIONAL_TRACE_COLUMNS.map(c => c.id))
+function readStoredTraceColumnLayout(): ColumnLayout {
   try {
-    const v: unknown = raw ? JSON.parse(raw) : []
-    return new Set((Array.isArray(v) ? v : []).filter((id): id is OptionalTraceColumn => typeof id === 'string' && known.has(id)))
-  } catch { return new Set() }
+    const raw = localStorage.getItem(TRACE_COLUMN_LAYOUT_STORAGE_KEY)
+    if (raw) return parseColumnLayout(TRACE_COLUMNS, raw)
+    return layoutFromLegacyShown(localStorage.getItem(LEGACY_TRACE_COLUMNS_STORAGE_KEY)) ?? defaultColumnLayout(TRACE_COLUMNS)
+  } catch { return defaultColumnLayout(TRACE_COLUMNS) }
 }
 
-function readStoredTraceColumns(): Set<OptionalTraceColumn> {
-  try { return parseTraceColumns(localStorage.getItem(TRACE_COLUMNS_STORAGE_KEY)) } catch { return new Set() }
-}
+export const traceColumnLayout = signal<ColumnLayout>(readStoredTraceColumnLayout())
 
-/** The optional columns turned on. Empty by default. */
-export const shownTraceColumns = signal<ReadonlySet<OptionalTraceColumn>>(readStoredTraceColumns())
+/** The columns the layout shows, in order. Repo, Outcome and Limit are further left out when there
+ *  is nothing to put in them (Sessions.tsx). */
+export const shownTraceColumns = computed<readonly TraceColumnId[]>(() => visibleColumns(traceColumnLayout.value))
 
-export function setTraceColumnShown(id: OptionalTraceColumn, shown: boolean): void {
-  const next = new Set(shownTraceColumns.value)
-  if (shown) next.add(id); else next.delete(id)
-  shownTraceColumns.value = next
+export function setTraceColumnLayout(next: ColumnLayout): void {
+  traceColumnLayout.value = next
   // A hidden column can't show which way it sorts: go back to the default order.
-  const col = OPTIONAL_TRACE_COLUMNS.find(c => c.id === id)
-  if (!shown && col && sessionSortKey.value === col.sortKey) {
+  const sorted = TRACE_COLUMNS.find(c => c.sortKey === sessionSortKey.value)
+  if (sorted && next.hidden.includes(sorted.id)) {
     sessionSortKey.value = 'start_time'
     sessionSortDir.value = 'desc'
     sessionsPage.value = 0
   }
   try {
-    localStorage.setItem(TRACE_COLUMNS_STORAGE_KEY, JSON.stringify(OPTIONAL_TRACE_COLUMNS.map(c => c.id).filter(c => next.has(c))))
+    if (isDefaultColumnLayout(TRACE_COLUMNS, next)) localStorage.removeItem(TRACE_COLUMN_LAYOUT_STORAGE_KEY)
+    else localStorage.setItem(TRACE_COLUMN_LAYOUT_STORAGE_KEY, serializeColumnLayout(next))
+    localStorage.removeItem(LEGACY_TRACE_COLUMNS_STORAGE_KEY)
   } catch { /* localStorage unavailable: the choice just won't survive a reload */ }
+}
+
+export function setTraceColumnShown(id: TraceColumnId, shown: boolean): void {
+  setTraceColumnLayout(setColumnVisible(TRACE_COLUMNS, traceColumnLayout.value, id, shown))
+}
+
+export function moveTraceColumn(id: TraceColumnId, delta: -1 | 1): void {
+  setTraceColumnLayout(moveColumn(traceColumnLayout.value, id, delta))
+}
+
+export function moveTraceColumnTo(id: TraceColumnId, index: number): void {
+  setTraceColumnLayout(moveColumnTo(traceColumnLayout.value, id, index))
+}
+
+/** A column's dragged width in pixels, or null for its default width. */
+export function setTraceColumnWidth(id: TraceColumnId, px: number | null): void {
+  setTraceColumnLayout(setColumnWidth(TRACE_COLUMNS, traceColumnLayout.value, id, px))
+}
+
+export function resetTraceColumns(): void {
+  setTraceColumnLayout(defaultColumnLayout(TRACE_COLUMNS))
 }
 
 /**

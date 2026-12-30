@@ -4,6 +4,11 @@ All notable changes to TraceRoost (formerly AgentLens) are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Choose the Traces table's columns.** The Columns menu in the table's footer now lists every column in order: tick one to show it, untick it to hide it (all but Prompt), move it with the arrows or by dragging, and use Reset to default to put the default back. Drag the right edge of a header to resize its column (double-click the edge for its default width); Prompt takes the width that's left. The choice is kept on each device, and columns turned on in the old menu stay on
+- **Traces columns that help you tune your agents, lined up.** By default the table now shows, after the agent, start time and prompt: Signals, Est Cost, Limit, Tokens, Turns, Duration, Out, Model and Repo, so what went wrong and what it cost sit next to the prompt. Language and Changes start hidden. Number columns are right-aligned with their headers, so digits line up down the column, and every header now starts where its cells do. A trace's error count shows before its turn count, in red
+
 ### Fixed
 
 - **OpenCode forks no longer repeat their parent's cost.** A forked session starts with a copy of the conversation it was forked from, and those copied calls were counted again in the fork. Only the fork's own work counts now
