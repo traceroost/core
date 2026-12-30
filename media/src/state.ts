@@ -6,7 +6,7 @@ import { LANGUAGE_IDS, type SessionLanguage } from './language'
 import { scrollBehavior } from './a11y'
 import {
   TRACE_COLUMNS, defaultColumnLayout, parseColumnLayout, layoutFromLegacyShown, visibleColumns,
-  setColumnVisible, moveColumn, moveColumnTo, isDefaultColumnLayout, serializeColumnLayout,
+  setColumnVisible, setColumnWidth, moveColumn, moveColumnTo, isDefaultColumnLayout, serializeColumnLayout,
   type ColumnLayout, type TraceColumnId,
 } from './traceColumns'
 import type {
@@ -590,6 +590,11 @@ export function moveTraceColumn(id: TraceColumnId, delta: -1 | 1): void {
 
 export function moveTraceColumnTo(id: TraceColumnId, index: number): void {
   setTraceColumnLayout(moveColumnTo(traceColumnLayout.value, id, index))
+}
+
+/** A column's dragged width in pixels, or null for its default width. */
+export function setTraceColumnWidth(id: TraceColumnId, px: number | null): void {
+  setTraceColumnLayout(setColumnWidth(TRACE_COLUMNS, traceColumnLayout.value, id, px))
 }
 
 export function resetTraceColumns(): void {

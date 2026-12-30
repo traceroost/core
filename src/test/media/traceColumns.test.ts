@@ -2,11 +2,11 @@ import * as assert from 'assert'
 import './domShim'
 import {
   TRACE_COLUMNS, defaultColumnLayout, normalizeColumnLayout, parseColumnLayout, serializeColumnLayout,
-  isDefaultColumnLayout, visibleColumns, setColumnVisible, moveColumn, moveColumnTo, layoutFromLegacyShown,
-  type TraceColumnDef,
+  isDefaultColumnLayout, visibleColumns, setColumnVisible, setColumnWidth, moveColumn, moveColumnTo,
+  layoutFromLegacyShown, MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH, type TraceColumnDef,
 } from '../../../media/src/traceColumns'
 import {
-  traceColumnLayout, shownTraceColumns, setTraceColumnShown, moveTraceColumn, resetTraceColumns,
+  traceColumnLayout, shownTraceColumns, setTraceColumnShown, moveTraceColumn, resetTraceColumns, setTraceColumnWidth,
   sessionSortKey, sessionSortDir, sessionsPage,
 } from '../../../media/src/state'
 
@@ -45,19 +45,38 @@ suite('Traces table columns', () => {
     assert.strictEqual(moveColumnTo(hiddenLang, 'tokens', 99).order.at(-1), 'tokens')
   })
 
+  test('a dragged width is kept within bounds, survives moves and hiding, and clears back to the default', () => {
+    const base = defaultColumnLayout(TRACE_COLUMNS)
+    assert.deepStrictEqual(base.widths, {})
+    const wide = setColumnWidth(TRACE_COLUMNS, base, 'model', 180.6)
+    assert.strictEqual(wide.widths.model, 181)
+    assert.strictEqual(setColumnWidth(TRACE_COLUMNS, base, 'model', 5).widths.model, MIN_COLUMN_WIDTH)
+    assert.strictEqual(setColumnWidth(TRACE_COLUMNS, base, 'model', 5000).widths.model, MAX_COLUMN_WIDTH)
+    assert.strictEqual(moveColumn(wide, 'model', -1).widths.model, 181)
+    assert.strictEqual(setColumnVisible(TRACE_COLUMNS, wide, 'model', false).widths.model, 181)
+    assert.ok(!isDefaultColumnLayout(TRACE_COLUMNS, wide))
+    assert.ok(isDefaultColumnLayout(TRACE_COLUMNS, setColumnWidth(TRACE_COLUMNS, wide, 'model', null)))
+    // Prompt takes the spare width, so it has no width of its own.
+    assert.strictEqual(setColumnWidth(TRACE_COLUMNS, base, 'prompt', 300), base)
+  })
+
   test('a stored layout round-trips, and anything unknown or broken falls back safely', () => {
-    const custom = moveColumn(setColumnVisible(TRACE_COLUMNS, defaultColumnLayout(TRACE_COLUMNS), 'repo', false), 'tokens', -1)
+    const custom = setColumnWidth(TRACE_COLUMNS, moveColumn(setColumnVisible(TRACE_COLUMNS, defaultColumnLayout(TRACE_COLUMNS), 'repo', false), 'tokens', -1), 'cost', 90)
     assert.deepStrictEqual(parseColumnLayout(TRACE_COLUMNS, serializeColumnLayout(custom)), custom)
     assert.ok(isDefaultColumnLayout(TRACE_COLUMNS, parseColumnLayout(TRACE_COLUMNS, '{not json')))
     assert.ok(isDefaultColumnLayout(TRACE_COLUMNS, parseColumnLayout(TRACE_COLUMNS, '[]')))
     assert.ok(isDefaultColumnLayout(TRACE_COLUMNS, parseColumnLayout(TRACE_COLUMNS, null)))
-    const odd = normalizeColumnLayout(TRACE_COLUMNS, { order: ['cost', 'cost', 'bogus', 7, 'agent'], hidden: ['prompt', 'bogus', 'cost'] })
+    const odd = normalizeColumnLayout(TRACE_COLUMNS, {
+      order: ['cost', 'cost', 'bogus', 7, 'agent'], hidden: ['prompt', 'bogus', 'cost'],
+      widths: { cost: 'wide', agent: 2, prompt: 300, bogus: 50, tokens: Number.NaN },
+    })
     // Stored columns keep their order; the missing ones slot in after their default neighbour.
     assert.deepStrictEqual(odd.order.slice(0, 2), ['cost', 'limit'])
     assert.strictEqual(odd.order.indexOf('started'), odd.order.indexOf('agent') + 1)
     assert.strictEqual(odd.order.length, TRACE_COLUMNS.length)
     assert.deepStrictEqual(odd.hidden.filter(id => id === 'prompt'), [])
     assert.ok(odd.hidden.includes('cost'))
+    assert.deepStrictEqual(odd.widths, { agent: MIN_COLUMN_WIDTH })
   })
 
   test('a column added in a later version slots in next to its default neighbour', () => {
@@ -96,9 +115,11 @@ suite('Traces table columns', () => {
       assert.strictEqual(sessionsPage.value, 0)
     })
 
-    test('moving a column keeps the sort; reset puts the default back', () => {
+    test('moving or resizing a column keeps the sort; reset puts the default back', () => {
       sessionSortKey.value = 'cost'
       moveTraceColumn('cost', 1)
+      setTraceColumnWidth('cost', 120)
+      assert.strictEqual(traceColumnLayout.value.widths.cost, 120)
       assert.strictEqual(sessionSortKey.value, 'cost')
       assert.ok(!isDefaultColumnLayout(TRACE_COLUMNS, traceColumnLayout.value))
       resetTraceColumns()

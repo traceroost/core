@@ -11,8 +11,11 @@ import {
   repoInfo, repoDisplayName, repoTooltipName,
   requestGitOutcomesFor, availableWorkspaces, hasAnyWorkspace, logIngestProgress,
   shownTraceColumns, traceColumnLayout, setTraceColumnShown, moveTraceColumn, moveTraceColumnTo, resetTraceColumns, exportOpen,
+  setTraceColumnWidth,
 } from '../state'
-import { TRACE_COLUMNS, isDefaultColumnLayout, type TraceColumnId } from '../traceColumns'
+import {
+  TRACE_COLUMNS, isDefaultColumnLayout, clampColumnWidth, MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH, type TraceColumnId,
+} from '../traceColumns'
 import { PageSizeSelect, SessionsPager } from './Settings'
 import {
   getAgentColorVar, getAgentSourceLabel, getAgentTagLabel, formatMs, formatCompact, formatSessionTime,
@@ -1261,7 +1264,7 @@ function TraceCell({ id, sess, columns, cost, color, agentName, agentTag, prompt
   id: TraceColumnId; sess: SessionSummaryCard; columns: readonly TraceColumnId[]
   cost: ReturnType<typeof calcSessionCost>; color: string; agentName: string; agentTag: string; prompt: string
 }) {
-  const num = `${cellPad(true, '4px')};text-align:right;white-space:nowrap;font-size:var(--fs-xs);font-variant-numeric:tabular-nums`
+  const num = `${cellPad(true, '4px')};text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--fs-xs);font-variant-numeric:tabular-nums`
   const text = cellPad(false, '4px')
   switch (id) {
     case 'agent':
@@ -1361,13 +1364,13 @@ function TraceCell({ id, sess, columns, cost, color, agentName, agentTag, prompt
       // Git outcome: its own column so the shape (GitOutcomeBadge) always lines up under the
       // header instead of riding along inside the Repo cell.
       return (
-        <td style={`padding:4px ${TEXT_PAD_X};text-align:left`}>
+        <td style={`padding:4px ${TEXT_PAD_X};text-align:left;overflow:hidden`}>
           <GitOutcomeBadge sessionId={sess.sessionId} />
         </td>
       )
     case 'signals':
       return (
-        <td style={`padding:4px ${TEXT_PAD_X} 4px ${SIGNALS_PAD_LEFT};text-align:left`}>
+        <td style={`padding:4px ${TEXT_PAD_X} 4px ${SIGNALS_PAD_LEFT};text-align:left;overflow:hidden`}>
           <SignalsCell signals={sessionSignals(sess)} />
         </td>
       )
@@ -1556,6 +1559,69 @@ function SessionRow({ sess, columns, columnCount, conversation, linkAbove, linkB
   )
 }
 
+// ── Column resizing ───────────────────────────────────────────────────────────
+
+/**
+ * The handle on a header's right edge. Drag it to set the column's width (kept with the column
+ * layout, so Reset to default clears it too); double-click it for the column's default width.
+ * From the keyboard it's a splitter: Left and Right arrows change the width by 10px, Home puts
+ * the default back. While dragging only the live width changes; the layout is saved on release.
+ */
+function ColumnResizer({ label, width, onLive, onCommit, onReset }: {
+  label: string; width: number
+  onLive: (px: number | null) => void; onCommit: (px: number) => void; onReset: () => void
+}) {
+  const drag = useRef<{ x: number; from: number; px: number } | null>(null)
+  return (
+    <span
+      class="col-resizer"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={`Resize ${label} column`}
+      aria-valuenow={Math.round(width)}
+      aria-valuemin={MIN_COLUMN_WIDTH}
+      aria-valuemax={MAX_COLUMN_WIDTH}
+      tabIndex={0}
+      title="Drag to resize. Double-click for the default width."
+      onPointerDown={e => {
+        if (e.button !== 0) return
+        e.preventDefault()
+        e.stopPropagation()
+        const handle = e.currentTarget as HTMLElement
+        handle.setPointerCapture?.(e.pointerId)
+        drag.current = { x: e.clientX, from: width, px: width }
+      }}
+      onPointerMove={e => {
+        const d = drag.current
+        if (!d) return
+        d.px = clampColumnWidth(d.from + e.clientX - d.x)
+        onLive(d.px)
+      }}
+      onPointerUp={e => {
+        const d = drag.current
+        if (!d) return
+        drag.current = null
+        const handle = e.currentTarget as HTMLElement
+        handle.releasePointerCapture?.(e.pointerId)
+        onLive(null)
+        if (d.px !== d.from) onCommit(d.px)
+      }}
+      onPointerCancel={() => { drag.current = null; onLive(null) }}
+      onClick={e => e.stopPropagation()}
+      onDblClick={e => { e.stopPropagation(); onReset() }}
+      onKeyDown={e => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault()
+          onCommit(clampColumnWidth(width + (e.key === 'ArrowLeft' ? -10 : 10)))
+        } else if (e.key === 'Home') {
+          e.preventDefault()
+          onReset()
+        }
+      }}
+    />
+  )
+}
+
 // ── Columns menu ──────────────────────────────────────────────────────────────
 
 /** The table footer's Columns menu: every column in its current order, each with a checkbox to
@@ -1728,6 +1794,26 @@ function useTurnToFocusedTrace(): void {
 
 export function Sessions() {
   useTurnToFocusedTrace()
+  // The width of the column being dragged, before it's saved on release.
+  const [liveWidth, setLiveWidth] = useState<{ id: TraceColumnId; px: number } | null>(null)
+  const columnWidths = traceColumnLayout.value.widths
+  /** A column's width now: mid-drag, dragged and saved, or its default. Prompt (null) has none. */
+  const widthOf = (id: TraceColumnId): number | null =>
+    COLUMN_WIDTH[id] === null ? null : liveWidth?.id === id ? liveWidth.px : columnWidths[id] ?? COLUMN_WIDTH[id]
+  function resizer(id: TraceColumnId) {
+    const px = widthOf(id)
+    if (px === null) return null
+    const label = TRACE_COLUMNS.find(c => c.id === id)!.label
+    return (
+      <ColumnResizer
+        label={label}
+        width={px}
+        onLive={live => setLiveWidth(live === null ? null : { id, px: live })}
+        onCommit={next => setTraceColumnWidth(id, next)}
+        onReset={() => setTraceColumnWidth(id, null)}
+      />
+    )
+  }
   const sessions = filteredSessions.value
   const hasAny = (sessionSummary.value?.sessions?.length ?? 0) > 0
   const showWorkspace = availableWorkspaces.value.length > 1
@@ -1756,35 +1842,37 @@ export function Sessions() {
   const thSort = thBase + ';cursor:pointer;color:var(--fg)'
   /** A sortable header. A number column's header is right-aligned like its cells, with the sort
    *  arrow before the label so the label's last letter lines up with the numbers' last digit. */
-  function sortHeader(key: SortKey, label: string, numeric = false, title?: string, padding?: string) {
-    return <th scope="col" aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={`text-align:${numeric ? 'right' : 'left'};${padding ?? cellPad(numeric, '3px')};${thSort}`}>
+  function sortHeader(id: TraceColumnId, key: SortKey, label: string, numeric = false, title?: string, padding?: string) {
+    return <th scope="col" aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={`position:relative;text-align:${numeric ? 'right' : 'left'};${padding ?? cellPad(numeric, '3px')};${thSort}`}>
       <button class={'sort-button' + (numeric ? ' sort-button-num' : '')} onClick={() => onSortClick(key)} title={title} {...(title ? { 'data-tip-html': true } : {})}>
         {numeric && sortArrow(key)}{label}{!numeric && sortArrow(key)}
       </button>
+      {resizer(id)}
     </th>
   }
 
   function header(id: TraceColumnId) {
     switch (id) {
-      case 'agent': return sortHeader('source', 'Agent')
-      case 'started': return sortHeader('start_time', 'Started', false, `<b>Started</b>\nWhen the trace began. Marks after the time flag what's unusual about a trace:\nLog = read from a log file, with no timing or speed data\nArrow = started by the agent (a sub-task or an API call), not typed by a person\nP = partial capture: the trace's record is incomplete\nRed count = errors in the trace (in the Turns column when that's showing)`)
-      case 'model': return sortHeader('model', 'Model')
-      case 'language': return sortHeader('language', 'Lang', false, '<b>Language</b>\nMost common code language among the files the agent read or changed (README/config/lockfiles excluded), abbreviated (TS, Py, C++…); hover a cell for the full name. "+1" means a second language was touched too; hover it for both. "—" means a trace stored before language tracking.')
-      case 'changes': return sortHeader('lines', 'Changes', false, '<b>Changes</b>\nFiles the agent edited or wrote, and lines its own edit/write tool calls added (+) and removed (−). Agent-authored edits, not git commit stats. Lines show "+? −?" (unknown, not zero) when the agent\'s logs don\'t record edit contents.')
-      case 'prompt': return sortHeader('prompt', 'Prompt (ID)')
-      case 'repo': return sortHeader('workspace', 'Repo (ID)', false, `<b>Repo (ID)</b>\nSort by repo`)
+      case 'agent': return sortHeader(id, 'source', 'Agent')
+      case 'started': return sortHeader(id, 'start_time', 'Started', false, `<b>Started</b>\nWhen the trace began. Marks after the time flag what's unusual about a trace:\nLog = read from a log file, with no timing or speed data\nArrow = started by the agent (a sub-task or an API call), not typed by a person\nP = partial capture: the trace's record is incomplete\nRed count = errors in the trace (in the Turns column when that's showing)`)
+      case 'model': return sortHeader(id, 'model', 'Model')
+      case 'language': return sortHeader(id, 'language', 'Lang', false, '<b>Language</b>\nMost common code language among the files the agent read or changed (README/config/lockfiles excluded), abbreviated (TS, Py, C++…); hover a cell for the full name. "+1" means a second language was touched too; hover it for both. "—" means a trace stored before language tracking.')
+      case 'changes': return sortHeader(id, 'lines', 'Changes', false, '<b>Changes</b>\nFiles the agent edited or wrote, and lines its own edit/write tool calls added (+) and removed (−). Agent-authored edits, not git commit stats. Lines show "+? −?" (unknown, not zero) when the agent\'s logs don\'t record edit contents.')
+      case 'prompt': return sortHeader(id, 'prompt', 'Prompt (ID)')
+      case 'repo': return sortHeader(id, 'workspace', 'Repo (ID)', false, `<b>Repo (ID)</b>\nSort by repo`)
       case 'outcome': return (
-        <th scope="col" aria-sort={sortKey === 'outcome' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={`text-align:left;padding:3px ${TEXT_PAD_X};${thSort};color:var(--tr-brand)`}>
+        <th scope="col" aria-sort={sortKey === 'outcome' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={`position:relative;text-align:left;padding:3px ${TEXT_PAD_X};${thSort};color:var(--tr-brand)`}>
           <button class="sort-button" onClick={() => onSortClick('outcome')} title={`<b>Git outcome</b>\nWhether each trace's changed files are merged into the trunk branch (check), committed but not yet merged (filled dot), or still uncommitted (half-filled circle), per local git history`} data-tip-html>Out{sortArrow('outcome')}</button>
+          {resizer(id)}
         </th>
       )
-      case 'signals': return sortHeader('signals', 'Signals', false, `<b>Signals</b>\nBehavioral signals detected during the trace: context flooding, retry loops, runaway cost, and similar patterns Advisor also flags. Based on general heuristics and may include false positives. Review before acting on them.`, `padding:3px ${TEXT_PAD_X} 3px ${SIGNALS_PAD_LEFT}`)
-      case 'turns': return sortHeader('turns', 'Turns', true, '<b>Turns</b>\nErrors, when a trace has any, show in red before its turn count.')
-      case 'duration': return sortHeader('duration_ms', 'Duration', true)
-      case 'tokens': return sortHeader('total_tokens', 'Tokens', true, '<b>Tokens</b>\nAccumulated input and output tokens across all turns')
-      case 'cost': return sortHeader('cost', 'Est Cost', true)
+      case 'signals': return sortHeader(id, 'signals', 'Signals', false, `<b>Signals</b>\nBehavioral signals detected during the trace: context flooding, retry loops, runaway cost, and similar patterns Advisor also flags. Based on general heuristics and may include false positives. Review before acting on them.`, `padding:3px ${TEXT_PAD_X} 3px ${SIGNALS_PAD_LEFT}`)
+      case 'turns': return sortHeader(id, 'turns', 'Turns', true, '<b>Turns</b>\nErrors, when a trace has any, show in red before its turn count.')
+      case 'duration': return sortHeader(id, 'duration_ms', 'Duration', true)
+      case 'tokens': return sortHeader(id, 'total_tokens', 'Tokens', true, '<b>Tokens</b>\nAccumulated input and output tokens across all turns')
+      case 'cost': return sortHeader(id, 'cost', 'Est Cost', true)
       case 'limit': return (
-        <th scope="col" tabIndex={0} style={`text-align:right;${cellPad(true, '3px')};${thBase};color:var(--fg)`} title={`<b>Limit</b>\nShare of your Claude or ChatGPT plan's 5-hour window this trace used (weekly when there's no 5-hour reading). Expand a trace for every window and any limit hits. ≈ means estimated. ⛔ means the trace hit a limit.`} data-tip-html>Limit</th>
+        <th scope="col" tabIndex={0} style={`position:relative;text-align:right;${cellPad(true, '3px')};${thBase};color:var(--fg)`} title={`<b>Limit</b>\nShare of your Claude or ChatGPT plan's 5-hour window this trace used (weekly when there's no 5-hour reading). Expand a trace for every window and any limit hits. ≈ means estimated. ⛔ means the trace hit a limit.`} data-tip-html>Limit{resizer(id)}</th>
       )
     }
   }
@@ -1806,7 +1894,7 @@ export function Sessions() {
     id === 'repo' ? showWorkspace : id === 'outcome' ? showOutcome : id === 'limit' ? showLimit : true)
   const conversationInfo = buildConversationInfo(sessions)
   // Fixed widths for every column but Prompt, which takes the rest (and at least 240px).
-  const widths: Array<number | null> = [8, 24, ...columns.map(id => COLUMN_WIDTH[id])]
+  const widths: Array<number | null> = [8, 24, ...columns.map(id => widthOf(id))]
   const columnCount = widths.length
   // An opened trace's detail spans the whole table, and its waterfall needs room to label each
   // idle stretch, so a narrow panel scrolls sideways at TABLE_MIN_WIDTH rather than squeezing it.

@@ -22,6 +22,8 @@ export interface TraceColumnDef<Id extends string = TraceColumnId> {
   label: string
   /** Always shown: the column that says which trace a row is. It can still be moved. */
   locked?: boolean
+  /** Takes the table's spare width, so it has no width of its own to drag. */
+  fill?: boolean
   /** Hidden until turned on. */
   hiddenByDefault?: boolean
   /** A number column: right-aligned, with tabular figures, so digits line up down the column. */
@@ -33,7 +35,7 @@ export interface TraceColumnDef<Id extends string = TraceColumnId> {
 export const TRACE_COLUMNS: ReadonlyArray<TraceColumnDef & { sortKey?: SortKey }> = [
   { id: 'agent',    label: 'Agent',     sortKey: 'source' },
   { id: 'started',  label: 'Started',   sortKey: 'start_time' },
-  { id: 'prompt',   label: 'Prompt',    sortKey: 'prompt', locked: true },
+  { id: 'prompt',   label: 'Prompt',    sortKey: 'prompt', locked: true, fill: true },
   { id: 'signals',  label: 'Signals',   sortKey: 'signals' },
   { id: 'cost',     label: 'Est Cost',  sortKey: 'cost', numeric: true },
   { id: 'limit',    label: 'Plan limit', numeric: true, conditional: 'with plan limits on' },
@@ -47,15 +49,25 @@ export const TRACE_COLUMNS: ReadonlyArray<TraceColumnDef & { sortKey?: SortKey }
   { id: 'changes',  label: 'Changes',   sortKey: 'lines', hiddenByDefault: true },
 ]
 
-/** Column order, and which columns are hidden. Ids are kept as plain arrays so a layout stores and
- *  compares as JSON. */
+/** Column order, which columns are hidden, and the widths someone dragged (in pixels; a column
+ *  with none keeps its default width). Plain arrays and an object, so a layout stores and compares
+ *  as JSON. */
 export interface ColumnLayout<Id extends string = TraceColumnId> {
   order: Id[]
   hidden: Id[]
+  widths: Partial<Record<Id, number>>
+}
+
+/** A dragged column is never narrower or wider than these. */
+export const MIN_COLUMN_WIDTH = 36
+export const MAX_COLUMN_WIDTH = 800
+
+export function clampColumnWidth(px: number): number {
+  return Math.round(Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, px)))
 }
 
 export function defaultColumnLayout<Id extends string>(defs: ReadonlyArray<TraceColumnDef<Id>>): ColumnLayout<Id> {
-  return { order: defs.map(d => d.id), hidden: defs.filter(d => d.hiddenByDefault && !d.locked).map(d => d.id) }
+  return { order: defs.map(d => d.id), hidden: defs.filter(d => d.hiddenByDefault && !d.locked).map(d => d.id), widths: {} }
 }
 
 /**
@@ -64,7 +76,7 @@ export function defaultColumnLayout<Id extends string>(defs: ReadonlyArray<Trace
  * back next to the column it follows by default, with its default visibility.
  */
 export function normalizeColumnLayout<Id extends string>(
-  defs: ReadonlyArray<TraceColumnDef<Id>>, stored: { order?: unknown; hidden?: unknown },
+  defs: ReadonlyArray<TraceColumnDef<Id>>, stored: { order?: unknown; hidden?: unknown; widths?: unknown },
 ): ColumnLayout<Id> {
   const byId = new Map(defs.map(d => [d.id as string, d]))
   const order: Id[] = []
@@ -87,7 +99,14 @@ export function normalizeColumnLayout<Id extends string>(
     order.splice(at, 0, d.id)
     if (d.hiddenByDefault && !d.locked) hidden.add(d.id)
   })
-  return { order, hidden: order.filter(id => hidden.has(id)) }
+  const widths: Partial<Record<Id, number>> = {}
+  const storedWidths = stored.widths && typeof stored.widths === 'object' && !Array.isArray(stored.widths)
+    ? stored.widths as Record<string, unknown> : {}
+  for (const id of order) {
+    const px = storedWidths[id]
+    if (typeof px === 'number' && Number.isFinite(px) && !byId.get(id)!.fill) widths[id] = clampColumnWidth(px)
+  }
+  return { order, hidden: order.filter(id => hidden.has(id)), widths }
 }
 
 /** The stored JSON ({order, hidden}), or the default when there is none or it doesn't parse. */
@@ -98,12 +117,15 @@ export function parseColumnLayout<Id extends string>(
   try {
     const v: unknown = JSON.parse(raw)
     if (!v || typeof v !== 'object' || Array.isArray(v)) return defaultColumnLayout(defs)
-    return normalizeColumnLayout(defs, v as { order?: unknown; hidden?: unknown })
+    return normalizeColumnLayout(defs, v as { order?: unknown; hidden?: unknown; widths?: unknown })
   } catch { return defaultColumnLayout(defs) }
 }
 
 export function serializeColumnLayout<Id extends string>(layout: ColumnLayout<Id>): string {
-  return JSON.stringify({ order: layout.order, hidden: layout.hidden })
+  // Widths in column order, so the same layout always serializes the same way.
+  const widths: Record<string, number> = {}
+  for (const id of layout.order) if (layout.widths[id] !== undefined) widths[id] = layout.widths[id]!
+  return JSON.stringify({ order: layout.order, hidden: layout.hidden, widths })
 }
 
 export function isDefaultColumnLayout<Id extends string>(defs: ReadonlyArray<TraceColumnDef<Id>>, layout: ColumnLayout<Id>): boolean {
@@ -123,7 +145,18 @@ export function setColumnVisible<Id extends string>(
   if (!visible && defs.find(d => d.id === id)?.locked) return layout
   const hidden = new Set(layout.hidden)
   if (visible) hidden.delete(id); else hidden.add(id)
-  return { order: layout.order, hidden: layout.order.filter(c => hidden.has(c)) }
+  return { ...layout, hidden: layout.order.filter(c => hidden.has(c)) }
+}
+
+/** Sets a column's dragged width, or (null) puts its default width back. */
+export function setColumnWidth<Id extends string>(
+  defs: ReadonlyArray<TraceColumnDef<Id>>, layout: ColumnLayout<Id>, id: Id, px: number | null,
+): ColumnLayout<Id> {
+  if (!layout.order.includes(id) || defs.find(d => d.id === id)?.fill) return layout
+  const widths = { ...layout.widths }
+  if (px === null || !Number.isFinite(px)) delete widths[id]
+  else widths[id] = clampColumnWidth(px)
+  return { ...layout, widths }
 }
 
 /** Moves a column to `index` in the order (clamped to the ends), as a drag in the menu does. */
@@ -132,7 +165,7 @@ export function moveColumnTo<Id extends string>(layout: ColumnLayout<Id>, id: Id
   if (from < 0) return layout
   const order = layout.order.filter(c => c !== id)
   order.splice(Math.max(0, Math.min(order.length, index)), 0, id)
-  return { order, hidden: order.filter(c => layout.hidden.includes(c)) }
+  return { ...layout, order, hidden: order.filter(c => layout.hidden.includes(c)) }
 }
 
 /** Moves a column one place earlier (-1) or later (+1), as the menu's arrows do. */

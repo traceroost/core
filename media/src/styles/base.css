@@ -200,6 +200,13 @@ button:disabled { cursor: default; opacity: .5; }
 .sort-indicator { display: inline-block; width: 12px; margin-left: 3px; text-align: center; }
 /* A number column's header is right-aligned with its arrow first, so its label ends where the digits do. */
 .sort-button-num .sort-indicator { margin-left: 0; margin-right: 3px; }
+/* The drag handle on a Traces header's right edge (Sessions.tsx's ColumnResizer): a thin line that
+   shows on hover or focus, inside the header so the last column's handle never widens the table. */
+.col-resizer { position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: col-resize; touch-action: none; z-index: 2; }
+.col-resizer::after { content: ''; position: absolute; top: 20%; bottom: 20%; right: 2px; width: 2px; border-radius: 1px; background: var(--border); opacity: 0; }
+th:hover > .col-resizer::after { opacity: 1; }
+.col-resizer:hover::after, .col-resizer:active::after, .col-resizer:focus-visible::after { opacity: 1; background: var(--accent); }
+.col-resizer:focus-visible { outline: none; }
 /* A <button> that reads as an inline text link — for in-app navigation that has no URL (goToHelp,
  * opening a trace), so it stays reachable and operable from the keyboard, unlike an <a> with no href. */
 .link-btn { font: inherit; color: var(--vscode-textLink-foreground, #4fc3f7); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; text-align: inherit; }

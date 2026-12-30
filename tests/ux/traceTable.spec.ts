@@ -113,3 +113,45 @@ test('the Columns menu adds, removes, reorders and resets columns, and remembers
   await expect(page.getByRole('button', { name: 'Reset to default' })).toBeDisabled()
   expect(errors, 'browser errors').toEqual([])
 })
+
+test('dragging a header edge resizes its column; the width is kept and Reset clears it', async ({ page }, testInfo) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('/')
+  await page.locator('#sessions-content').waitFor()
+  await load(page, sessions.slice(0, 6))
+  const modelHead = page.locator('#sessions-content thead th').filter({ hasText: 'Model' })
+  const width = () => modelHead.evaluate((el) => (el as HTMLElement).offsetWidth)
+  const before = await width()
+
+  // From the keyboard: the handle is a splitter, and the right arrow widens by 10px.
+  const handle = page.getByRole('separator', { name: 'Resize Model column' })
+  await handle.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(width).toBe(before + 20)
+
+  // With a mouse (desktop only): drag the edge 60px further.
+  if (!testInfo.project.name.startsWith('mobile')) {
+    const box = (await handle.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2, { steps: 3 })
+    await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 3 })
+    await page.mouse.up()
+    await expect.poll(width).toBe(before + 80)
+  }
+  const resized = await width()
+
+  await page.reload()
+  await page.locator('#sessions-content').waitFor()
+  await load(page, sessions.slice(0, 6))
+  await expect.poll(width).toBe(resized)
+  await expect(page.locator('.tr-columns-menu summary')).toHaveText('Columns (custom)')
+
+  // Double-click puts this column's default back; Reset to default would too.
+  await page.getByRole('separator', { name: 'Resize Model column' }).dblclick()
+  await expect.poll(width).toBe(before)
+  await expect(page.locator('.tr-columns-menu summary')).toHaveText('Columns')
+  expect(errors, 'browser errors').toEqual([])
+})
