@@ -38,7 +38,7 @@ import { assertRuntimeSupportsCollector, resolveCollectorResources } from './res
 import { createTray, menuTemplate, type TrayController, type TrayHandlers } from './tray'
 import { buildMenuModel, collectionProblem } from './trayMenu'
 import { createDashboardWindow } from './window'
-import { initialWindowBounds } from './windowBounds'
+import { initialWindowBounds, resizedBounds, WINDOW_SIZES, type WindowSizeId } from './windowBounds'
 import { autostartDir, LAUNCHED_AT_LOGIN_ARG, launchCommand, LinuxAutostart } from './autostart'
 import { inspectLauncherEntry, launcherPaths, renderLauncherEntry, shouldOfferLauncher } from './appImageLauncher'
 import { closeQuestion, decideCloseAction, decideStartupWindow } from './closeBehavior'
@@ -506,6 +506,41 @@ function openDashboard(): void {
   openWindowFor(port)
 }
 
+/**
+ * The tray's Window Size: the window at that size around its own centre, on the display it is on.
+ * Full screen and maximised are left first, or the new size would only be the one they return to.
+ * With no window yet, the size is saved as the window's last bounds and the dashboard opens at it.
+ */
+function setWindowSize(id: WindowSizeId): void {
+  const size = WINDOW_SIZES[id]
+  if (!win) {
+    const saved = prefs.read().window
+    const area = saved
+      ? screen.getDisplayMatching(saved.bounds).workArea
+      : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+    const bounds = resizedBounds(saved?.maximized ? undefined : saved?.bounds, size, area)
+    prefs.update({ window: { bounds, maximized: false } })
+    openDashboard()
+    return
+  }
+  const target = win
+  const apply = (): void => {
+    if (target.isDestroyed()) return
+    if (target.isMaximized()) target.unmaximize()
+    if (target.isMinimized()) target.restore()
+    const area = screen.getDisplayMatching(target.getBounds()).workArea
+    target.setBounds(resizedBounds(target.getNormalBounds(), size, area), true)
+    target.show()
+    target.focus()
+  }
+  if (target.isFullScreen()) {
+    target.once('leave-full-screen', apply)
+    target.setFullScreen(false)
+  } else {
+    apply()
+  }
+}
+
 // ── Git ──────────────────────────────────────────────────────────────────────
 
 /**
@@ -572,6 +607,9 @@ app.whenReady().then(async () => {
 
   trayHandlers = {
     'open-dashboard': () => openDashboard(),
+    'window-size-compact': () => setWindowSize('compact'),
+    'window-size-medium': () => setWindowSize('medium'),
+    'window-size-large': () => setWindowSize('large'),
     start: () => { showWindowWhenReady = false; void startOwnedCollector() },
     stop: () => { void collector?.stop().catch(e => log.write(`[desktop] stop failed: ${String(e)}`)) },
     restart: () => { showWindowWhenReady = false; void collector?.restart().catch(e => log.write(`[desktop] restart failed: ${String(e)}`)) },

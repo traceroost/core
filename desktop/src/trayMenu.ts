@@ -18,12 +18,15 @@
 
 import { type CollectorState } from './collector'
 import { type ShellMode } from './mode'
+import { WINDOW_SIZES, type WindowSizeId } from './windowBounds'
 
 export type MenuItemId =
   | 'status'
   | 'error-summary'
   | 'show-error'
   | 'open-dashboard'
+  | 'window-size'
+  | `window-size-${WindowSizeId}`
   | 'start'
   | 'stop'
   | 'restart'
@@ -44,6 +47,8 @@ export interface MenuItemModel {
   isStatus?: boolean
   /** Spoken by VoiceOver in place of a label that reads poorly out of context. */
   accessibilityLabel?: string
+  /** Shown as a submenu (Window Size). */
+  submenu?: MenuItemModel[]
 }
 
 export interface MenuModel {
@@ -152,6 +157,12 @@ export function buildMenuModel(input: {
       enabled: dashboardReachable,
       accessibilityLabel: dashboardReachable ? undefined : 'Open Dashboard. Unavailable until a collector is running.',
     },
+    {
+      id: 'window-size',
+      label: 'Window Size',
+      enabled: dashboardReachable,
+      submenu: windowSizeItems(),
+    },
   )
 
   if (owned) {
@@ -193,4 +204,22 @@ export function buildMenuModel(input: {
   )
 
   return { tooltip: `TraceRoost: ${status.label}`, items }
+}
+
+/** Window Size's choices: each opens the dashboard at that size, or resizes it if it is open. */
+export function windowSizeItems(): MenuItemModel[] {
+  const hints: Record<WindowSizeId, string> = {
+    compact: 'a narrow column beside your editor',
+    medium: 'room for another window beside it',
+    large: 'the size it first opens at',
+  }
+  return (Object.keys(WINDOW_SIZES) as WindowSizeId[]).map(id => {
+    const { label, width, height } = WINDOW_SIZES[id]
+    return {
+      id: `window-size-${id}` as const,
+      label: `${label} (${width} × ${height})`,
+      enabled: true,
+      accessibilityLabel: `${label} window, ${width} by ${height}: ${hints[id]}.`,
+    }
+  })
 }

@@ -201,3 +201,20 @@ suite('trayMenu — the failure reason is visible', () => {
     assert.strictEqual(shortErrorText('x'.repeat(100), 20), `${'x'.repeat(19)}…`)
   })
 })
+
+suite('trayMenu — Window Size', () => {
+  test('sits under Open Dashboard with Compact, Medium and Large, each giving its size', () => {
+    const m = model({ mode: 'own' }, RUNNING)
+    const ids = m.items.map(i => ('separator' in i ? '-' : i.id))
+    assert.strictEqual(ids.indexOf('window-size'), ids.indexOf('open-dashboard') + 1)
+    const sizes = item(m, 'window-size')?.submenu ?? []
+    assert.deepStrictEqual(sizes.map(s => s.id), ['window-size-compact', 'window-size-medium', 'window-size-large'])
+    assert.deepStrictEqual(sizes.map(s => s.label), ['Compact (480 × 800)', 'Medium (960 × 720)', 'Large (1280 × 770)'])
+    for (const s of sizes) assert.match(s.accessibilityLabel ?? '', /by \d+/)
+  })
+
+  test('is unavailable, like Open Dashboard, while nothing is serving the dashboard', () => {
+    assert.strictEqual(item(model({ mode: 'own' }, RUNNING), 'window-size')?.enabled, true)
+    assert.strictEqual(item(model({ mode: 'own' }, { status: 'stopped' }), 'window-size')?.enabled, false)
+  })
+})

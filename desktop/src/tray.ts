@@ -18,7 +18,7 @@
 
 import { Menu, type MenuItemConstructorOptions, nativeImage, Tray } from 'electron'
 import * as path from 'path'
-import { type MenuItemId, type MenuModel } from './trayMenu'
+import { type MenuItemId, type MenuItemModel, type MenuModel } from './trayMenu'
 import { trayIconFile } from './windows'
 
 export type TrayHandlers = Partial<Record<MenuItemId, () => void>>
@@ -50,14 +50,16 @@ export function createTray(assetDir: string, handlers: TrayHandlers): TrayContro
 /** The model as Electron menu items. Shared by the tray and, on Linux and Windows, the window's own
  *  menu bar — which is where the app's controls live when a Linux desktop has no tray. */
 export function menuTemplate(model: MenuModel, handlers: TrayHandlers): MenuItemConstructorOptions[] {
-  return model.items.map(item => {
-    if ('separator' in item) return { type: 'separator' }
-    return {
-      label: item.label,
-      enabled: item.enabled,
-      ...(item.checked === undefined ? {} : { type: 'checkbox' as const, checked: item.checked }),
-      ...(item.accessibilityLabel === undefined ? {} : { accessibilityLabel: item.accessibilityLabel }),
-      click: item.isStatus ? undefined : handlers[item.id],
-    }
-  })
+  return model.items.map(item => ('separator' in item ? { type: 'separator' } : itemTemplate(item, handlers)))
+}
+
+function itemTemplate(item: MenuItemModel, handlers: TrayHandlers): MenuItemConstructorOptions {
+  return {
+    label: item.label,
+    enabled: item.enabled,
+    ...(item.checked === undefined ? {} : { type: 'checkbox' as const, checked: item.checked }),
+    ...(item.accessibilityLabel === undefined ? {} : { accessibilityLabel: item.accessibilityLabel }),
+    ...(item.submenu ? { submenu: item.submenu.map(sub => itemTemplate(sub, handlers)) } : {}),
+    click: item.isStatus || item.submenu ? undefined : handlers[item.id],
+  }
 }
