@@ -24,7 +24,7 @@ suite('Traces table columns', () => {
     const all = columns.length * 80 + 160
     assert.deepStrictEqual(fitColumns(TRACE_COLUMNS, columns, w, all, COLUMN_GIVE_WAY), { shown: columns, squeezed: [] })
     const narrower = fitColumns(TRACE_COLUMNS, columns, w, all - 100, COLUMN_GIVE_WAY)
-    assert.deepStrictEqual(narrower.squeezed, ['repo', 'model'])
+    assert.deepStrictEqual(narrower.squeezed, ['model', 'repo'])
     assert.deepStrictEqual(narrower.shown, columns.filter(id => id !== 'repo' && id !== 'model'))
     const tiny = fitColumns(TRACE_COLUMNS, columns, w, 10, COLUMN_GIVE_WAY)
     assert.deepStrictEqual(tiny.shown, ['prompt'])
