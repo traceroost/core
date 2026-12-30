@@ -1,0 +1,106 @@
+import * as assert from 'assert'
+import './domShim'
+import {
+  TRACE_COLUMNS, defaultColumnLayout, normalizeColumnLayout, parseColumnLayout, serializeColumnLayout,
+  isDefaultColumnLayout, visibleColumns, setColumnVisible, moveColumn, moveColumnTo, layoutFromLegacyShown,
+  type TraceColumnDef,
+} from '../../../media/src/traceColumns'
+import {
+  traceColumnLayout, shownTraceColumns, setTraceColumnShown, moveTraceColumn, resetTraceColumns,
+  sessionSortKey, sessionSortDir, sessionsPage,
+} from '../../../media/src/state'
+
+suite('Traces table columns', () => {
+  test('the default puts what steers optimization first, and hides Language and Changes', () => {
+    assert.deepStrictEqual(visibleColumns(defaultColumnLayout(TRACE_COLUMNS)), [
+      'agent', 'started', 'prompt', 'signals', 'cost', 'limit', 'tokens', 'turns', 'duration', 'outcome', 'model', 'repo',
+    ])
+    assert.deepStrictEqual(defaultColumnLayout(TRACE_COLUMNS).hidden, ['language', 'changes'])
+  })
+
+  test('number columns are the ones marked numeric', () => {
+    assert.deepStrictEqual(TRACE_COLUMNS.filter(c => c.numeric).map(c => c.id), ['cost', 'limit', 'tokens', 'turns', 'duration'])
+  })
+
+  test('hide and show a column; Prompt can never be hidden', () => {
+    const base = defaultColumnLayout(TRACE_COLUMNS)
+    const noModel = setColumnVisible(TRACE_COLUMNS, base, 'model', false)
+    assert.ok(!visibleColumns(noModel).includes('model'))
+    assert.ok(visibleColumns(setColumnVisible(TRACE_COLUMNS, noModel, 'model', true)).includes('model'))
+    assert.strictEqual(setColumnVisible(TRACE_COLUMNS, base, 'prompt', false), base)
+  })
+
+  test('move a column by one place, clamped at the ends', () => {
+    const base = defaultColumnLayout(TRACE_COLUMNS)
+    assert.deepStrictEqual(moveColumn(base, 'cost', -1).order.slice(0, 5), ['agent', 'started', 'prompt', 'cost', 'signals'])
+    assert.strictEqual(moveColumn(base, 'agent', -1).order[0], 'agent')
+    assert.strictEqual(moveColumn(base, 'changes', 1).order.at(-1), 'changes')
+  })
+
+  test('drag a column to a position; it keeps its visibility', () => {
+    const hiddenLang = defaultColumnLayout(TRACE_COLUMNS)
+    const moved = moveColumnTo(hiddenLang, 'language', 0)
+    assert.strictEqual(moved.order[0], 'language')
+    assert.ok(moved.hidden.includes('language'))
+    assert.strictEqual(moveColumnTo(hiddenLang, 'tokens', 99).order.at(-1), 'tokens')
+  })
+
+  test('a stored layout round-trips, and anything unknown or broken falls back safely', () => {
+    const custom = moveColumn(setColumnVisible(TRACE_COLUMNS, defaultColumnLayout(TRACE_COLUMNS), 'repo', false), 'tokens', -1)
+    assert.deepStrictEqual(parseColumnLayout(TRACE_COLUMNS, serializeColumnLayout(custom)), custom)
+    assert.ok(isDefaultColumnLayout(TRACE_COLUMNS, parseColumnLayout(TRACE_COLUMNS, '{not json')))
+    assert.ok(isDefaultColumnLayout(TRACE_COLUMNS, parseColumnLayout(TRACE_COLUMNS, '[]')))
+    assert.ok(isDefaultColumnLayout(TRACE_COLUMNS, parseColumnLayout(TRACE_COLUMNS, null)))
+    const odd = normalizeColumnLayout(TRACE_COLUMNS, { order: ['cost', 'cost', 'bogus', 7, 'agent'], hidden: ['prompt', 'bogus', 'cost'] })
+    assert.deepStrictEqual(odd.order.slice(0, 2), ['cost', 'agent'])
+    assert.strictEqual(odd.order.length, TRACE_COLUMNS.length)
+    assert.deepStrictEqual(odd.hidden.filter(id => id === 'prompt'), [])
+    assert.ok(odd.hidden.includes('cost'))
+  })
+
+  test('a column added in a later version slots in next to its default neighbour', () => {
+    const defs: TraceColumnDef<'a' | 'b' | 'c' | 'd'>[] = [
+      { id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C', hiddenByDefault: true }, { id: 'd', label: 'D' },
+    ]
+    const stored = normalizeColumnLayout(defs, { order: ['d', 'b', 'a'], hidden: ['a'] })
+    assert.deepStrictEqual(stored.order, ['d', 'b', 'c', 'a'])
+    assert.deepStrictEqual(stored.hidden, ['c', 'a'])
+  })
+
+  test('the old on/off list keeps the columns it had turned on', () => {
+    const layout = layoutFromLegacyShown(JSON.stringify(['language', 'changes', 'nonsense']))!
+    assert.ok(visibleColumns(layout).includes('language'))
+    assert.ok(visibleColumns(layout).includes('changes'))
+    assert.strictEqual(layoutFromLegacyShown(null), null)
+    assert.strictEqual(layoutFromLegacyShown('{'), null)
+  })
+
+  suite('state', () => {
+    teardown(() => {
+      resetTraceColumns()
+      sessionSortKey.value = 'start_time'
+      sessionSortDir.value = 'desc'
+      sessionsPage.value = 0
+    })
+
+    test('hiding the column the table is sorted by goes back to newest first', () => {
+      sessionSortKey.value = 'total_tokens'
+      sessionSortDir.value = 'asc'
+      sessionsPage.value = 3
+      setTraceColumnShown('tokens', false)
+      assert.ok(!shownTraceColumns.value.includes('tokens'))
+      assert.strictEqual(sessionSortKey.value, 'start_time')
+      assert.strictEqual(sessionSortDir.value, 'desc')
+      assert.strictEqual(sessionsPage.value, 0)
+    })
+
+    test('moving a column keeps the sort; reset puts the default back', () => {
+      sessionSortKey.value = 'cost'
+      moveTraceColumn('cost', 1)
+      assert.strictEqual(sessionSortKey.value, 'cost')
+      assert.ok(!isDefaultColumnLayout(TRACE_COLUMNS, traceColumnLayout.value))
+      resetTraceColumns()
+      assert.ok(isDefaultColumnLayout(TRACE_COLUMNS, traceColumnLayout.value))
+    })
+  })
+})

@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import { signal } from '@preact/signals'
-import type { ComponentChildren } from 'preact'
+import { Fragment, type ComponentChildren } from 'preact'
 import {
   filteredSessions, sessionSummary, sessionTimelines, gitOutcomes, burnRateData, sessionSignals,
   focusedSessionId, vscode, ignoredInsightKeys,
@@ -10,8 +10,9 @@ import {
   evidenceSessionIds, evidenceSessionLabel, evidenceSessionPrompt,
   repoInfo, repoDisplayName, repoTooltipName,
   requestGitOutcomesFor, availableWorkspaces, hasAnyWorkspace, logIngestProgress,
-  shownTraceColumns, OPTIONAL_TRACE_COLUMNS, setTraceColumnShown, type OptionalTraceColumn, exportOpen,
+  shownTraceColumns, traceColumnLayout, setTraceColumnShown, moveTraceColumn, moveTraceColumnTo, resetTraceColumns, exportOpen,
 } from '../state'
+import { TRACE_COLUMNS, isDefaultColumnLayout, type TraceColumnId } from '../traceColumns'
 import { PageSizeSelect, SessionsPager } from './Settings'
 import {
   getAgentColorVar, getAgentSourceLabel, getAgentTagLabel, formatMs, formatCompact, formatSessionTime,
@@ -1240,10 +1241,182 @@ function ConversationGlyph() {
 // Prompt column; CSS ellipsis trims the rest on a narrow one.
 const PROMPT_PREVIEW_CHARS = 140
 
-function SessionRow({ sess, showWorkspace, showOutcome, showLimit, cols, columnCount, conversation, linkAbove, linkBelow }: {
-  sess: SessionSummaryCard; showWorkspace: boolean; showOutcome: boolean; showLimit: boolean
-  /** The optional columns turned on in the Columns menu, and the row's total column count. */
-  cols: ReadonlySet<OptionalTraceColumn>; columnCount: number
+// ── Traces table cells ────────────────────────────────────────────────────────
+
+/** Cell and header padding share one value per column, so a header's text starts (or, for a
+ *  number column, ends) exactly where its cells' text does. */
+const TEXT_PAD_X = '2px'
+const cellPad = (numeric: boolean, y: string) => numeric ? `padding:${y} 8px ${y} 6px` : `padding:${y} ${TEXT_PAD_X}`
+const SIGNALS_PAD_LEFT = '4px'
+
+/** Each column's fixed width; Prompt (null) takes the table's spare width, at least 240px. */
+const COLUMN_WIDTH: Record<TraceColumnId, number | null> = {
+  agent: 84, started: 216, prompt: null, signals: 92, cost: 72, limit: 76, tokens: 62, turns: 72,
+  duration: 70, outcome: 40, model: 110, repo: 120, language: 64, changes: 84,
+}
+
+/** One data cell of a trace row. Number columns are right-aligned with tabular figures so the
+ *  digits line up down the column; everything else reads left to right. */
+function TraceCell({ id, sess, columns, cost, color, agentName, agentTag, prompt }: {
+  id: TraceColumnId; sess: SessionSummaryCard; columns: readonly TraceColumnId[]
+  cost: ReturnType<typeof calcSessionCost>; color: string; agentName: string; agentTag: string; prompt: string
+}) {
+  const num = `${cellPad(true, '4px')};text-align:right;white-space:nowrap;font-size:var(--fs-xs);font-variant-numeric:tabular-nums`
+  const text = cellPad(false, '4px')
+  switch (id) {
+    case 'agent':
+      // Its short name on a tag tinted in its colour (agentColors.ts).
+      return (
+        <td style={`${text};white-space:nowrap;overflow:hidden`}>
+          <span class="agent-tag" style={`--agent-tag-color:${color}`} title={agentTag !== agentName ? agentName : undefined}>{agentTag}</span>
+        </td>
+      )
+    case 'started':
+      // Started, then only the markers that set this trace apart: read from a log file, started
+      // by the agent, or partially captured.
+      return (
+        <td style={`${text};white-space:nowrap;overflow:hidden`}>
+          <span class="trace-started">
+            <span style="font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums">{formatSessionTime(sess)}</span>
+            {sess.dataSource === 'log' && <LogMarker />}
+            {(sess.initiator === 'agent' || sess.initiator === 'api') && <SubtaskMarker />}
+            <CaptureBadge sess={sess} />
+            {/* The Turns column carries the error count when it's showing; otherwise it shows here. */}
+            {sess.errors > 0 && !columns.includes('turns') && (
+              <span
+                class="trace-marker-icon trace-errors"
+                role="img"
+                tabIndex={0}
+                aria-label={`${sess.errors} error${sess.errors === 1 ? '' : 's'}`}
+                title={`${sess.errors} error${sess.errors === 1 ? '' : 's'}`}
+              ><IconError size={11} />{sess.errors}</span>
+            )}
+          </span>
+        </td>
+      )
+    case 'model':
+      return (
+        <td style={`${text};white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis`} title={sess.models && sess.models.length > 1 ? sess.models.join(', ') : sess.model || undefined}>
+          {sess.model || '—'}
+          {(sess.models?.length ?? 0) > 1 && (
+            <span
+              style="margin-left:4px;padding:0 4px;border-radius:3px;background:var(--hover);color:var(--muted);font-size:var(--fs-xs);vertical-align:middle"
+            >+{sess.models!.length - 1}</span>
+          )}
+        </td>
+      )
+    case 'language':
+      // The primary's short form (LANGUAGE_ABBREVIATIONS: "TS", "Py"), since this is a compact
+      // cell; the full names stay in the title and aria-label. The "+1" badge's own title names
+      // both full languages.
+      return (
+        <td class="trace-language" style={`${text};white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis`} title={sessionLanguageTitle(sess)} aria-label={sessionLanguageAriaLabel(sess)}>
+          {languageAbbreviation(sess.language)}
+          {sess.languageSecondary && (
+            <span
+              class="trace-language-secondary"
+              title={`Primary: ${languageLabel(sess.language)} · Secondary: ${languageLabel(sess.languageSecondary)}`}
+              style="margin-left:4px;padding:0 4px;border-radius:3px;background:var(--hover);color:var(--muted);font-size:var(--fs-xs);vertical-align:middle"
+            >+1</span>
+          )}
+        </td>
+      )
+    case 'changes':
+      // Agent-authored change size (src/editStats.ts), not git stats.
+      return (
+        <td class="trace-changes" style={`${text};white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums`} title={sessionChangesTitle(sess)}>
+          <SessionChanges sess={sess} />
+        </td>
+      )
+    case 'prompt':
+      // The column people read: it takes the table's spare width at the normal text size.
+      // max-width:0 lets it shrink to its column instead of widening the table.
+      return (
+        <td style={`${text};overflow:hidden;max-width:0`}>
+          {prompt
+            ? <span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sm)" title={prompt}>
+                <span style="color:var(--fg)">
+                  {prompt.length > PROMPT_PREVIEW_CHARS ? prompt.slice(0, PROMPT_PREVIEW_CHARS).trimEnd() + '…' : prompt}
+                </span>
+                <span style="font-family:monospace;color:var(--muted)"> ({formatTraceIdHash(sess.traceId || sess.sessionId).slice(0, 8)})</span>
+              </span>
+            : sess.turns === 0
+              ? <span style="color:var(--muted);font-size:11px">…</span>
+              : <span style="color:var(--muted);font-size:11px">—</span>
+          }
+        </td>
+      )
+    case 'repo':
+      return (
+        <td
+          style={`${text};font-size:var(--fs-xs);color:var(--muted)`}
+          title={sess.workspace ? `${repoTooltipName(sess.workspace, repoInfo.value)}\nLocal: ${sess.workspace}` : undefined}
+        >
+          <span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+            {sess.workspace ? repoDisplayName(sess.workspace, repoInfo.value) : '—'}
+          </span>
+        </td>
+      )
+    case 'outcome':
+      // Git outcome: its own column so the shape (GitOutcomeBadge) always lines up under the
+      // header instead of riding along inside the Repo cell.
+      return (
+        <td style={`padding:4px ${TEXT_PAD_X};text-align:left`}>
+          <GitOutcomeBadge sessionId={sess.sessionId} />
+        </td>
+      )
+    case 'signals':
+      return (
+        <td style={`padding:4px ${TEXT_PAD_X} 4px ${SIGNALS_PAD_LEFT};text-align:left`}>
+          <SignalsCell signals={sessionSignals(sess)} />
+        </td>
+      )
+    case 'turns':
+      return (
+        <td style={`${num};color:var(--muted)`}>
+          {sess.errors > 0 && <><span style="color:var(--error)" title={`${sess.errors} error${sess.errors === 1 ? '' : 's'}`}>{sess.errors} err</span>{' · '}</>}
+          {sess.turns}
+        </td>
+      )
+    case 'duration':
+      return <td style={`${num};color:var(--muted)`}>{formatMs(sess.durationMs)}</td>
+    case 'tokens':
+      return (
+        <td style={`${num};color:var(--muted)`} title={sess.turns > 1 ? 'Input is accumulated across all turns (cache reads counted each turn). See Peak ctx/turn in trace detail for actual context window size.' : undefined}>
+          {formatCompact(sess.inputTokens + sess.outputTokens)}
+        </td>
+      )
+    case 'cost':
+      // Plain text colour: green read as "good", not "a cost". An unpriced trace shows "—" with
+      // the reason; its error count stays in the Turns column.
+      return (
+        <td style={num}>
+          {!cost.modelUnknown && cost.totalUsd > 0
+            ? <span style="color:var(--fg)">{fmtUsd(cost.totalUsd)}</span>
+            : (() => {
+                const why = cost.modelUnknown
+                  ? `Couldn't be priced: ${sess.model ? `no rates for ${sess.model} in the pricing table` : 'the model wasn\'t recorded'}`
+                  : 'No cost: this trace recorded no billable tokens'
+                return <span style="color:var(--muted)" title={why} aria-label={why} tabIndex={0}>—</span>
+              })()
+          }
+        </td>
+      )
+    case 'limit':
+      // One Claude Code / Codex subscription window (5h, else weekly); blank when there's no value.
+      return (
+        <td style={`${num};color:var(--muted)`}>
+          <LimitUsedCell sessionId={sess.sessionId} />
+        </td>
+      )
+  }
+}
+
+function SessionRow({ sess, columns, columnCount, conversation, linkAbove, linkBelow }: {
+  sess: SessionSummaryCard
+  /** The data columns drawn, in order (the Columns menu's layout less any with nothing to show),
+   *  and the row's total cell count with the marker and chevron. */
+  columns: readonly TraceColumnId[]; columnCount: number
   conversation?: { color: string; index: number; total: number; memberIds: string[]; firstPrompt: string }
   /** The neighbouring visible row is another part of this same conversation, so the line joining
    *  their dots runs up / down through this row. Only set while the conversation is isolated. */
@@ -1369,140 +1542,7 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, cols, columnC
           <button class="trace-expand" aria-label={expanded ? 'Collapse trace' : 'Expand trace'} aria-expanded={expanded} onClick={e => { e.stopPropagation(); toggle() }}><IconChevron direction={expanded ? 'down' : 'right'} size={14} /></button>
         </td>
 
-        {/* Agent: its short name on a tag tinted in its colour (agentColors.ts). */}
-        <td style="padding:4px 2px;white-space:nowrap;overflow:hidden">
-          <span class="agent-tag" style={`--agent-tag-color:${color}`} title={agentTag !== agentName ? agentName : undefined}>{agentTag}</span>
-        </td>
-
-        {/* Started, then only the markers that set this trace apart: read from a log file, started
-            by the agent, or partially captured. */}
-        <td style="padding:4px 2px;white-space:nowrap;overflow:hidden">
-          <span class="trace-started">
-            <span style="font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums">{formatSessionTime(sess)}</span>
-            {sess.dataSource === 'log' && <LogMarker />}
-            {(sess.initiator === 'agent' || sess.initiator === 'api') && <SubtaskMarker />}
-            <CaptureBadge sess={sess} />
-            {/* The Turns column carries the error count when it's showing; otherwise it shows here. */}
-            {sess.errors > 0 && !cols.has('turns') && (
-              <span
-                class="trace-marker-icon trace-errors"
-                role="img"
-                tabIndex={0}
-                aria-label={`${sess.errors} error${sess.errors === 1 ? '' : 's'}`}
-                title={`${sess.errors} error${sess.errors === 1 ? '' : 's'}`}
-              ><IconError size={11} />{sess.errors}</span>
-            )}
-          </span>
-        </td>
-
-        {/* Model */}
-        {cols.has('model') && <td style="padding:4px 2px;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);max-width:100px;overflow:hidden;text-overflow:ellipsis">
-          {sess.model || '—'}
-          {(sess.models?.length ?? 0) > 1 && (
-            <span
-              style="margin-left:4px;padding:0 4px;border-radius:3px;background:var(--hover);color:var(--muted);font-size:var(--fs-xs);vertical-align:middle"
-            >+{sess.models!.length - 1}</span>
-          )}
-        </td>}
-
-        {/* Language — the primary's short form (LANGUAGE_ABBREVIATIONS: "TS", "Py"), since this is a
-            compact cell; the full names stay in the title and aria-label. The "+1" badge's own
-            title names both full languages. */}
-        {cols.has('language') && <td class="trace-language" style="padding:4px 2px;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis" title={sessionLanguageTitle(sess)} aria-label={sessionLanguageAriaLabel(sess)}>
-          {languageAbbreviation(sess.language)}
-          {sess.languageSecondary && (
-            <span
-              class="trace-language-secondary"
-              title={`Primary: ${languageLabel(sess.language)} · Secondary: ${languageLabel(sess.languageSecondary)}`}
-              style="margin-left:4px;padding:0 4px;border-radius:3px;background:var(--hover);color:var(--muted);font-size:var(--fs-xs);vertical-align:middle"
-            >+1</span>
-          )}
-        </td>}
-
-        {/* Changes — agent-authored change size (src/editStats.ts), not git stats */}
-        {cols.has('changes') && <td class="trace-changes" style="padding:4px 2px;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums" title={sessionChangesTitle(sess)}>
-          <SessionChanges sess={sess} />
-        </td>}
-
-        {/* Prompt (Trace ID) */}
-        {/* The column people read: it takes the table's spare width at the normal text size.
-            max-width:0 lets it shrink to its column instead of widening the table. */}
-        <td style="padding:4px 2px;overflow:hidden;max-width:0">
-          {prompt
-            ? <span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sm)" title={prompt}>
-                <span style="color:var(--fg)">
-                  {prompt.length > PROMPT_PREVIEW_CHARS ? prompt.slice(0, PROMPT_PREVIEW_CHARS).trimEnd() + '…' : prompt}
-                </span>
-                <span style="font-family:monospace;color:var(--muted)"> ({formatTraceIdHash(sess.traceId || sess.sessionId).slice(0, 8)})</span>
-              </span>
-            : sess.turns === 0
-              ? <span style="color:var(--muted);font-size:11px">…</span>
-              : <span style="color:var(--muted);font-size:11px">—</span>
-          }
-        </td>
-
-        {showWorkspace && (
-          <td
-            style="padding:4px 2px;font-size:var(--fs-xs);color:var(--muted);max-width:110px"
-            title={sess.workspace ? `${repoTooltipName(sess.workspace, repoInfo.value)}\nLocal: ${sess.workspace}` : undefined}
-          >
-            <span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-              {sess.workspace ? repoDisplayName(sess.workspace, repoInfo.value) : '—'}
-            </span>
-          </td>
-        )}
-
-        {/* Git outcome — own column so the single-letter pill (GitOutcomeBadge) always lines up
-            under the "O" header instead of riding along inside the Repo cell. */}
-        {showOutcome && (
-          <td style="padding:4px 0;text-align:left">
-            <GitOutcomeBadge sessionId={sess.sessionId} />
-          </td>
-        )}
-
-        {/* Signals — own column, unconditional (unlike Repo/Outcome above, doesn't need a
-            workspace) so a struggle pattern is visible regardless of showWorkspace. */}
-        <td style="padding:4px 2px 4px 4px;text-align:left">
-          <SignalsCell signals={sessionSignals(sess)} />
-        </td>
-
-        {/* Turns */}
-        {cols.has('turns') && <td style="padding:4px 2px;text-align:left;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted)">
-          {sess.turns}
-          {sess.errors > 0 && <> · <span style="color:var(--error)" title={`${sess.errors} error${sess.errors === 1 ? '' : 's'}`}>{sess.errors}</span></>}
-        </td>}
-
-        {/* Duration */}
-        {cols.has('duration') && <td style="padding:4px 2px;text-align:left;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted)">
-          {formatMs(sess.durationMs)}
-        </td>}
-
-        {/* Tokens */}
-        {cols.has('tokens') && <td style="padding:4px 2px;text-align:left;white-space:nowrap;font-size:var(--fs-xs);color:var(--muted)" title={sess.turns > 1 ? 'Input is accumulated across all turns (cache reads counted each turn). See Peak ctx/turn in trace detail for actual context window size.' : undefined}>
-          {formatCompact(sess.inputTokens + sess.outputTokens)}
-        </td>}
-
-        {/* Cost */}
-        <td style="padding:4px 6px 4px 2px;text-align:left;white-space:nowrap;font-size:var(--fs-xs)">
-          {/* Plain text colour: green read as "good", not "a cost". An unpriced trace shows "—" with
-              the reason; its error count stays in the Turns column. */}
-          {!cost.modelUnknown && cost.totalUsd > 0
-            ? <span style="color:var(--fg)">{fmtUsd(cost.totalUsd)}</span>
-            : (() => {
-                const why = cost.modelUnknown
-                  ? `Couldn't be priced: ${sess.model ? `no rates for ${sess.model} in the pricing table` : 'the model wasn\'t recorded'}`
-                  : 'No cost: this trace recorded no billable tokens'
-                return <span style="color:var(--muted)" title={why} aria-label={why} tabIndex={0}>—</span>
-              })()
-          }
-        </td>
-
-        {/* Limit — one Claude Code / Codex subscription window (5h, else weekly); blank when there's no value. */}
-        {showLimit && (
-          <td style="padding:4px 6px 4px 2px;text-align:left;font-size:var(--fs-xs);color:var(--muted)">
-            <LimitUsedCell sessionId={sess.sessionId} />
-          </td>
-        )}
+        {columns.map(id => <TraceCell key={id} id={id} sess={sess} columns={columns} cost={cost} color={color} agentName={agentName} agentTag={agentTag} prompt={prompt} />)}
       </tr>
 
       {expanded && (
@@ -1518,12 +1558,17 @@ function SessionRow({ sess, showWorkspace, showOutcome, showLimit, cols, columnC
 
 // ── Columns menu ──────────────────────────────────────────────────────────────
 
-/** The table footer's Columns menu: turns the optional columns (OPTIONAL_TRACE_COLUMNS in
- *  state.ts) on and off. A <details>, so it opens and closes from the keyboard with no extra
- *  code; a click outside it or Escape closes it too. */
+/** The table footer's Columns menu: every column in its current order, each with a checkbox to
+ *  show or hide it and arrows to move it (rows can also be dragged), and Reset to default
+ *  (TRACE_COLUMNS in traceColumns.ts). A <details>, so it opens and closes from the keyboard with
+ *  no extra code; a click outside it or Escape closes it too. */
 function ColumnsMenu() {
   const ref = useRef<HTMLDetailsElement>(null)
-  const cols = shownTraceColumns.value
+  const layout = traceColumnLayout.value
+  const hidden = new Set(layout.hidden)
+  const customized = !isDefaultColumnLayout(TRACE_COLUMNS, layout)
+  const [dragging, setDragging] = useState<TraceColumnId | null>(null)
+  const [dropAt, setDropAt] = useState<number | null>(null)
   // The footer scrolls sideways on a narrow panel, which would clip a popover positioned inside
   // it, so the popover is placed against the window, just above the summary.
   const [place, setPlace] = useState<{ bottom: number; right: number } | null>(null)
@@ -1552,25 +1597,65 @@ function ColumnsMenu() {
       document.removeEventListener('keydown', onKey)
     }
   }, [])
+  function endDrag() { setDragging(null); setDropAt(null) }
+  function onDrop() {
+    if (dragging !== null && dropAt !== null) {
+      const from = layout.order.indexOf(dragging)
+      moveTraceColumnTo(dragging, from < dropAt ? dropAt - 1 : dropAt)
+    }
+    endDrag()
+  }
+  const last = layout.order.length - 1
   return (
     <details ref={ref} class="tr-columns-menu" onToggle={onToggle}>
-      <summary title="Show more columns. Every trace's Overview has all of them.">Columns{cols.size > 0 ? ` (+${cols.size})` : ''}</summary>
+      <summary title="Choose which columns show, and in what order">Columns{customized ? ' (custom)' : ''}</summary>
       <div
         class="tr-columns-popover"
         role="group"
-        aria-label="More columns"
+        aria-label="Columns"
         style={place ? `bottom:${place.bottom}px;right:${place.right}px` : undefined}
       >
-        {OPTIONAL_TRACE_COLUMNS.map(c => (
-          <label key={c.id} class="tr-columns-option">
-            <input
-              type="checkbox"
-              checked={cols.has(c.id)}
-              onChange={e => setTraceColumnShown(c.id, (e.target as HTMLInputElement).checked)}
-            />
-            {c.label}
-          </label>
-        ))}
+        <ol class="tr-columns-list" onDragLeave={e => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setDropAt(null) }}>
+          {layout.order.map((id, i) => {
+            const def = TRACE_COLUMNS.find(c => c.id === id)!
+            const noteId = `tr-columns-note-${id}`
+            return (
+              <li
+                key={id}
+                class={'tr-columns-option' + (dragging === id ? ' is-dragging' : '') + (dropAt === i ? ' drop-before' : '') + (dropAt === i + 1 && i === last ? ' drop-after' : '')}
+                draggable
+                data-column={id}
+                onDragStart={e => { setDragging(id); e.dataTransfer?.setData('text/plain', id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move' }}
+                onDragOver={e => {
+                  if (dragging === null) return
+                  e.preventDefault()
+                  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+                  setDropAt(e.clientY < r.top + r.height / 2 ? i : i + 1)
+                }}
+                onDrop={e => { e.preventDefault(); onDrop() }}
+                onDragEnd={endDrag}
+              >
+                <span class="tr-columns-grip" aria-hidden="true">⠿</span>
+                <label class="tr-columns-label" title={def.locked ? 'Always shown: it says which trace a row is. It can still be moved.' : undefined}>
+                  <input
+                    type="checkbox"
+                    checked={!hidden.has(id)}
+                    disabled={def.locked}
+                    aria-describedby={def.conditional ? noteId : undefined}
+                    onChange={e => setTraceColumnShown(id, (e.target as HTMLInputElement).checked)}
+                  />
+                  {def.label}
+                </label>
+                {def.conditional && <span id={noteId} class="tr-columns-note">{def.conditional}</span>}
+                <span class="tr-columns-move">
+                  <button type="button" aria-label={`Move ${def.label} up`} title="Move up (further left in the table)" disabled={i === 0} onClick={() => moveTraceColumn(id, -1)}><IconChevron direction="up" size={10} /></button>
+                  <button type="button" aria-label={`Move ${def.label} down`} title="Move down (further right in the table)" disabled={i === last} onClick={() => moveTraceColumn(id, 1)}><IconChevron direction="down" size={10} /></button>
+                </span>
+              </li>
+            )
+          })}
+        </ol>
+        <button type="button" class="tr-reset-btn tr-columns-reset" disabled={!customized} onClick={() => resetTraceColumns()}>Reset to default</button>
       </div>
     </details>
   )
@@ -1666,12 +1751,41 @@ export function Sessions() {
     sessionsPage.value = 0
   }
 
-  const thBase = 'padding:3px 2px;font-size:var(--fs-xs);font-weight:600;white-space:nowrap;user-select:none'
+  const thBase = 'font-size:var(--fs-xs);font-weight:600;white-space:nowrap;user-select:none'
   const thSort = thBase + ';cursor:pointer;color:var(--fg)'
-  function sortHeader(key: SortKey, label: string, align: 'left' | 'right' | 'center' = 'left', title?: string) {
-    return <th scope="col" aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={'text-align:' + align + ';' + thSort}>
-      <button class="sort-button" onClick={() => onSortClick(key)} title={title} {...(title ? { 'data-tip-html': true } : {})}>{label}{sortArrow(key)}</button>
+  /** A sortable header. A number column's header is right-aligned like its cells, with the sort
+   *  arrow before the label so the label's last letter lines up with the numbers' last digit. */
+  function sortHeader(key: SortKey, label: string, numeric = false, title?: string, padding?: string) {
+    return <th scope="col" aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={`text-align:${numeric ? 'right' : 'left'};${padding ?? cellPad(numeric, '3px')};${thSort}`}>
+      <button class={'sort-button' + (numeric ? ' sort-button-num' : '')} onClick={() => onSortClick(key)} title={title} {...(title ? { 'data-tip-html': true } : {})}>
+        {numeric && sortArrow(key)}{label}{!numeric && sortArrow(key)}
+      </button>
     </th>
+  }
+
+  function header(id: TraceColumnId) {
+    switch (id) {
+      case 'agent': return sortHeader('source', 'Agent')
+      case 'started': return sortHeader('start_time', 'Started', false, `<b>Started</b>\nWhen the trace began. Marks after the time flag what's unusual about a trace:\nLog = read from a log file, with no timing or speed data\nArrow = started by the agent (a sub-task or an API call), not typed by a person\nP = partial capture: the trace's record is incomplete\nRed count = errors in the trace (in the Turns column when that's showing)`)
+      case 'model': return sortHeader('model', 'Model')
+      case 'language': return sortHeader('language', 'Lang', false, '<b>Language</b>\nMost common code language among the files the agent read or changed (README/config/lockfiles excluded), abbreviated (TS, Py, C++…); hover a cell for the full name. "+1" means a second language was touched too; hover it for both. "—" means a trace stored before language tracking.')
+      case 'changes': return sortHeader('lines', 'Changes', false, '<b>Changes</b>\nFiles the agent edited or wrote, and lines its own edit/write tool calls added (+) and removed (−). Agent-authored edits, not git commit stats. Lines show "+? −?" (unknown, not zero) when the agent\'s logs don\'t record edit contents.')
+      case 'prompt': return sortHeader('prompt', 'Prompt (ID)')
+      case 'repo': return sortHeader('workspace', 'Repo (ID)', false, `<b>Repo (ID)</b>\nSort by repo`)
+      case 'outcome': return (
+        <th scope="col" aria-sort={sortKey === 'outcome' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={`text-align:left;padding:3px ${TEXT_PAD_X};${thSort};color:var(--tr-brand)`}>
+          <button class="sort-button" onClick={() => onSortClick('outcome')} title={`<b>Git outcome</b>\nWhether each trace's changed files are merged into the trunk branch (check), committed but not yet merged (filled dot), or still uncommitted (half-filled circle), per local git history`} data-tip-html>Out{sortArrow('outcome')}</button>
+        </th>
+      )
+      case 'signals': return sortHeader('signals', 'Signals', false, `<b>Signals</b>\nBehavioral signals detected during the trace: context flooding, retry loops, runaway cost, and similar patterns Advisor also flags. Based on general heuristics and may include false positives. Review before acting on them.`, `padding:3px ${TEXT_PAD_X} 3px ${SIGNALS_PAD_LEFT}`)
+      case 'turns': return sortHeader('turns', 'Turns', true, '<b>Turns</b>\nErrors, when a trace has any, show in red before its turn count.')
+      case 'duration': return sortHeader('duration_ms', 'Duration', true)
+      case 'tokens': return sortHeader('total_tokens', 'Tokens', true, '<b>Tokens</b>\nAccumulated input and output tokens across all turns')
+      case 'cost': return sortHeader('cost', 'Est Cost', true)
+      case 'limit': return (
+        <th scope="col" tabIndex={0} style={`text-align:right;${cellPad(true, '3px')};${thBase};color:var(--fg)`} title={`<b>Limit</b>\nShare of your Claude or ChatGPT plan's 5-hour window this trace used (weekly when there's no 5-hour reading). Expand a trace for every window and any limit hits. ≈ means estimated. ⛔ means the trace hit a limit.`} data-tip-html>Limit</th>
+      )
+    }
   }
 
   // Rendering every matching session as its own live component with no cap is what made the table
@@ -1684,24 +1798,14 @@ export function Sessions() {
   useFitPageSize(contentRef, footerRef, sessionsPageSizeChoice.value === 'fit' && pageSessions.length > 0)
   // Only when a row on this page has a value — an all-blank column is UI without data.
   const showLimit = showLimitColumn(pageSessions, planUsage.value)
-  const cols = shownTraceColumns.value
+  // The menu's layout, less the columns with nothing to show here: Repo with only one repo, Outcome
+  // with no repo at all, Limit with no plan reading on this page (an all-blank column is UI
+  // without data).
+  const columns = shownTraceColumns.value.filter(id =>
+    id === 'repo' ? showWorkspace : id === 'outcome' ? showOutcome : id === 'limit' ? showLimit : true)
   const conversationInfo = buildConversationInfo(sessions)
   // Fixed widths for every column but Prompt, which takes the rest (and at least 240px).
-  const widths: Array<number | null> = [
-    8, 24, 84, 216,
-    ...(cols.has('model') ? [100] : []),
-    ...(cols.has('language') ? [64] : []),
-    ...(cols.has('changes') ? [80] : []),
-    null,
-    ...(showWorkspace ? [110] : []),
-    ...(showOutcome ? [40] : []),
-    92,
-    ...(cols.has('turns') ? [50] : []),
-    ...(cols.has('duration') ? [66] : []),
-    ...(cols.has('tokens') ? [58] : []),
-    68,
-    ...(showLimit ? [72] : []),
-  ]
+  const widths: Array<number | null> = [8, 24, ...columns.map(id => COLUMN_WIDTH[id])]
   const columnCount = widths.length
   // An opened trace's detail spans the whole table, and its waterfall needs room to label each
   // idle stretch, so a narrow panel scrolls sideways at TABLE_MIN_WIDTH rather than squeezing it.
@@ -1731,32 +1835,7 @@ export function Sessions() {
               <ConversationGlyph />
             </th>
             <th style="width:16px;padding:3px 2px 3px 4px" />
-            {sortHeader('source', 'Agent')}
-            {sortHeader('start_time', 'Started', 'left', `<b>Started</b>\nWhen the trace began. Marks after the time flag what's unusual about a trace:\nLog = read from a log file, with no timing or speed data\nArrow = started by the agent (a sub-task or an API call), not typed by a person\nP = partial capture: the trace's record is incomplete\nRed count = errors in the trace (in the Turns column when that's showing)`)}
-            {cols.has('model') && sortHeader('model', 'Model')}
-            {cols.has('language') && sortHeader('language', 'Lang', 'left', '<b>Language</b>\nMost common code language among the files the agent read or changed (README/config/lockfiles excluded), abbreviated (TS, Py, C++…); hover a cell for the full name. "+1" means a second language was touched too; hover it for both. "—" means a trace stored before language tracking.')}
-            {cols.has('changes') && sortHeader('lines', 'Changes', 'left', '<b>Changes</b>\nFiles the agent edited or wrote, and lines its own edit/write tool calls added (+) and removed (−). Agent-authored edits, not git commit stats. Lines show "+? −?" (unknown, not zero) when the agent\'s logs don\'t record edit contents.')}
-            {sortHeader('prompt', 'Prompt (ID)')}
-            {showWorkspace && (
-              <th scope="col" aria-sort={sortKey === 'workspace' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={'text-align:left;' + thSort}>
-                <button class="sort-button" onClick={() => onSortClick('workspace')} title={`<b>Repo (ID)</b>\nSort by repo`} data-tip-html>Repo (ID){sortArrow('workspace')}</button>
-              </th>
-            )}
-            {showOutcome && (
-              <th scope="col" aria-sort={sortKey === 'outcome' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={thSort + ';text-align:left;color:var(--tr-brand);padding-left:0;padding-right:0'}>
-                <button class="sort-button" onClick={() => onSortClick('outcome')} title={`<b>Git outcome</b>\nWhether each trace's changed files are merged into the trunk branch (check), committed but not yet merged (filled dot), or still uncommitted (half-filled circle), per local git history`} data-tip-html>Out{sortArrow('outcome')}</button>
-              </th>
-            )}
-            <th scope="col" aria-sort={sortKey === 'signals' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'} style={thSort + ';text-align:left;color:var(--fg);padding-left:0'}>
-              <button class="sort-button" onClick={() => onSortClick('signals')} title={`<b>Signals</b>\nBehavioral signals detected during the trace: context flooding, retry loops, runaway cost, and similar patterns Advisor also flags. Based on general heuristics and may include false positives. Review before acting on them.`} data-tip-html>Signals{sortArrow('signals')}</button>
-            </th>
-            {cols.has('turns') && sortHeader('turns', 'Turns')}
-            {cols.has('duration') && sortHeader('duration_ms', 'Duration')}
-            {cols.has('tokens') && sortHeader('total_tokens', 'Tokens', 'left', '<b>Tokens</b>\nAccumulated input and output tokens across all turns')}
-            {sortHeader('cost', 'Est Cost')}
-            {showLimit && (
-              <th scope="col" tabIndex={0} style={thSort + ';text-align:left'} title={`<b>Limit</b>\nShare of your Claude or ChatGPT plan's 5-hour window this trace used (weekly when there's no 5-hour reading). Expand a trace for every window and any limit hits. ≈ means estimated. ⛔ means the trace hit a limit.`} data-tip-html>Limit</th>
-            )}
+            {columns.map(id => <Fragment key={id}>{header(id)}</Fragment>)}
           </tr>
         </thead>
         <tbody>
@@ -1767,8 +1846,8 @@ export function Sessions() {
               !!conversation && !!other && conversationInfo.get(other.sessionId)?.memberIds === conversation.memberIds
             return (
               <SessionRow
-                key={sess.sessionId} sess={sess} showWorkspace={showWorkspace} showOutcome={showOutcome} showLimit={showLimit}
-                cols={cols} columnCount={columnCount}
+                key={sess.sessionId} sess={sess}
+                columns={columns} columnCount={columnCount}
                 conversation={conversation}
                 linkAbove={sameAs(pageSessions[i - 1])} linkBelow={sameAs(pageSessions[i + 1])}
               />
