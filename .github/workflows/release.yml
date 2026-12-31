@@ -501,6 +501,30 @@ jobs:
           "MANIFEST_DIR=$dir" >> $env:GITHUB_ENV
           "PACKAGE_VERSION=$version" >> $env:GITHUB_ENV
 
+      # wingetcreate syncs <token owner>/winget-pkgs with upstream before submitting, and GitHub
+      # refuses that sync to a token without the `workflow` scope whenever upstream has changed a
+      # workflow file (v1.6.0 failed so). Check the scope and sync here, so a bad token fails with
+      # a reason instead of wingetcreate's "could not be synced". A missing fork (404) is left to
+      # wingetcreate, which creates it.
+      - name: Sync the winget-pkgs fork
+        if: env.WINGET_CREATE_GITHUB_TOKEN != ''
+        run: |
+          $headers = @{ Authorization = "token $env:WINGET_CREATE_GITHUB_TOKEN"; Accept = 'application/vnd.github+json' }
+          $me = Invoke-WebRequest https://api.github.com/user -Headers $headers
+          $scopes = (($me.Headers['X-OAuth-Scopes'] -join ',') -split ',' | ForEach-Object { $_.Trim() }) | Where-Object { $_ }
+          $login = ($me.Content | ConvertFrom-Json).login
+          if ($scopes -notcontains 'workflow') {
+            Write-Host "::error::WINGET_CREATE_GITHUB_TOKEN (user $login) lacks the workflow scope (has: $($scopes -join ', ')), so $login/winget-pkgs can't be synced with upstream. Replace it with a classic token with public_repo and workflow: runbooks/RELEASING.md, winget."
+            exit 1
+          }
+          try {
+            $r = Invoke-RestMethod -Method Post "https://api.github.com/repos/$login/winget-pkgs/merge-upstream" -Headers $headers -Body '{"branch":"master"}' -ContentType 'application/json'
+            Write-Host "$login/winget-pkgs: $($r.message)"
+          } catch {
+            if ($_.Exception.Response.StatusCode.value__ -eq 404) { Write-Host "$login/winget-pkgs doesn't exist yet; wingetcreate will create it." }
+            else { Write-Host "::error::Couldn't sync $login/winget-pkgs with microsoft/winget-pkgs: $($_.ErrorDetails.Message)"; exit 1 }
+          }
+
       - name: Open the winget-pkgs pull request
         if: env.WINGET_CREATE_GITHUB_TOKEN != ''
         run: |
