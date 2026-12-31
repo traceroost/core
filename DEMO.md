@@ -57,18 +57,20 @@ Note: for the plain (non-`story`) scenario matrix, `--agents` still *filters* ra
 
 **`--cdp`**: by default every `demo:show`/`demo:tour` run opens a brand new Chromium window. `--cdp` attaches to a browser this script already left open instead, over the Chrome DevTools Protocol, so repeated runs reuse the same window/tab rather than piling up new ones. There's no port to hunt for: it always uses the same fixed port (`9223`, override with `--cdp-port`), so the first `--cdp` run finds nothing there yet and just launches a fresh window with that debug port open; every run after that attaches to it. Ctrl+C in `--cdp` mode leaves the browser running for next time instead of closing it. This can only attach to a browser started this way; it can't reach into an arbitrary Chrome window you already had open without a debug port exposed.
 
-`--tour` walks: the Traces tab → expands the most recent trace and steps through its Overview / Waterfall / Flow / Files detail nav (Tools is skipped on purpose; see `demo/tour.ts`) → Analytics, through every view in its left menu (cost, output, efficiency, agents) → the Alerts panel behind the header bell, where Alerts and Automation live (they aren't top-level tabs) → Advisor, through its views too (recommendations, instruction files, results) → back to Traces and the Export drawer, then leaves the browser open.
+`--tour` walks: the Traces tab → expands a trace and steps through its Overview / Waterfall (picking its first signal to light up the steps behind it) / Flow detail nav (Tools and Files are skipped on purpose; see `demo/tour.ts`) → Analytics, through every view in its left menu (cost, output, efficiency, agents) → the Alerts panel behind the header bell, where Alerts and Automation live (they aren't top-level tabs) → Advisor's Recommendations (Instruction files and Results are skipped: in a demo the first has no instruction files to show and the second stays empty until a suggestion is applied) → back to Traces and the Export drawer, then leaves the browser open.
 
-Both rails are walked by position, so a section added to `navSections` is visited without touching the tour; `demo/tour.ts`'s `ANALYTICS_RAIL` / `ADVISOR_RAIL` only set how long each one holds, and charts hold about twice as long as the tables beside them. A section the tour can't click is logged with a `!` rather than passed over: a stop that silently vanishes looks like a clean run otherwise, which is how the detail nav went missing for two weeks.
+Both rails are walked by position, so a section added to `navSections` is visited without touching the tour; `demo/tour.ts`'s `ANALYTICS_RAIL` / `ADVISOR_RAIL` set how long each one holds, its caption in a recording, and which views are left out (`skip`, each with its reason), and charts hold longer than the tables beside them. A section the tour can't click is logged with a `!` rather than passed over: a stop that silently vanishes looks like a clean run otherwise, which is how the detail nav went missing for two weeks.
 
 Requires `pnpm exec playwright install chromium` once. The browser window stays open after replay finishes; close it manually or `Ctrl+C` the terminal.
 
-### Regenerating the README demo GIF
+### Regenerating the demo GIFs (README and Cloud's home page)
 
-`pnpm run demo:gif` runs the same `--tour` walkthrough above, headless, on a fully isolated instance (a scratch server, scratch `HOME`, real agent config never touched), records it to `media/demo.gif` (gitignored), uploads it to `https://static.traceroost.com/demo.<hash>.gif`, and points two image links at that URL:
+`pnpm run demo:gif` records a captioned tour of the dashboard on a fully isolated instance (a scratch server, scratch `HOME`, real agent config never touched) and encodes it as a GIF. It has two cuts:
 
-- **This repo's `README.md`** (the GitHub README, and the VS Code Marketplace and Open VSX listings): rewritten locally. Commit the README change to publish it.
-- **The GitHub org profile** (what <https://github.com/traceroost> shows, from `profile/README.md` in the `traceroost/.github` repo): committed there directly through `gh api`, so it's live as soon as the run ends. Needs `gh` logged in with write access to that repo; skip it with `--no-org-profile`. If it fails, the run still succeeds and prints the link to set by hand.
+- **`readme`** (the default): the whole `--tour` walkthrough above, about a minute. Written to `media/demo.gif` (gitignored), uploaded to `https://static.traceroost.com/demo.<hash>.gif`, and pointed at from two places: this repo's `README.md` (the GitHub README, and the VS Code Marketplace and Open VSX listings), rewritten locally for you to commit; and the GitHub org profile (what <https://github.com/traceroost> shows, from `profile/README.md` in the `traceroost/.github` repo), committed there directly through `gh api`, so it's live as soon as the run ends. That needs `gh` logged in with write access to that repo; skip it with `--no-org-profile`. If it fails, the run still succeeds and prints the link to set by hand.
+- **`home`**: a short tour for TraceRoost Cloud's home page, about 15 seconds: the Traces table, Claude's "Build an inventory service" trace opened to its signals, its Waterfall with one signal's steps lit up, the Cost chart, and Advisor's recommendations. `--still` frames can be held after it, each with its own caption: Cloud passes three of its own marketing shots (`pnpm gif:home` in the cloud repo, which runs this). Never uploaded: Cloud commits the file.
+
+Both cuts write a caption for each stop in a bar under the dashboard (`demo/overlay.ts`; the README frame is the dashboard's 1000×646 plus that 46 px bar), and draw a pointer that moves to each control and pulses before it's clicked: a recording can't show the real mouse, and without one the views change with nothing on screen to say why. Captions and hold times live beside the stops in `demo/tour.ts` (`TOUR_TABS`, the rails, `tourSessionDetail`, `HOME_STOPS`).
 
 Everything on static.traceroost.com is immutable: names carry a content hash, the bucket refuses to overwrite an existing file, and responses are cached for a year. A new recording is always a new URL, and old URLs keep serving the GIF they always did. The bucket is provisioned by the `traceroost/static` repo; the upload reads its name from that repo's Pulumi stack outputs, so it needs `aws` and `pulumi` on `PATH` and logged in, and `gh` for the org profile. All three are checked before recording, so a missing login fails in seconds, not after the tour.
 
@@ -76,30 +78,35 @@ Everything on static.traceroost.com is immutable: names carry a content hash, th
 pnpm run demo:gif                       # record, upload, and point README.md at the new URL
 pnpm run demo:gif -- --no-upload        # write media/demo.gif only; README.md and the org profile untouched
 pnpm run demo:gif -- --no-org-profile   # upload and update README.md, but leave the org profile alone
+pnpm run demo:gif -- --cut home --out /tmp/home.gif                 # the home page cut (never uploaded)
+pnpm run demo:gif -- --cut home --still "shot.png|Caption|3000" --still-label "TraceRoost Cloud"
 pnpm run demo:gif -- --max-mb 4         # size budget (default 4.9 MB; GitHub's README image limit is 5)
-pnpm run demo:gif -- --force            # overwrite media/demo.gif if it already exists
+pnpm run demo:gif -- --force            # overwrite the output if it already exists
 pnpm run demo:gif -- --out /tmp/x.gif   # write elsewhere instead, for review first
 pnpm run demo:gif -- --dry-run          # run the tour, skip recording; for tuning pause lengths
 pnpm run demo:gif -- --speed 2          # faster tour -> shorter capture
 pnpm run demo:gif -- --spread-days 0    # date every trace today (default: 9, see below)
-pnpm run demo:gif -- --replay-speed 1   # run the replay at the tour's speed (default: 2x)
+pnpm run demo:gif -- --replay-speed 1   # run the readme cut's replay at the tour's speed (default: 2x)
 pnpm run demo:gif -- --headed           # show the browser while it records (debugging)
 pnpm run demo:gif -- --theme light      # capture in light mode (default: dark)
 pnpm run demo:gif -- --edition full     # record the full edition (default: core, what releases ship)
 pnpm run demo:gif -- --no-outcomes      # skip the scratch git repo (no Outcome column/chart data)
+pnpm run demo:gif -- --scale 1          # capture at 1x (default 2x, scaled down: sharper text)
 ```
 
-To stay within the size budget, the encoder drops near-duplicate frames (the tour spends most of its time paused on a view). The remaining frames are held longer, so the timing doesn't change. If the result is over budget, it retries with a looser duplicate threshold, and it fails without uploading if the last step is still too large.
+**How it's recorded.** Frames come from Chromium's own screencast as lossless PNGs at 2x (`demo/screencast.ts`), each with the time it was painted, and are scaled down to the GIF's width. A frame arrives only when the page repaints, so a view held for three seconds is one frame held for three seconds. The encoder builds one 256-colour palette from the pixels that change, maps every frame to it without dithering (a dashboard is flat colour and text, and dithering would sprinkle noise over every panel), re-encodes only the rectangle that changed, and runs gifsicle's lossy pass over the result. Near-duplicate frames are dropped and the frames that remain held longer, so the timing doesn't change. If the result is over budget, it retries with a looser duplicate threshold, and it fails without uploading if the last step is still too large. The README cut comes out around 1 MB and the home cut around 0.5 MB.
+
+**When recording starts.** The `home` cut lets the whole story land and the outcomes resolve first, so its first frame is a full table. The `readme` cut starts as soon as the trace it opens (the story's third chapter) has landed, so later chapters still arrive while it records.
 
 **Why the recording dates the story in the past, and runs the replay ahead of the tour.** Two defaults exist only for the GIF; `demo:show` has neither, because watching sessions arrive is the point there.
 
-`--spread-days 9` dates the story's ten chapters across the last ten days (`replay.ts --spread-days`). Analytics' two over-time charts bin by UTC day, so with every session landing in one hour they drew a single bar each. The chart was accurate and useless. The last chapter is still ~now, so the newest session still arrives live at the top of the table while the tour watches.
+`--spread-days 9` dates the story's ten chapters across the last ten days (`replay.ts --spread-days`). Analytics' two over-time charts bin by UTC day, so with every session landing in one hour they drew a single bar each. The chart was accurate and useless. The last chapter is still ~now, so the newest session still arrives live while the tour watches.
 
-`--replay-speed 2` runs the replay at twice the tour's speed. They used to share `--speed`, which meant the story was less than half sent when the tour reached Analytics, so it recorded half-drawn charts and an Advisor still saying it hadn't seen enough traces to suggest anything. At 2x the story has essentially landed by then, and the Traces stop earlier in the tour still catches sessions arriving.
+`--replay-speed 2` runs the `readme` cut's replay at twice the tour's speed, so the story has essentially landed by the time the tour reaches Analytics and Advisor, while the Traces stop earlier in the tour still catches sessions arriving.
 
-By default the replay also seeds a scratch git repo (`demo/replay.ts --demo-repo`), with some story files merged into `main`, some only committed on a feature branch and some left uncommitted, and backdates the sessions past the dashboard's 2-minute active-session grace window, so the Traces table's Out column and Analytics' Outcome & Token Spend chart show real merged / committed / uncommitted verdicts for the Claude and Codex sessions. (Copilot's OTEL spans carry no workspace, so its rows stay unclassified.)
+By default the replay also seeds a scratch git repo at `<scratch>/petstore/pethaven` (`demo/replay.ts --demo-repo`), so the Repo column reads `petstore/pethaven`, with some story files merged into `main`, some only committed on a feature branch and some left uncommitted, and backdates the sessions past the dashboard's 2-minute active-session grace window, so the Traces table's Out column and Analytics' Outcome & Token Spend chart show real merged / committed / uncommitted verdicts for the Claude and Codex sessions. (Copilot's OTEL spans carry no workspace, so its rows stay unclassified.)
 
-Requires `pnpm exec playwright install chromium` (once) and `ffmpeg` on `PATH` (`brew install ffmpeg` / `apt install ffmpeg`); the conversion from the recorded video to an optimized, palette-based GIF shells out to it in two passes. See `demo/capture-gif.ts`'s header comment for why it's built this way (two independent layers keep it from ever touching the real machine's agent config, not just one).
+Requires `pnpm exec playwright install chromium` (once) and `ffmpeg` on `PATH` (`brew install ffmpeg` / `apt install ffmpeg`). `TRACEROOST_CHROMIUM=<path>` uses another Chromium build instead of Playwright's own. Record on macOS when you can: on Linux the dashboard's `-apple-system` / `system-ui` font stack falls back to DejaVu Sans, so where Inter is installed the script points the browser at it instead (a scratch fontconfig file, this browser only). See `demo/capture-gif.ts`'s header comment for why it's built this way (two independent layers keep it from ever touching the real machine's agent config, not just one).
 
 ### Stills for TraceRoost Cloud's home page
 
