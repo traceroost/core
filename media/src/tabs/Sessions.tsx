@@ -1863,7 +1863,7 @@ export function Sessions() {
     return {
       draggable: true,
       'data-column': id,
-      class: (dragColumn === id ? 'th-dragging' : '') + (dropTarget?.id === id ? ' th-drop-' + dropTarget.side : ''),
+      class: (dragColumn === id ? 'th-dragging' : '') + (dropTarget?.id === id ? ' th-drop-' + dropTarget.side : '') + (id === 'prompt' ? ' tr-pinned' : ''),
       onDragStart: (e: DragEvent) => {
         setDragColumn(id)
         e.dataTransfer?.setData('text/plain', id)
