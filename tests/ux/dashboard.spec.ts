@@ -83,12 +83,15 @@ test('renders, searches, filters, and sorts traces without layout jitter or over
   // really must stay put regardless of which range is selected. The same goes for the Filters
   // popover (.tr-filters-popover) and its fixed-width trigger (.tr-filters-btn); the active-filter
   // chips after it come and go with the filters, so they aren't tracked either.
+  // Prompt's header (.tr-pinned) is sticky at the left edge: on a narrow window a sort click
+  // scrolls the table sideways and it stays put on screen, which in the content coordinates
+  // measured here reads as movement, so it isn't tracked either.
   await page.evaluate(() => {
     const elements = [
       ...document.querySelectorAll(
         '.tabs, .time-range-bar, #sessions-content th, .time-range-bar summary, .time-range-bar button',
       ),
-    ].filter((el) => !el.closest('.tr-trailing-controls') && !el.closest('.tr-time-popover') && !el.closest('.tr-filters-popover') && !el.closest('.tr-filter-chip'))
+    ].filter((el) => !el.closest('.tr-trailing-controls') && !el.closest('.tr-time-popover') && !el.closest('.tr-filters-popover') && !el.closest('.tr-filter-chip') && !el.classList.contains('tr-pinned'))
     function rect(el: Element) {
       const box = el.getBoundingClientRect().toJSON()
       // User-initiated scrolling to reach offscreen controls is intentional. Compare content

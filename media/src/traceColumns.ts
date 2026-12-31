@@ -132,6 +132,36 @@ export function isDefaultColumnLayout<Id extends string>(defs: ReadonlyArray<Tra
   return serializeColumnLayout(layout) === serializeColumnLayout(defaultColumnLayout(defs))
 }
 
+/**
+ * The order columns give way in when the table is wider than its window: what describes a trace
+ * goes first, what steers the next one last. Prompt (locked) never gives way.
+ */
+export const COLUMN_GIVE_WAY: readonly TraceColumnId[] = [
+  'changes', 'language', 'repo', 'model', 'outcome', 'limit', 'duration', 'turns', 'tokens', 'started',
+  'signals', 'cost', 'agent',
+]
+
+/**
+ * The columns that fit `available` pixels: `columns` in order, less the first of `giveWay` (that
+ * are showing) until the rest fit. A locked column never gives way. Nothing is saved: a column
+ * left out here comes back as soon as the window is wide enough, and one hidden in the menu isn't
+ * in `columns` to begin with.
+ */
+export function fitColumns<Id extends string>(
+  defs: ReadonlyArray<TraceColumnDef<Id>>, columns: readonly Id[], widthOf: (id: Id) => number,
+  available: number, giveWay: readonly Id[],
+): { shown: Id[]; squeezed: Id[] } {
+  let total = columns.reduce((sum, id) => sum + widthOf(id), 0)
+  const out = new Set<Id>()
+  for (const id of giveWay) {
+    if (total <= available) break
+    if (!columns.includes(id) || defs.find(d => d.id === id)?.locked) continue
+    out.add(id)
+    total -= widthOf(id)
+  }
+  return { shown: columns.filter(id => !out.has(id)), squeezed: columns.filter(id => out.has(id)) }
+}
+
 /** The columns to draw, in order (before any column whose data is missing is left out). */
 export function visibleColumns<Id extends string>(layout: ColumnLayout<Id>): Id[] {
   const hidden = new Set(layout.hidden)
