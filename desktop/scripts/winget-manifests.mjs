@@ -33,6 +33,13 @@ export const MANIFEST_VERSION = '1.12.0'
 /** electron-builder's NSIS uninstall key: UUID v5 of appId `com.traceroost.desktop` in its namespace. */
 export const PRODUCT_CODE = 'e9b4049e-fb84-5737-95be-668cc3f878b1'
 const REPO = 'traceroost/core'
+/**
+ * winget policy 1.5.1: a package that handles personal data links its privacy policy. One policy
+ * covers the local app (what it stores, where, retention, deletion) and a linked machine's sends to
+ * TraceRoost Cloud; it lives in the cloud repo (src/app/legal/privacy/page.tsx), and its "The
+ * TraceRoost app on your computer" section must stay true to what this repo does.
+ */
+export const PRIVACY_URL = 'https://traceroost.com/legal/privacy'
 const ARCHES = ['x64', 'arm64']
 
 function usage() {
@@ -91,6 +98,7 @@ PackageLocale: en-US
 Publisher: TraceRoost
 PublisherUrl: https://traceroost.com
 PublisherSupportUrl: https://github.com/${REPO}/issues
+PrivacyUrl: ${PRIVACY_URL}
 PackageName: TraceRoost
 PackageUrl: https://traceroost.com
 ${edition === 'full'

@@ -85,6 +85,7 @@ suite('winget-manifests — the winget package for a desktop release', () => {
     assert.strictEqual(run().status, 0)
     let locale = read('TraceRoost.TraceRoost.locale.en-US.yaml')
     assert.match(locale, /^License: MIT$/m)
+    assert.match(locale, /^PrivacyUrl: https:\/\/traceroost\.com\/legal\/privacy$/m)
     assert.match(locale, new RegExp(`^LicenseUrl: https://github\\.com/traceroost/core/blob/v${V.replace(/\./g, '\\.')}/LICENSE$`, 'm'))
     assert.strictEqual(run('--edition', 'core').status, 0)
     assert.strictEqual(read('TraceRoost.TraceRoost.locale.en-US.yaml'), locale)
@@ -92,6 +93,7 @@ suite('winget-manifests — the winget package for a desktop release', () => {
     locale = read('TraceRoost.TraceRoost.locale.en-US.yaml')
     assert.match(locale, /^License: MIT AND BUSL-1\.1$/m)
     assert.match(locale, /^LicenseUrl: .*\/NOTICE\.md$/m)
+    assert.match(locale, /^PrivacyUrl: https:\/\/traceroost\.com\/legal\/privacy$/m)
     assert.strictEqual(run('--edition', 'bogus').status, 2)
   })
 
