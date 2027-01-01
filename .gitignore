@@ -39,6 +39,8 @@ playwright-report/
 .CHANGELOG.md.edition-backup
 # README demo GIF — built by `pnpm run demo:gif` and served from static.traceroost.com
 media/demo.gif
+# Cloud's home page and /install loops, when demo:gif --cut home|install writes them here (Cloud commits its own copies)
+media/*-tour.gif
 # Trace detail stills for Cloud's home page, built by `pnpm run demo:stills`
 media/stills/
 # Unit-test coverage (`pnpm run test:coverage`)
