@@ -8,7 +8,7 @@
 [![E2E](https://github.com/traceroost/core/actions/workflows/windows-e2e.yml/badge.svg)](https://github.com/traceroost/core/actions/workflows/windows-e2e.yml)
 [![License](https://img.shields.io/github/license/traceroost/core)](LICENSE)
 
-![TraceRoost dashboard showing OTel traces, live run monitoring, and agent observability charts](https://static.traceroost.com/demo.b77bcfa08e2f.gif)
+![TraceRoost dashboard showing OTel traces, live run monitoring, and agent observability charts](https://static.traceroost.com/demo.18658a7f2698.gif)
 
 **Are you flying blind with your AI coding agents?** If you aren't collecting telemetry from them, you are. TraceRoost is local monitoring and observability for agentic AI coding tools: it shows what's actually happening inside each run, and what to tune to get the same work done faster and for less. It keeps your traces on your machine and uploads nothing unless you link it to [TraceRoost Cloud](#for-teams-traceroost-cloud).
 
